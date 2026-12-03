@@ -63,6 +63,7 @@ class SnapshotRegistration:
     workspace: Path
     data_dir: Path
     links: tuple[tuple[str, str], ...]
+    missing: str | None
 
 
 @dataclass(frozen=True)

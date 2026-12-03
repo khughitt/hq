@@ -402,3 +402,23 @@ def test_capture_passes_discovery_identity_to_backup(archive_case, tmp_path, mon
 
     monkeypatch.setattr(crush_store, "backup", check)
     assert run()["crush"]["stores"][key(db)] == "copied"
+
+
+def test_missing_database_file_symlink_keeps_its_history_unavailable(archive_case, manifest, tmp_path):
+    _, register, run = archive_case
+    project = tmp_path / "project"
+    registered = project / ".crush/crush.db"
+    registered.parent.mkdir(parents=True)
+    actual = tmp_path / "store/target.db"
+    with closing(connect(actual)):
+        pass
+    registered.symlink_to(actual)
+    register((project, ".crush"))
+    run()
+    version = manifest.latest("crush", key(actual))
+    registered.unlink()
+    for _ in range(2):
+        result = run(expected=1)["crush"]
+        assert result["stores"] == {key(actual): "unavailable"}
+        assert result["withdrawn"] == []
+    assert manifest.latest("crush", key(actual)) == version

@@ -115,11 +115,12 @@ def prepare_resume(session: Session, flags: list[str], env: dict[str, str]) -> t
     return command, launch_env
 
 
-def _registered_links(path: Path, canonical: Path) -> tuple[tuple[str, str], ...]:
+def _registered_route(path: Path, canonical: Path) -> tuple[tuple[tuple[str, str], ...], str | None]:
     """Record the surviving link hops, including links into an absent directory."""
     pending = list(reversed(path.parts[1:]))
     directory = Path("/")
     links = []
+    missing = None
     while pending:
         component = pending.pop()
         if component == "..":
@@ -129,7 +130,9 @@ def _registered_links(path: Path, canonical: Path) -> tuple[tuple[str, str], ...
         try:
             target = os.readlink(candidate)
         except OSError as error:
-            if error.errno not in (errno.EINVAL, errno.ENOENT):
+            if error.errno == errno.ENOENT and missing is None:
+                missing = str(candidate)
+            elif error.errno not in (errno.EINVAL, errno.ENOENT):
                 raise
             directory = candidate
             continue
@@ -144,7 +147,7 @@ def _registered_links(path: Path, canonical: Path) -> tuple[tuple[str, str], ...
             pending.extend(reversed(link_path.parts))
     if directory != canonical:
         raise OSError(f"Crush registration changed during discovery: {path}")
-    return tuple(links)
+    return tuple(links), missing
 
 
 def _discover_snapshots(registry: Path) -> tuple["SnapshotInput", ...] | None:
@@ -159,7 +162,7 @@ def _discover_snapshots(registry: Path) -> tuple["SnapshotInput", ...] | None:
     return tuple(
         SnapshotInput(store.database, store.identity, tuple(
             SnapshotRegistration(row.workspace, row.data_dir,
-                                 _registered_links(row.data_dir / "crush.db", store.database))
+                                 *_registered_route(row.data_dir / "crush.db", store.database))
             for row in store.registrations
         ))
         for store in result.stores
