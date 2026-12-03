@@ -259,3 +259,41 @@ def test_crush_nonassistant_stop_markers_preserve_human_and_tool_evidence(episod
     assert [e.position for e in decode(path)["s"].events if e.kind == "message_finish"] == [
         ("z-pre", 1), ("result", 1), ("next", 1),
     ]
+
+
+def test_crush_same_second_native_times_produce_a_valid_episode_interval(episode_cli, tmp_path):
+    register, extract, _, _ = episode_cli
+    rows = [(mid, role, parts, 0, summary) for mid, role, parts, _, summary in story()]
+    rows[2][2][0]["data"]["finished_at_ms"] = T * 1000 + 20
+    rows[3][2][1]["data"]["time"] = T
+    path = write_database(tmp_path / ".crush/crush.db", [("s", None, None, rows)])
+    register(path)
+    episode, = extract("crush")[0]
+    assert episode["started_at"] == T * 1000 + 5
+    assert episode["ended_at"] == episode["next_human_at"] == T * 1000 + 20
+    assert next(e for e in decode(path)["s"].events if e.kind == "finish").at_ms == T * 1000
+
+
+@pytest.mark.parametrize("kind", ["sub_agent_report", "shell_command", "binary"])
+def test_crush_prior_turn_cannot_borrow_later_finish_after_nonhuman_input(episode_cli, tmp_path, kind):
+    register, extract, _, _ = episode_cli
+    rows = story()
+    rows.insert(3, ("report", "user", [part(kind, output="Synthetic invocation")], 2, 0))
+    path = write_database(tmp_path / ".crush/crush.db", [("s", None, None, rows)])
+    register(path)
+    episodes, summary = extract("crush")
+    assert not episodes and summary["turns"]["unknown"] == 1
+
+
+def test_crush_uses_recorded_tool_name_to_disambiguate_provider_id(tmp_path):
+    rows = [
+        ("a", "assistant", [call(), part("tool_call", id="duplicate", name="read", input="{}")], 0, 0),
+        ("read-result", "tool", [part("tool_result", tool_call_id="duplicate", name="read",
+                                    content="fixture", is_error=False)], 0, 0),
+        ("bash-result", "tool", [result()], 0, 0),
+    ]
+    path = write_database(tmp_path / ".crush/crush.db", [("s", None, None, rows)])
+    events = decode(path)["s"].events
+    assert [(e.tool, e.call_position) for e in events if e.kind == "tool_result"] == [
+        ("read", ("a", 1)), ("bash", ("a", 0)),
+    ]

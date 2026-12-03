@@ -820,10 +820,14 @@ Part index `-1` denotes a message boundary. The reader treats visible,
 non-summary root user text as a human candidate by convention. Channel origins
 remain unknown. Hidden text, separate context, bang-mode shell entries, child
 dispatches and subagent reports carry their own native evidence. A successful
-lifecycle action needs a uniquely paired tool result with a clear error flag.
+lifecycle action needs a uniquely paired tool result whose error flag is false.
+The pairing uses the provider identifier and the recorded tool name.
 An explicit assistant `end_turn` completes the turn and `canceled` interrupts
 it. Observed user and tool `stop` markers describe their own messages. An
-unsupported assistant finish leaves the turn outcome unknown. [Crush v0.104.0 message parts](https://github.com/charmbracelet/crush/blob/v0.104.0/internal/message/content.go#L22-L188)
+unsupported assistant finish leaves the turn outcome unknown. A native input
+row starts a new invocation even when its origin is non-human. Exported episode
+intervals use the recorded order when whole-second values overlap
+millisecond events. [Crush v0.104.0 message parts](https://github.com/charmbracelet/crush/blob/v0.104.0/internal/message/content.go#L22-L188)
 
 For Crush, each candidate and episode records `crush_evidence_sha256` for the
 ordered evidence, paired result, turn boundary and next human candidate or its

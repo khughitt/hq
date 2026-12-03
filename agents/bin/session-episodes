@@ -836,14 +836,17 @@ def _codex_turn(session: Session, anchor_index: int) -> Turn:
 
 def _crush_turn(session: Session, anchor_index: int) -> Turn:
     last_index = anchor_index
+    ended_at = session.events[anchor_index].at_ms
     for index in range(anchor_index + 1, len(session.events)):
         event = session.events[index]
-        if event.kind in ("human", "unknown_user"):
+        if event.kind == "input_boundary":
             break
         last_index = index
-        if event.native is not None and event.native.finish not in (None, "tool_use"):
-            return Turn(event.at_ms, event.native.finish, index)
-    return Turn(session.events[last_index].at_ms, "unknown", last_index)
+        # The recorded order survives the mixture of millisecond and second clocks.
+        ended_at = max(ended_at, event.at_ms)
+        if event.native.finish not in (None, "tool_use"):
+            return Turn(ended_at, event.native.finish, index)
+    return Turn(ended_at, "unknown", last_index)
 
 
 def turn_after(session: Session, anchor_index: int) -> Turn:
@@ -980,7 +983,7 @@ def _crush_evidence_sha256(session: Session, index: int) -> str | None:
         if previous.native.finish not in (None, "tool_use"):
             break
         first -= 1
-        if previous.kind in ("human", "unknown_user"):
+        if previous.kind == "input_boundary":
             break
     turn = turn_after(session, index)
     nxt = next_human_after(session, turn.end_index)
@@ -992,6 +995,7 @@ def _crush_evidence_sha256(session: Session, index: int) -> str | None:
         "call": source_ref(session, events[index]),
         "result": asdict(result.native) if result else None,
         "outcome": turn.outcome, "end": source_ref(session, events[turn.end_index]),
+        "ended_at": turn.ended_at,
         "next": source_ref(session, nxt) if nxt else None,
         "ordered": [asdict(event.native) for event in events[first:end + 1]],
     }
@@ -1273,9 +1277,12 @@ def build_episodes(inputs: Inputs) -> tuple[list[dict], list[dict], dict]:
             join_class = "inferred"
         window = (record is not None and not record.unreadable and inputs.now_ms >= cutoff
                   and join_class != "unknown" and not uncertain)
+        next_at = nxt.at_ms if nxt else None
+        if next_at is not None and harness == CRUSH_HARNESS:
+            next_at = max(next_at, turn.ended_at)
         episodes.append({**crush_binding, "id": eid, "task_id": task_id, "session_key": key_out, "started_at": call.at_ms,
                          "ended_at": turn.ended_at, "parked_at": parked_at, "closed_at": closed_at,
-                         "next_human_at": nxt.at_ms if nxt else None, "status_question": status,
+                         "next_human_at": next_at, "status_question": status,
                          "label_source": label_source, "anchor_source": source, "closure_source": closure_source,
                          "window_complete": window, "join_class": join_class, "source_refs": refs})
     summary["episodes"] = len(episodes)

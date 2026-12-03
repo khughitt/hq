@@ -103,15 +103,19 @@ def _tool_result(event: DecodedEvent, data: dict, pending: dict[str, list[Decode
     provider, name, text, error = (data.get(key) for key in ("tool_call_id", "name", "content", "is_error"))
     if event.role not in ("tool", "user") or not isinstance(provider, str) or not provider:
         return replace(event, malformed=True)
-    possible = pending.get(provider, ())
-    call = possible[0] if len(possible) == 1 and name in (None, "", possible[0].tool) else None
+    held = pending.get(provider, [])
+    possible = [entry for entry in held if name in (None, "", entry.tool)]
+    call = possible[0] if len(possible) == 1 else None
     if call is not None:
-        del pending[provider]
+        held.remove(call)
+        if not held:
+            del pending[provider]
     return replace(event, provider_id=provider, tool=name if isinstance(name, str) else None,
                    text=text if isinstance(text, str) else "", error=error if type(error) is bool else None,
                    at_ms=_clock(data.get("finished_at_ms"), event.at_ms),
                    call_position=call.position if call is not None else None,
-                   malformed=not isinstance(text, str) or type(error) is not bool)
+                   malformed=(not isinstance(text, str) or type(error) is not bool
+                              or (name is not None and not isinstance(name, str))))
 
 
 def _message_stop(part: object) -> bool:
@@ -163,20 +167,27 @@ def _decode(transcript: crush_store.CrushTranscript) -> DecodedSession:
             continue
         seen.add(mid)
         summary = bool(row["is_summary_message"])
-        boundary = "summary" if summary else "message"
-        events.append(DecodedEvent((mid, -1), role, created * 1000, boundary))
         try:
             parts = json.loads(row["parts"])
         except (TypeError, ValueError):
             malformed += 1
-            continue
-        if parts is None:
-            continue
-        if not isinstance(parts, list):
+            parts = None
+        if parts is not None and not isinstance(parts, list):
             malformed += 1
-            continue
+            parts = None
+        parts = parts or []
         kinds = [_kind(part) for part in parts]
         finish_count = kinds.count("finish")
+        result_message = "tool_result" in kinds and all(
+            kind == "tool_result" or (finish_count == 1 and _message_stop(part))
+            for kind, part in zip(kinds, parts)
+        )
+        boundary = "message"
+        if summary:
+            boundary = "summary"
+        elif role == "user" and not result_message:
+            boundary = "input_boundary"
+        events.append(DecodedEvent((mid, -1), role, created * 1000, boundary))
         prompt = (role == "user" and not meta.parent_session_id and not meta.channel
                   and all(kind in {"text", "image_url", "binary"} or (finish_count == 1 and _message_stop(part))
                           for kind, part in zip(kinds, parts)))
