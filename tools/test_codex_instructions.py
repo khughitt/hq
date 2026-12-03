@@ -158,6 +158,8 @@ def test_check_exit_codes(lore, tmp_path):
     assert "stale.toml" in done.stderr and "current.toml" not in done.stderr
     for phrase in ("rule:369c0028", "ask the user to approve", "just codex-instructions"):
         assert phrase in done.stderr
+    assert "`just codex-instructions` for local/harnesses/codex/" in done.stderr
+    assert "merge" not in done.stderr
     missing = run("--lore", str(tmp_path / "absent"), "check", str(current), home=tmp_path)
     assert missing.returncode == 2
     assert missing.stderr.startswith("codex-instructions: ")

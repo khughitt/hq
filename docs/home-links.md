@@ -100,9 +100,10 @@ With `codex_instructions = true` in `local/checks.toml` (it reads lore through t
 registry), `local/`'s pre-commit refuses a staged config whose value is not the current rule,
 and `just check-local` reports a stale live config behind `~/.codex` or `~/.codex-work`.
 Each change to a live value alters every Codex session's instructions and needs the
-user's approval at that moment. The tracked value goes live by merging to main. The
-untracked work config is written from main with `tools/codex-instructions write-live`; a
-work config without a top-level `developer_instructions` line first needs
+user's approval at that moment. With the homes linked, writes to the operator's configs
+take effect directly. From main, `tools/codex-instructions write-live` writes only the
+config behind `~/.codex-work`. If the work config lacks a top-level
+`developer_instructions` line, it first needs
 `developer_instructions = ""` added above its first table, because the writer only replaces it.
 
 ## Diagnosis

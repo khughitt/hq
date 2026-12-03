@@ -90,10 +90,10 @@ def _reviewed(directory):
 
 
 def _observer_packages(table, home):
-    """The packages of the existing observers the table declares, from their env-wrapped argv."""
+    """The Familiar packages the table declares, from their env-wrapped observer argv."""
     packages = []
     for sub in table.subscribers.values():
-        if sub.policy not in {"familiar", "ops-guard"} or len(sub.argv) < 2 or sub.argv[0] != "env":
+        if sub.policy != "familiar" or len(sub.argv) < 2 or sub.argv[0] != "env":
             continue
         command = Path(sub.argv[1].replace("~/", str(home) + "/", 1) if sub.argv[1].startswith("~/") else sub.argv[1])
         if command.parent.name == "bin" and command.parents[1] not in packages:
