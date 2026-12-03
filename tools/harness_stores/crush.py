@@ -130,13 +130,13 @@ def _discover_snapshots(registry: Path) -> tuple["SnapshotInput", ...] | None:
     )
 
 
-def _stage_snapshot(source: Path, destination: Path) -> None:
+def _stage_snapshot(source: "SnapshotInput", destination: Path) -> None:
     try:
-        crush_store.backup(source, destination)
+        crush_store.backup(source.path, destination, identity=source.identity)
         uri = destination.as_uri() + "?mode=ro&immutable=1"
         with closing(sqlite3.connect(uri, uri=True)) as db:
             if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                raise OSError(f"invalid staged SQLite snapshot of {source}")
+                raise OSError(f"invalid staged SQLite snapshot of {source.path}")
     except (crush_store.CrushStoreError, sqlite3.Error) as error:
         raise OSError(str(error)) from error
 

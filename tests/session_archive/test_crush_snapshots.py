@@ -197,13 +197,14 @@ def test_interrupted_publication_reuses_orphan_and_keeps_a_b_a(
 
     def interrupted(self, version):
         if version.relpath == key(source):
-            raise OSError("fixture stopped before manifest commit")
+            raise sqlite3.OperationalError("fixture stopped before manifest commit")
         return put(self, version)
 
     with monkeypatch.context() as patch:
         patch.setattr(Manifest, "put", interrupted)
         assert run(expected=1)["crush"]["failed"] == 1
     assert manifest.rows("crush", key(source)) == [before]
+    assert not manifest.last_run("capture").ok
     assert snapshot_title(archive / before.location) == "A"
     orphan, = immutable_files() - original_files
     assert snapshot_title(orphan) == "B"
@@ -251,7 +252,7 @@ def test_crush_discovery_is_capture_only_and_backup_refusal_preserves_snapshot(
     old = manifest.latest("crush", key(db))
     native = inventory(db.parent)
 
-    def refused(*_):
+    def refused(*_, **_options):
         raise crush_store.CrushStoreError("changed", "protected backup refused")
 
     monkeypatch.setattr(crush_store, "backup", refused)
@@ -330,3 +331,58 @@ def test_registry_refuses_a_path_key_collision_with_recorded_history(
     assert "key collision" in result["errors"][0]
     assert manifest.all_versions() == rows
     assert (archive / mapping.location).read_bytes() == saved
+
+
+def test_missing_registered_alias_keeps_former_store_unavailable(archive_case, manifest, tmp_path):
+    _, register, run = archive_case
+    project = tmp_path / "project"
+    project.mkdir()
+    data = tmp_path / "custom-store"
+    db = data / "crush.db"
+    with closing(connect(db)):
+        pass
+    alias = project / ".crush"
+    alias.symlink_to(data, target_is_directory=True)
+    register((project, ".crush"))
+    run()
+    admitted = manifest.latest("crush", key(db))
+    alias.unlink()
+    lost = run(expected=1)["crush"]
+    assert lost["stores"] == {key(db): "unavailable"}
+    assert lost["withdrawn"] == []
+    assert manifest.latest("crush", key(db)) == admitted
+    again = run(expected=1)["crush"]
+    assert again["stores"] == lost["stores"]
+    register()
+    assert run()["crush"]["withdrawn"] == [key(db)]
+
+
+def test_backup_refuses_a_different_admitted_identity(archive_case, tmp_path):
+    project = tmp_path / "project"
+    db = project / ".crush/crush.db"
+    other = tmp_path / "other.sqlite"
+    with closing(connect(db)), closing(connect(other)):
+        pass
+    info = other.stat()
+    target = tmp_path / "staged.sqlite"
+    with pytest.raises(crush_store.CrushStoreError, match="identity"):
+        crush_store.backup(db, target, identity=(info.st_dev, info.st_ino))
+    assert not target.exists()
+
+
+def test_capture_passes_discovery_identity_to_backup(archive_case, tmp_path, monkeypatch):
+    _, register, run = archive_case
+    project = tmp_path / "project"
+    db = project / ".crush/crush.db"
+    with closing(connect(db)):
+        pass
+    register((project, ".crush"))
+    backup = crush_store.backup
+    admitted = db.stat()
+
+    def check(source, destination, *, identity):
+        assert identity == (admitted.st_dev, admitted.st_ino)
+        return backup(source, destination, identity=identity)
+
+    monkeypatch.setattr(crush_store, "backup", check)
+    assert run()["crush"]["stores"][key(db)] == "copied"

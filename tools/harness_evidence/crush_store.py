@@ -197,11 +197,13 @@ def _read_registry(registry: Path) -> tuple[bool, object]:
     return True, record
 
 
-def _worker_inputs(staged: Path, databases: tuple[Path, ...]):
+def _worker_inputs(staged: Path, databases: tuple[Path, ...], identities: Mapping[Path, tuple[int, int]]):
     inputs = []
     mounts = []
     for index, db in enumerate(databases):
         members = _members(db)
+        if db in identities and members[""] != identities[db]:
+            raise CrushStoreError("changed", f"Crush database identity differs from the admitted store: {db}")
         view = None
         if "-wal" in members and "-shm" in members:
             view = Path(str(index)) / "crush.db"
@@ -213,7 +215,7 @@ def _worker_inputs(staged: Path, databases: tuple[Path, ...]):
 
 
 def _run(operation: str, databases: tuple[Path, ...], session_id: str | None = None,
-         destination: Path | None = None) -> dict:
+         destination: Path | None = None, identities: Mapping[Path, tuple[int, int]] | None = None) -> dict:
     if not databases or any(not db.is_absolute() for db in databases):
         raise CrushStoreError("path", "Crush worker requires absolute database paths")
     parent = destination.parent.resolve() if destination is not None else Path(os.environ.get("TMPDIR") or "/tmp").resolve()
@@ -229,7 +231,7 @@ def _run(operation: str, databases: tuple[Path, ...], session_id: str | None = N
             stack.callback(os.close, scratch_fd)
             staged = Path(f"/proc/self/fd/{scratch_fd}")
             info = os.fstat(scratch_fd)
-            inputs, mounts = _worker_inputs(staged, databases)
+            inputs, mounts = _worker_inputs(staged, databases, identities or {})
             request = {"operation": operation, "databases": inputs, "session_id": session_id,
                        "scratch_identity": (info.st_dev, info.st_ino)}
             result = subprocess.run(
@@ -271,7 +273,7 @@ def read_sessions(database: Path, session_id: str | None = None) -> tuple[CrushT
     return tuple(CrushTranscript(CrushSession(**row["session"]), tuple(row["messages"])) for row in rows)
 
 
-def backup(database: Path, destination: Path) -> None:
+def backup(database: Path, destination: Path, *, identity: tuple[int, int] | None = None) -> None:
     if os.path.lexists(destination):
         raise CrushStoreError("destination", f"Crush snapshot destination already exists: {destination}")
-    _run("backup", (database,), destination=destination)
+    _run("backup", (database,), destination=destination, identities={database: identity} if identity else None)

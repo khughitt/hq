@@ -45,7 +45,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def cmd_capture(cfg, table, args, skipped) -> int:
-    manifest = Manifest.open(cfg.archive_root)
+    try:
+        manifest = Manifest.open(cfg.archive_root)
+    except (OSError, sqlite3.Error) as error:
+        print(json.dumps({"error": f"{type(error).__name__}: {error}"}))
+        return 1
     try:
         started = utc_now()
         try:
@@ -54,9 +58,13 @@ def cmd_capture(cfg, table, args, skipped) -> int:
                 result = snapshots.capture_source(cfg.archive_root, manifest, source)
                 report[source.name] = result
                 ok = ok and not result.get("failed")
-        except OSError as error:
+        except (OSError, sqlite3.Error) as error:
             report, ok = {"error": f"{type(error).__name__}: {error}"}, False
-        manifest.record_run(Run(uuid.uuid4().hex, "capture", "apply", started, utc_now(), ok, report))
+        try:
+            manifest.record_run(Run(uuid.uuid4().hex, "capture", "apply", started, utc_now(), ok, report))
+        except (OSError, sqlite3.Error) as error:
+            report["run_record_error"] = f"{type(error).__name__}: {error}"
+            ok = False
     finally:
         manifest.close()
     print(json.dumps(report, sort_keys=True))

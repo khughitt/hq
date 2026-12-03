@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from hashlib import file_digest, sha256
 import json
 import os
+import sqlite3
 from pathlib import Path
 import stat
 from tempfile import TemporaryDirectory
@@ -105,7 +106,7 @@ def _save(root: Path, manifest: Manifest, name: str, relpath: str, stage: Path) 
     return "copied"
 
 
-def _recorded(root: Path, version: Version, current: bytes | None) -> dict[str, str]:
+def _recorded(root: Path, version: Version, current: bytes | None) -> dict:
     path = capture.archived_file(root, version)
     try:
         with os.fdopen(capture.open_nofollow(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as handle:
@@ -119,13 +120,17 @@ def _recorded(root: Path, version: Version, current: bytes | None) -> dict[str, 
     if sha256(body).hexdigest() != version.sha256:
         raise OSError(f"archived registry mapping has other bytes: {path}")
     try:
-        return {key: value["database"] for key, value in json.loads(body)["stores"].items()}
-    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        record = json.loads(body)
+        stores = record["stores"]
+        if record["schema"] != 1 or not isinstance(stores, dict):
+            raise ValueError("invalid mapping schema")
+        return stores
+    except (ValueError, KeyError, TypeError) as error:
         raise OSError(f"invalid archived registry mapping: {path}") from error
 
 
-def _mapping(root: Path, manifest: Manifest, name: str,
-             inputs: tuple[SnapshotInput, ...]) -> tuple[dict[str, SnapshotInput], bytes]:
+def _mapping(root: Path, manifest: Manifest, name: str, inputs: tuple[SnapshotInput, ...],
+             captured: set[str]) -> tuple[dict[str, SnapshotInput], bytes, dict[tuple[str, str], str]]:
     current = {}
     for item in inputs:
         key = _key(item.path)
@@ -139,11 +144,34 @@ def _mapping(root: Path, manifest: Manifest, name: str,
     } for key, item in current.items()}
     body = (json.dumps({"schema": 1, "stores": records}, sort_keys=True) + "\n").encode("utf-8")
     known = {key: str(item.path) for key, item in current.items()}
+    previous_registrations = {}
     for index, version in enumerate(manifest.rows(name, REGISTRY)):
-        for key, path in _recorded(root, version, body if index == 0 else None).items():
-            if known.setdefault(key, path) != path:
-                raise OSError(f"snapshot path key collision with archive: {key}")
-    return current, body
+        records = _recorded(root, version, body if index == 0 else None)
+        try:
+            for key, record in records.items():
+                path = record["database"]
+                if known.setdefault(key, path) != path:
+                    raise OSError(f"snapshot path key collision with archive: {key}")
+                if key in captured:
+                    for registration in record["registrations"]:
+                        alias = registration["workspace"], registration["data_dir"]
+                        previous_registrations.setdefault(alias, key)
+        except (KeyError, TypeError) as error:
+            raise OSError(f"invalid archived registry mapping: {version.location}") from error
+    return current, body, previous_registrations
+
+
+def _unavailable(current: dict[str, SnapshotInput], captured: set[str],
+                 previous_registrations: dict[tuple[str, str], str]) -> dict[str, set[str]]:
+    present = {key for key, item in current.items() if item.identity is not None}
+    missing = {}
+    for key, item in current.items():
+        if item.identity is not None:
+            continue
+        known = {previous_registrations.get((str(workspace), str(data_dir)))
+                 for workspace, data_dir in item.registrations}
+        missing[key] = ((known | {key}) & captured) - present
+    return missing
 
 
 def capture_source(root: Path, manifest: Manifest, source: SnapshotSource) -> dict:
@@ -163,8 +191,11 @@ def capture_source(root: Path, manifest: Manifest, source: SnapshotSource) -> di
         root = root.resolve()
         if any(root.is_relative_to(item.path.parent) for item in inputs):
             raise OSError("archive root is inside a native store directory")
-        current, body = _mapping(root, manifest, name, inputs)
-        report["withdrawn"] = sorted(manifest.logical_paths(name) - current.keys() - {REGISTRY})
+        captured = manifest.logical_paths(name) - {REGISTRY}
+        current, body, previous_registrations = _mapping(root, manifest, name, inputs, captured)
+        missing = _unavailable(current, captured, previous_registrations)
+        unavailable = set().union(*missing.values())
+        report["withdrawn"] = sorted(captured - current.keys() - unavailable)
         with TemporaryDirectory(prefix="snapshot-", dir=root) as directory:
             stage = Path(directory) / "snapshot"
             stage.write_bytes(body)
@@ -175,26 +206,27 @@ def capture_source(root: Path, manifest: Manifest, source: SnapshotSource) -> di
             stage.unlink()
             for relpath, item in current.items():
                 if item.identity is None:
-                    if manifest.latest(name, relpath) is None:
+                    if not missing[relpath]:
                         stores[relpath] = "absent"
-                    else:
-                        stores[relpath] = "unavailable"
-                        errors.append(f"{relpath}: previously captured database is unavailable")
+                    for prior in sorted(missing[relpath]):
+                        if prior not in stores:
+                            stores[prior] = "unavailable"
+                            errors.append(f"{prior}: previously captured database is unavailable")
                     continue
                 report["scanned"] += 1
                 try:
                     _require_identity(item)
-                    source.stage(item.path, stage)
+                    source.stage(item, stage)
                     _require_identity(item)
                     action = _save(root, manifest, name, relpath, stage)
                     stores[relpath] = action
                     report[action] += 1
-                except OSError as error:
+                except (OSError, sqlite3.Error) as error:
                     stores[relpath] = "failed"
                     errors.append(f"{relpath}: {error}")
                 finally:
                     stage.unlink(missing_ok=True)
-    except OSError as error:
+    except (OSError, sqlite3.Error) as error:
         errors.append(f"{REGISTRY}: {error}")
     if errors:
         report.update(failed=len(errors), errors=errors)

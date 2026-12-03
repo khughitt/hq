@@ -69,7 +69,7 @@ class SnapshotInput:
 class SnapshotSource:
     name: str
     discover: Callable[[], tuple[SnapshotInput, ...] | None]
-    stage: Callable[[Path, Path], None]
+    stage: Callable[[SnapshotInput, Path], None]
 
 
 @dataclass(frozen=True)
