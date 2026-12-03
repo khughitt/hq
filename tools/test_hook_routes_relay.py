@@ -118,20 +118,20 @@ def qualified_table(tmp_path, runtime):
 @pytest.fixture
 def schema_3_relay(tmp_path, runtime):
     """The live table and the installed relay that reads schema 3."""
-    package = runtime.parents[2] / "v0.9.0/node_modules/relay"
+    package = runtime.parents[2] / "v0.10.0/node_modules/relay"
     if not (package / "package.json").is_file():
         if os.environ.get("HQ_TEST_RELAY_ROOT"):
             pytest.fail(f"missing required pinned relay test installation: {package}")
-        pytest.skip("relay v0.9.0 is not installed")
+        pytest.skip("relay v0.10.0 is not installed")
     table = load(TABLE)
-    table.runtimes["v0.9.0"] = replace(table.runtimes["v0.9.0"], script=str(package / "bin/relay.js"))
+    table.runtimes["v0.10.0"] = replace(table.runtimes["v0.10.0"], script=str(package / "bin/relay.js"))
     return table, package
 
 
 def test_schema_3_package_passes_the_pin_checks(schema_3_relay, tmp_path):
     from hook_routes.relay_runtime import package_for
     table, package = schema_3_relay
-    assert package_for(table, "v0.9.0", tmp_path) == package
+    assert package_for(table, "v0.10.0", tmp_path) == package
 
 
 def test_schema_3_relay_loads_the_rendered_file(schema_3_relay, tmp_path):
@@ -139,7 +139,7 @@ def test_schema_3_relay_loads_the_rendered_file(schema_3_relay, tmp_path):
     from hook_routes.render import subscriber_bytes
     table, package = schema_3_relay
     for name, source in table.subscriber_files.items():
-        data = subscriber_bytes(table, replace(source, runtime="v0.9.0"), tmp_path)
+        data = subscriber_bytes(table, replace(source, runtime="v0.10.0"), tmp_path)
         config = json.loads(data)
         assert config["schema"] == 3 and config["searchPath"][0] == f"{tmp_path}/.local/bin"
         path = tmp_path / name / "relay/subscribers.json"
@@ -157,13 +157,13 @@ def test_schema_3_relay_admits_todays_bindings(schema_3_relay, tmp_path):
     from hook_routes.qualification import admit_binding
     from hook_routes.render import subscriber_bytes
     table, package = schema_3_relay
-    files = {name: replace(source, runtime="v0.9.0") for name, source in table.subscriber_files.items()}
+    files = {name: replace(source, runtime="v0.10.0") for name, source in table.subscriber_files.items()}
     bindings = set()
     for _, home, _, binding in table.bindings():
         for line in binding.lines:
             if line.kind == "relay":
                 data = subscriber_bytes(table, files[line.subscriber_file], tmp_path)
-                admit_binding(table, home, binding, replace(line, runtime="v0.9.0"), files, data, package)
+                admit_binding(table, home, binding, replace(line, runtime="v0.10.0"), files, data, package)
                 bindings.add((home.harness, line.relay_event or binding.event, line.outer_ms))
     assert len(bindings) >= 15
 
