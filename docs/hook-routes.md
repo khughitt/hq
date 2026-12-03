@@ -36,8 +36,8 @@ are whole-file renders.
 A file renders in the schema its runtime reads: `{"schema": 2, "subscribers": …}`, or
 `{"schema": 3, "searchPath": …, "subscribers": …}` with `search_path` in it, placeholders
 and all. The list must be one relay accepts once this home is expanded (distinct,
-normalized, without `:`), and the table is refused otherwise. v0.10.0, the
-standalone pin, reads schema 3, so only the `reconcile-v0.10.0` file holds the list. The
+normalized, without `:`), and the table is refused otherwise. v0.11.0, the
+standalone pin, reads schema 3, so only the `reconcile-v0.11.0` file holds the list. The
 user confirms the list at the activation that first uses it; a later edit changes the
 digest of each file that holds it, and so needs a new deployment and new qualification of
 its routes.
@@ -209,7 +209,7 @@ reasons and positive safe-integer refires allow the turn to end. Other failures
 produce a one-line `continue` reason. Stop loads v0.5.0 and calls the guard once.
 The separate native Stop refresh still heals settings. All three agy relay
 bindings use v0.5.0 and the digest-addressed file shared with Claude Code and
-both Codex homes. Reconciliation selects the same subscribers in `reconcile-v0.10.0`.
+both Codex homes. Reconciliation selects the same subscribers in `reconcile-v0.11.0`.
 
 The activation reference `hq-a83688:agy-owner-activation` reserves a note on
 hq-a83688 for the user's grant. On a candidate branch, the reference alone
