@@ -175,12 +175,6 @@ receives one JSON line per call."""
 import fcntl, json, os, sqlite3, sys, time, uuid
 from pathlib import Path
 
-import pytest
-
-import harness_stores
-from . import config
-from .manifest import Manifest
-
 home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 mode = os.environ.get("STUB_CODEX_MODE", "ok")
 args = sys.argv[1:]
