@@ -29,7 +29,7 @@ _RENDERING = {"render", "check", "validate", "verify-live", "deploy", "preflight
 def _report(findings):
     for finding in findings:
         print(f"{finding.where}: {finding.code}: {finding.message}", file=sys.stderr)
-    return int(bool(findings))
+    return int(any(finding.blocking for finding in findings))
 
 
 def _write_review(out, files, *, candidate):

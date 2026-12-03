@@ -144,8 +144,11 @@ def test_local_validator_accepts_maintainer_bridge(world, tmp_path):
                 for name in state.records if state and state.kind == "relay" else ():
                     digests.setdefault(name, set()).add(sha256(data).hexdigest())
     for name, (digest,) in digests.items():
-        record = local / "harnesses/qualification" / name
-        record.write_text(json.dumps(dict(json.loads(record.read_bytes()), configDigest=digest)))
+        path = local / "harnesses/qualification" / name
+        record = json.loads(path.read_bytes())
+        for entry in record["build"]:
+            entry["configDigest"] = digest
+        path.write_text(json.dumps(record))
     for path in ("harnesses/claude/settings.json", "harnesses/claude/work/settings.json"):
         (local / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(CHECKOUT / "tools/fixtures/hook-routes" / path, local / path)
@@ -157,6 +160,7 @@ def test_local_validator_accepts_maintainer_bridge(world, tmp_path):
     other = tmp_path / "other-tree"
     shutil.copytree(root / ".githooks", other / ".githooks")
     shutil.copytree(root / "tools", other / "tools", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(root / "relay", other / "relay")  # the standalone pin, which admits qualified routes
     done = subprocess.run([str(other / ".githooks/local/pre-commit")], cwd=local, env=env(home),
                           text=True, capture_output=True)
     assert done.returncode == 0, done.stdout + done.stderr

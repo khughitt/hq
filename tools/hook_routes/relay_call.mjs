@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 async function run(runtime, op, payload) {
-  if (!['load', 'budget', 'qualify', 'project', 'parse-guard', 'parse-notice', 'combine'].includes(op)) {
+  if (!['load', 'budget', 'routes', 'qualify', 'project', 'parse-guard', 'parse-notice', 'combine'].includes(op)) {
     throw new Error(`unsupported operation: ${op}`);
   }
   const manifest = join(runtime, 'package.json');
@@ -31,11 +31,28 @@ async function run(runtime, op, payload) {
   if (op === 'parse-guard') return relay.parseReply(payload.output);
   if (op === 'parse-notice') return relay.parseNoticeReply(payload.output);
   if (op === 'combine') return relay.combineContext([], payload.contexts);
-  const subscribers = relay.validateSubscribers(payload.config);
   if (op === 'qualify') {
-    const { parseQualification, qualifyInstall } = await api('./qualification');
-    return qualifyInstall({ harness, subscribers, bindings: [{ event, outerMs }],
-      qualification: parseQualification(payload.record), target: payload.target });
+    // Admission of routes another relay installs: the committed record merged with the host
+    // contract store, each route resolved per check for the target's version and mode.
+    const { parseQualification, mergeQualification, qualifyBinding } = await api('./qualification');
+    const { storePath, readContractObservations } = await api('./qualification/store');
+    const observations = await readContractObservations(storePath(harness), harness);
+    const merged = mergeQualification(parseQualification(payload.record), observations);
+    const { target } = payload;
+    const routes = payload.routes.map((route) => qualifyBinding(merged, route, target));
+    // qualifyInstall's warning, for routes this relay did not select itself.
+    const warnings = routes.flatMap((route) => {
+      const carried = Object.entries(route.checks).filter(([, check]) => check.provenance === 'carried');
+      if (!carried.length) return [];
+      return [`route (${harness},${route.event},${route.role},${route.outerMs}) at ${harness} ${target.version} ${target.mode} is admitted on carried evidence: ${carried.map(([check, { from }]) => `${check} from ${from.version} (${from.at})`).join(', ')}; the contract probe has not observed these checks at this version`];
+    });
+    return { routes, warnings };
+  }
+  const subscribers = relay.validateSubscribers(payload.config);
+  if (op === 'routes') {
+    // The routes a binding installs, as the relay that runs it selects them.
+    const { requiredRoutes } = await api('./qualification');
+    return requiredRoutes({ harness, subscribers, bindings: [{ event, outerMs }] });
   }
   const budget = relay.budgetFor({ harness, nativeEvent: event, outerMs });
   const { kind } = relay.adapterFor(harness).hookEvents[event];

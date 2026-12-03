@@ -174,21 +174,34 @@ def version_command(tmp_path):
     return str(tmp_path)
 
 
-def test_preflight_refuses_unrecorded_harness_version(tmp_path, runtime):
+def test_preflight_carries_an_unrecorded_harness_version(tmp_path, runtime):
     from hook_routes.preflight import run
     table, _, _ = qualified_table(tmp_path, runtime)
     findings = run(table, home=tmp_path, path_env=version_command(tmp_path), next_dir=None)
-    assert any("9.8.7" in f.message and "non-interactive" in f.message for f in findings)
+    qualification = [f for f in findings if f.code.startswith("qualification")]
+    assert qualification and {f.code for f in qualification} == {"qualification-carried"}
+    assert any("9.8.7" in f.message and "from 1.2.3" in f.message and "non-interactive" in f.message
+               for f in qualification)
 
 
-def test_status_reports_unrecorded_version(tmp_path, runtime, monkeypatch, capsys):
+def test_status_reports_carried_version(tmp_path, runtime, monkeypatch, capsys):
     from hook_routes import cli
     table, _, _ = qualified_table(tmp_path, runtime)
     monkeypatch.setattr(cli, "load", lambda path, **_: table)
     monkeypatch.setenv("PATH", version_command(tmp_path))
     assert cli.main([*TRACKED_CLI, "status"]) == 0
     output = capsys.readouterr().out
-    assert "9.8.7" in output and "non-interactive" in output and "SessionStart" in output
+    assert "qualification-carried" in output and "9.8.7" in output and "non-interactive" in output
+    assert "SessionStart" in output
+
+
+def test_carried_findings_do_not_fail_a_check(capsys):
+    from hook_routes import cli
+    from hook_routes.table import Finding
+    carried = Finding("qualification-carried", "where", "admitted on carried evidence")
+    assert cli._report([carried]) == 0
+    assert cli._report([carried, Finding("qualification", "where", "refused")]) == 1
+    assert "qualification-carried" in capsys.readouterr().err
 
 
 def test_reconcile_base_follows_table(tmp_path, monkeypatch, capsys):
@@ -299,14 +312,11 @@ def test_harness_timeout_below_outer_budget(tmp_path):
         assert any(f.code == "relay-timeout" for f in findings)
 
 
-def test_missing_installed_version_cannot_match_records(tmp_path, runtime, monkeypatch, capsys):
+def test_missing_installed_version_is_a_finding(tmp_path, runtime, monkeypatch, capsys):
     from hook_routes import cli
     from hook_routes.preflight import run
     from hook_routes.qualification import qualification_findings
-    table, _, directory = qualified_table(tmp_path, runtime)
-    for path in directory.glob("*.json"):
-        record = json.loads(path.read_text())
-        path.write_text(json.dumps(dict(record, version="unknown")))
+    table, _, _ = qualified_table(tmp_path, runtime)
     assert not qualification_findings(table, home=tmp_path)
     findings = run(table, home=tmp_path, path_env=str(tmp_path), next_dir=None)
     assert any("installed version" in f.message and "claude-code" in f.message for f in findings)

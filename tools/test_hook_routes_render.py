@@ -13,7 +13,7 @@ import pytest
 
 from hook_routes.render import render_live, render_next, splice_claude_hooks, subscriber_bytes
 from hook_routes.table import TargetSubscriberFile, load
-from test_hook_routes_relay import runtime, shared_table  # noqa: F401  (runtime is a pytest fixture)
+from test_hook_routes_relay import PIN, runtime, shared_table  # noqa: F401  (runtime is a pytest fixture)
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / 'tools/fixtures/hook-routes'
@@ -168,17 +168,22 @@ def _check(checkout):
 
 @pytest.fixture
 def qualified_checkout(checkout, runtime):
-    """The checkout with the pinned relay and fixture qualification records for its HOME.
+    """The checkout with the pinned relays and fixture qualification records for its HOME.
 
     The tracked records bind each subscriber file's sha256 as expanded for the
     account HOME, so they cannot match the temporary HOME. These copies are
-    fixture records: identical except for configDigest, rewritten to the digest
-    of the file each qualified line runs under the temporary HOME.
+    fixture records: identical except for their build entries' configDigest,
+    rewritten to the digest of the file each qualified line runs under the
+    temporary HOME. Admission runs on the standalone pin, read from the copied
+    checkout's relay/ and installed beside the hook runtime.
     """
     repo, home = checkout
     installs = home / '.local/share/relay'
     installs.mkdir(parents=True)
-    (installs / 'v0.5.0').symlink_to(runtime.parents[1], target_is_directory=True)
+    for version in ('v0.5.0', PIN):
+        (installs / version).symlink_to(runtime.parents[2] / version, target_is_directory=True)
+    for name in ('package.json', 'package-lock.json'):
+        shutil.copy(ROOT / 'relay' / name, repo / 'relay' / name)
     records = repo / 'harnesses/qualification'
     table = load(repo / 'harnesses/hook-routes.toml')
     digests = {}
@@ -193,7 +198,10 @@ def qualified_checkout(checkout, runtime):
     for name, (digest, *conflict) in digests.items():
         assert not conflict, f'{name} would need two config digests'
         path = records / name
-        path.write_text(json.dumps(dict(json.loads(path.read_bytes()), configDigest=digest)))
+        record = json.loads(path.read_bytes())
+        for entry in record['build']:
+            entry['configDigest'] = digest
+        path.write_text(json.dumps(record))
     return repo, home
 
 

@@ -64,12 +64,17 @@ def budget_payload(home, binding, line, data, *, tool=None):
                 config=json.loads(data), tool=tool)
 
 
+# Where relay finds its state directory, and so the host contract store `qualify` reads.
+_STATE_ENV = ("RELAY_STATE_DIR", "XDG_STATE_HOME")
+
+
 def call(runtime: Path, op: str, payload: dict, *, timeout_s: float = 10) -> dict:
+    env = {"PATH": os.defpath, "HOME": str(Path.home())}
+    env |= {key: os.environ[key] for key in _STATE_ENV if key in os.environ}
     try:
         result = subprocess.run(
             [_NODE, Path(__file__).with_name("relay_call.mjs"), runtime, op],
-            input=json.dumps(payload), capture_output=True, text=True, timeout=timeout_s,
-            env={"PATH": os.defpath, "HOME": str(Path.home())},
+            input=json.dumps(payload), capture_output=True, text=True, timeout=timeout_s, env=env,
         )
     except subprocess.TimeoutExpired as error:
         raise ValueError(f"relay {op} exceeded {timeout_s} seconds") from error

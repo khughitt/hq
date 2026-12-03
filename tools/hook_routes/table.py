@@ -7,7 +7,7 @@ import tomllib
 from typing import Literal
 
 __all__ = [
-    "Binding", "Finding", "Line", "Removal", "RollbackBase", "RouteState", "Subscriber",
+    "Binding", "Finding", "Line", "NOTICES", "Removal", "RollbackBase", "RouteState", "Subscriber",
     "SubscriberFile", "Table", "TargetSubscriberFile", "expand_path", "load", "load_candidate", "HQ",
 ]
 
@@ -15,11 +15,20 @@ __all__ = [
 HQ = Path(__file__).resolve().parents[2]
 
 
+# Finding codes that inform without failing a check: a route relay admits on evidence carried
+# from an earlier harness version until the contract probe observes the installed one.
+NOTICES = frozenset({"qualification-carried"})
+
+
 @dataclass(frozen=True)
 class Finding:
     code: str
     where: str
     message: str
+
+    @property
+    def blocking(self) -> bool:
+        return self.code not in NOTICES
 
 
 @dataclass(frozen=True)

@@ -120,22 +120,31 @@ The candidate render checks the route structure and writes `manifest.json` with
 
 ## Qualification and host checks
 
-For each `relay` state and target, `check` reads the records named in
-`local/harnesses/qualification/` and calls the binding's installed relay package. It
-checks that the hook runs the helper's Node executable and the package's declared
+For each `relay` state and target, `check` reads the record the state names in
+`local/harnesses/qualification/`: one schema-2 HookQualification record per harness, whose
+build entries are keyed by relay commit, subscriber digest and platform and whose contract
+blocks are keyed by harness version and session mode. It calls the binding's installed relay
+package and checks that the hook runs the helper's Node executable and the package's declared
 bin, version and locked commit. It checks the digest-addressed path
 and SHA-256 of the rendered subscriber bytes, and the binding's selector
-coverage against relay's adapter. Relay validates the complete subscriber file,
-budget, roles, record and proof for the exact event. The rendered harness timeout
-must cover the relay outer budget. Each cited version needs
-passing records for both `interactive` and `non-interactive` on the platform.
+coverage against relay's adapter. The binding's relay validates the complete subscriber file
+and budget and names the routes (event, role, outer budget) the binding installs. The
+standalone pin's relay then admits those routes against the record merged with the host
+contract store (relay's state directory, `RELAY_STATE_DIR` or `$XDG_STATE_HOME/relay`, then
+`qualification/<harness>.json`), once in each session mode the binding serves: hq's
+`interactive` and `non-interactive`, relay's `interactive` and `print`. A mode relay refuses
+is a `qualification` finding. A route relay admits on checks carried from an earlier harness
+version is a `qualification-carried` finding, which is reported but fails no check; it stays
+until the contract probe observes the installed version. The rendered harness timeout
+must cover the relay outer budget.
 If the harness, native event and tool filters leave a qualified file entry
 possible, both `check` and `status` verify the binding's selection against its
 pinned relay. A missing or incorrect `relay_kind` cannot hide a selected policy.
 Bindings whose qualified entries are all excluded by those filters and which
 declare only existing policies need no installed relay for static checking.
-Static checks use the versions in the records. Host version probes run in
-`preflight` and in the default `status` report for qualified routes.
+Static checks admit the newest version the record observed on the platform. Host version
+probes run in `preflight` and in the default `status` report for qualified routes, which
+admit the installed version.
 
 - `tools/hook-routes deploy live` installs the subscriber files used by live
   bindings and reconciliation. For a file that names a runtime, render and
@@ -163,9 +172,8 @@ Static checks use the versions in the records. Host version probes run in
   routes also undergo the host selection check. With
   `--next` it checks the review directory and the live relay selections that the
   cutover relies on for subscriber retention. A qualified binding needs
-  a successful harness version probe and records for that version in both modes.
-  A version with carried latency evidence still needs relay's qualification
-  record with its fresh exact-version proof. Preflight exits 1 on a finding.
+  a successful harness version probe and relay's admission of that version in both
+  modes. Preflight exits 1 on a finding other than `qualification-carried`.
 - `tools/hook-routes reconcile-base` prints the live reconciliation file's XDG
   config base. `just relay-reap` uses it. Reverting a cutover restores the
   reconciliation selection that cutover moved. The selection follows the standalone pin,

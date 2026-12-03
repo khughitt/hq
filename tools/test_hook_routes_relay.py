@@ -12,9 +12,13 @@ from hook_routes.table import Binding, Line, RouteState, Subscriber, load
 
 CHECKOUT = Path(__file__).resolve().parents[1]
 TABLE = CHECKOUT / "tools/fixtures/hook-routes/harnesses/hook-routes.toml"
-MODES = ("interactive", "non-interactive")
+# The standalone pin: the relay hq calls for admission and the host contract store.
+PIN = json.loads((CHECKOUT / "relay/package.json").read_text())["dependencies"]["relay"].rpartition("#")[2]
 # The file every live hook line but the donor-2 ones runs.
 SHARED = "shared-v0.5.0-retired-guard"
+RECORD = "claude-code.json"
+CONTRACT_CHECKS = ("selection", "decode", "nativeReply", "liveDelivery", "retryFlag", "outerFailure")
+OBSERVED = "2026-12-01"
 
 
 def shared_table():
@@ -25,16 +29,57 @@ def shared_table():
 @pytest.fixture
 def runtime(tmp_path, monkeypatch):
     root = os.environ.get("HQ_TEST_RELAY_ROOT")
-    package = (Path(root) if root else Path.home() / ".local/share/relay") / "v0.5.0/node_modules/relay"
+    installs = Path(root) if root else Path.home() / ".local/share/relay"
+    package = installs / "v0.5.0/node_modules/relay"
     if not (package / "package.json").is_file():
         if root:
             pytest.fail(f"missing required pinned relay test installation: {package}")
         pytest.skip("relay v0.5.0 is not installed")
     monkeypatch.setenv("HOME", str(tmp_path))
+    # Admission runs on the standalone pin installed beside the hook runtimes, and reads a
+    # contract store of the test's own, never the host's.
+    monkeypatch.setenv("RELAY_INSTALL_ROOT", str(installs))
+    monkeypatch.setenv("RELAY_STATE_DIR", str(tmp_path / "relay-state"))
     return package
 
 
+def cell(status="passed", at=OBSERVED):
+    """One contract observation."""
+    return {"status": status, "at": at, "evidence": [] if status == "not-applicable" else ["test fixture"]}
+
+
+def contract_block(version, mode, commit, *, at=OBSERVED, drift=None):
+    """Every check of both SessionStart routes observed at this version and relay session mode;
+    `drift` names a (role, check) observed to fail."""
+    routes = []
+    for role in ("notice", "observer"):
+        cells = {check: cell("not-applicable" if check == "retryFlag" else "passed", at) for check in CONTRACT_CHECKS}
+        if drift and drift[0] == role:
+            cells[drift[1]] = cell("drift", at)
+        routes.append({"event": "SessionStart", "role": role, "cases": ["all"], "contextLimit": 10000, **cells})
+    return {"version": version, "sessionMode": mode, "platform": sys.platform, "relayCommit": commit, "routes": routes}
+
+
+def rewrite_record(directory, change):
+    path = directory / RECORD
+    path.write_text(json.dumps(change(json.loads(path.read_text()))))
+
+
+def write_store(*blocks, at):
+    """The test's host contract store, holding these observations (0600 file in a 0700 directory)."""
+    directory = Path(os.environ["RELAY_STATE_DIR"]) / "qualification"
+    directory.mkdir(parents=True, exist_ok=True)
+    directory.chmod(0o700)
+    path = directory / "claude-code.json"
+    observations = [{"attempt": f"test-{i}", "at": at, "block": block} for i, block in enumerate(blocks)]
+    path.write_text(json.dumps({"schema": 1, "harness": "claude-code", "observations": observations,
+                                "attempts": {}, "alarms": [], "cutovers": []}))
+    path.chmod(0o600)
+
+
 def qualified_table(tmp_path, runtime):
+    """A Claude Code SessionStart notice and observer binding on v0.5.0, with a schema-2 record
+    that admits it at Claude Code 1.2.3 in both session modes."""
     table = shared_table()
     pin = "v0.5.0"
     table.runtimes[pin] = replace(table.runtimes[pin], script=str(runtime / "bin/relay.js"))
@@ -43,34 +88,30 @@ def qualified_table(tmp_path, runtime):
                             harnesses=["claude-code"], nativeEvents=["SessionStart"])
                     for name in ("profile", "observer"))
     source = replace(table.subscriber_files[table.reconciliation_file], subscribers=entries)
-    records = tuple(f"{mode}.json" for mode in MODES)
     line = Line(("profile", "observer"), runtime=pin, subscriber_file="file", outer_ms=600000,
                 timeout=600, relay_kind="session-start")
     binding = Binding("SessionStart", None, (line,))
     home = replace(table.homes["claude"], bindings=(binding,))
     table = replace(table, root=tmp_path, reconciliation_file="file", homes={"claude": home},
-                    states={"profile": RouteState("relay", records=records),
+                    states={"profile": RouteState("relay", records=(RECORD,)),
                             "observer": RouteState("existing", owner="owner-123abc", grant="prior")},
                     subscribers={"profile": Subscriber("profile", "notice", ("true",), 500),
                                  "observer": Subscriber("observer", "observer", ("true",), 500, "occurrence")},
                     subscriber_files={"file": source})
     from hook_routes.render import subscriber_bytes
     digest = sha256(subscriber_bytes(table, source, tmp_path)).hexdigest()
+    commit = table.runtimes[pin].commit
+    passed = {"status": "passed", "evidence": ["test fixture"]}
+    build = {"relayCommit": commit, "configDigest": digest, "platform": sys.platform,
+             "routes": [{"event": "SessionStart", "role": role, "outerMs": 600000, "cases": ["all"],
+                         "failure": passed, "cleanup": passed, "policyEquivalence": passed,
+                         "latency": {"status": "passed", "evidence": ["host=a outerMs=600000"]}}
+                        for role in ("notice", "observer")]}
+    record = {"schema": 2, "harness": "claude-code", "build": [build],
+              "contract": [contract_block("1.2.3", mode, commit) for mode in ("interactive", "print")]}
     record_dir = tmp_path / "harnesses/qualification"
     record_dir.mkdir(parents=True)
-    fixture = json.loads((runtime / "package.json").read_text())["exports"]["./fixtures/hook-qualification.json"]
-    record = json.loads((runtime / fixture).read_text())
-    row = record["rows"][0]
-    for key, value in row.items():
-        if isinstance(value, dict) and value["status"] != "not-applicable":
-            row[key] = {"status": "passed", "evidence": ["test fixture"]}
-    row["latency"]["evidence"] = ["host=a outerMs=600000", "host=b outerMs=600000"]
-    row["contextLimit"] = 10000
-    record.update(harness="claude-code", platform=sys.platform, version="1.2.3",
-                  relayCommit=table.runtimes[pin].commit, configDigest=digest,
-                  rows=[row, dict(row, role="observer")])
-    for mode, filename in zip(MODES, records):
-        (record_dir / filename).write_text(json.dumps(dict(record, sessionMode=mode)))
+    (record_dir / RECORD).write_text(json.dumps(record))
     return table, binding, record_dir
 
 
@@ -154,28 +195,101 @@ def test_qualify_accepts_matching_record(tmp_path, runtime):
     assert check_binding(table, binding, directory) == []
 
 
-@pytest.mark.parametrize(("field", "value"), [
-    ("relayCommit", "e" * 40), ("configDigest", "f" * 64), ("sessionMode", "interactive"),
-    ("version", "3.2.1"), ("platform", "other")],
-    ids=["commit_mismatch", "digest_mismatch", "single_session_mode", "mixed_versions", "platform"])
-def test_qualify_refuses_identity_mismatch(tmp_path, runtime, field, value):
+def _build(field, value):
+    def change(record):
+        record["build"][0][field] = value
+        return record
+    return change
+
+
+def _without_print(record):
+    record["contract"] = [block for block in record["contract"] if block["sessionMode"] != "print"]
+    return record
+
+
+@pytest.mark.parametrize(("change", "expected"), [
+    (_build("relayCommit", "e" * 40), "no build result at the installation's relayCommit"),
+    (_build("configDigest", "f" * 64), "no build result for the installation's configDigest"),
+    (_build("platform", "other"), "no build result on the installation's platform"),
+    (_without_print, "non-interactive: relay qualify: unqualified route (claude-code,SessionStart,notice,600000): "
+                     "selection is unknown at 1.2.3 print")],
+    ids=["commit_mismatch", "digest_mismatch", "platform", "single_session_mode"])
+def test_qualify_refuses_identity_mismatch(tmp_path, runtime, change, expected):
     from hook_routes.qualification import check_binding
     table, binding, directory = qualified_table(tmp_path, runtime)
-    path = directory / "non-interactive.json"
-    record = json.loads(path.read_text())
-    path.write_text(json.dumps(dict(record, **{field: value})))
-    expected = {"relayCommit": "relayCommit", "configDigest": "configDigest", "platform": "platform",
-                "sessionMode": "non-interactive", "version": "missing qualification"}[field]
-    assert expected in str(check_binding(table, binding, directory))
+    rewrite_record(directory, change)
+    findings = check_binding(table, binding, directory)
+    assert findings and all(f.code == "qualification" for f in findings)
+    assert expected in str(findings)
+
+
+def test_qualify_refuses_a_schema_1_record(tmp_path, runtime):
+    from hook_routes.qualification import check_binding
+    table, binding, directory = qualified_table(tmp_path, runtime)
+    rewrite_record(directory, lambda record: dict(record, schema=1))
+    assert "schema 1 is no longer read" in str(check_binding(table, binding, directory))
+
+
+def test_qualify_needs_one_record_per_harness(tmp_path, runtime):
+    from hook_routes.qualification import check_binding
+    table, binding, directory = qualified_table(tmp_path, runtime)
+    table = replace(table, states={**table.states, "profile": RouteState("relay", records=(RECORD, "other.json"))})
+    assert "one qualification record, not 2" in str(check_binding(table, binding, directory))
 
 
 def test_qualify_refuses_missing_observer_row(tmp_path, runtime):
     from hook_routes.qualification import check_binding
     table, binding, directory = qualified_table(tmp_path, runtime)
-    path = directory / "interactive.json"
-    record = json.loads(path.read_text())
-    path.write_text(json.dumps(dict(record, rows=record["rows"][:1])))
-    assert "no qualification row (claude-code,SessionStart,observer,600000)" in str(check_binding(table, binding, directory))
+
+    def drop_observer(record):
+        for block in record["contract"]:
+            block["routes"] = [route for route in block["routes"] if route["role"] != "observer"]
+        return record
+    rewrite_record(directory, drop_observer)
+    assert "(claude-code,SessionStart,observer,600000)" in str(check_binding(table, binding, directory))
+
+
+def test_print_mode_drift_is_a_finding(tmp_path, runtime):
+    from hook_routes.qualification import check_binding
+    table, binding, directory = qualified_table(tmp_path, runtime)
+    commit = table.runtimes["v0.5.0"].commit
+
+    def drift_in_print(record):
+        record["contract"] = [contract_block("1.2.3", "interactive", commit),
+                              contract_block("1.2.3", "print", commit, drift=("notice", "liveDelivery"))]
+        return record
+    rewrite_record(directory, drift_in_print)
+    finding, = check_binding(table, binding, directory, versions={"claude-code": "1.2.3"})
+    assert finding.code == "qualification" and finding.blocking
+    assert f"{RECORD} non-interactive:" in finding.message
+    assert "liveDelivery drifted at 1.2.3" in finding.message
+
+
+def test_earlier_version_evidence_is_carried_with_warnings(tmp_path, runtime):
+    from hook_routes.qualification import check_binding
+    table, binding, directory = qualified_table(tmp_path, runtime)
+    findings = check_binding(table, binding, directory, versions={"claude-code": "1.2.4"})
+    assert findings and {f.code for f in findings} == {"qualification-carried"}
+    assert not any(f.blocking for f in findings)
+    for mode, relay_mode in (("interactive", "interactive"), ("non-interactive", "print")):
+        warnings = [f.message for f in findings if f.message.startswith(f"{RECORD} {mode}:")]
+        assert {role for role in ("notice", "observer") if any(f",SessionStart,{role}," in w for w in warnings)} == {
+            "notice", "observer"}
+        assert all(f"claude-code 1.2.4 {relay_mode} is admitted on carried evidence" in w and "from 1.2.3" in w
+                   for w in warnings)
+
+
+def test_host_store_drift_refuses_the_same_record(tmp_path, runtime):
+    from hook_routes.qualification import check_binding
+    table, binding, directory = qualified_table(tmp_path, runtime)
+    write_store(at="2026-12-02T00:00:00Z")
+    assert check_binding(table, binding, directory, versions={"claude-code": "1.2.3"}) == []
+    block = contract_block("1.2.3", "print", table.runtimes["v0.5.0"].commit, at="2026-12-02T00:00:00Z",
+                           drift=("observer", "decode"))
+    write_store(block, at="2026-12-02T00:00:00Z")
+    finding, = check_binding(table, binding, directory, versions={"claude-code": "1.2.3"})
+    assert finding.code == "qualification"
+    assert f"{RECORD} non-interactive:" in finding.message and "decode drifted at 1.2.3" in finding.message
 
 
 def test_qualify_refuses_false_selector_coverage(tmp_path, runtime):

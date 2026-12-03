@@ -1,28 +1,41 @@
-"""Compare qualification records with a binding and its actual relay composition."""
+"""Compare qualification records with a binding and its actual relay composition.
+
+The binding's own relay says which routes the binding installs; the standalone pin's relay
+admits them against the harness's schema-2 record merged with the host contract store, once
+for each session mode the binding serves.
+"""
 from hashlib import sha256
 import json
 from pathlib import Path
 import sys
 
-from .relay_runtime import budget_payload, call, package_for
+from .relay_runtime import budget_payload, call, package_for, standalone_package
 from .render import subscriber_address, subscriber_bytes
 from .rules import RELAY_BUILTINS, ask_evidence_version, fixed_tool, possible_entries, selected_entries
 from .table import Finding
 
 __all__ = ["admit_binding", "check_binding", "qualification_findings"]
 
-_MODES = ("interactive", "non-interactive")
+# hq's session modes, and the name relay's contract blocks give each.
+_MODES = {"interactive": "interactive", "non-interactive": "print"}
 
 
-def _records(directory, filenames):
-    if not filenames:
-        raise ValueError("relay route needs qualification records")
-    for name in filenames:
-        path = directory / name
-        if Path(name).name != name or not path.resolve().is_relative_to(directory.resolve()):
-            raise ValueError(f"record outside qualification directory: {name}")
-        text = path.read_text()
-        yield name, text, json.loads(text)
+def _record(directory, policy, filenames):
+    if len(filenames) != 1:
+        raise ValueError(f"{policy}: a relay route cites its harness's one qualification record, not {len(filenames)}")
+    name, = filenames
+    path = directory / name
+    if Path(name).name != name or not path.resolve().is_relative_to(directory.resolve()):
+        raise ValueError(f"record outside qualification directory: {name}")
+    return name, path.read_text()
+
+
+def _newest_version(name, text):
+    """The latest harness version the record observed on this platform: what a static check admits."""
+    versions = {block["version"] for block in json.loads(text)["contract"] if block["platform"] == sys.platform}
+    if not versions:
+        raise ValueError(f"{name}: no contract block for platform {sys.platform}")
+    return max(versions, key=lambda version: tuple(map(int, version.split("."))))
 
 
 def _evidence(table, line, entries):
@@ -71,25 +84,25 @@ def _line_findings(table, home, binding, line, files, records_dir, render_home, 
     if subscriber_address(source, data, render_home) != expected_address:
         raise ValueError(f"qualified relay binding needs its digest-addressed file {expected_address}")
 
+    records = {}
     for policy, filenames in evidence.items():
-        covered = {}
-        for name, text, record in _records(records_dir, filenames):
-            version, mode = record["version"], record["sessionMode"]
-            if mode not in _MODES:
-                raise ValueError(f"{name}: unexpected session mode {mode}")
-            target = dict(harness=home.harness, version=version, mode=mode, platform=sys.platform,
+        name, text = _record(records_dir, policy, filenames)
+        records.setdefault((name, text), []).append(policy)
+    routes = call(package, "routes", payload)
+    admission = standalone_package(table.source, render_home)
+    for (name, text), policies in records.items():
+        cited = f"{where}:{','.join(policies)}"
+        version = _newest_version(name, text) if versions is None else versions[home.harness]
+        for mode, relay_mode in _MODES.items():
+            target = dict(harness=home.harness, version=version, mode=relay_mode, platform=sys.platform,
                           relayCommit=table.runtimes[line.runtime].commit, configDigest=digest)
             try:
-                call(package, "qualify", dict(payload, record=text, target=target))
+                result = call(admission, "qualify", dict(harness=home.harness, routes=routes, record=text, target=target))
             except ValueError as error:
-                raise ValueError(f"{name}: {error}") from error
-            covered.setdefault(version, set()).add(mode)
-        required = covered.keys() if versions is None else [versions[home.harness]]
-        for version in required:
-            absent = [mode for mode in _MODES if mode not in covered.get(version, ())]
-            if absent:
-                yield Finding("qualification", f"{where}:{policy}",
-                              f"{home.harness} {version} missing qualification for {', '.join(absent)}")
+                yield Finding("qualification", cited, f"{name} {mode}: {error}")
+                continue
+            for warning in result["warnings"]:
+                yield Finding("qualification-carried", cited, f"{name} {mode}: {warning}")
 
 
 def check_binding(table, binding, records_dir: Path, *, home=None, target=None, versions=None) -> list[Finding]:
