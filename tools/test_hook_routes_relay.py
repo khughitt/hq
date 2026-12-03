@@ -317,3 +317,115 @@ def test_qualify_refuses_legacy_address(tmp_path, runtime):
     table.subscriber_files["file"] = replace(table.subscriber_files["file"],
                                             path="~/.config/relay/v0.5.0/relay/subscribers.json", runtime=None)
     assert "digest-addressed" in str(check_binding(table, binding, directory))
+
+
+# Design revision 9: admission reads the committed record, the probing host's shared
+# observations file beside it, then the host contract store.
+SHARED_OBSERVATIONS = "claude-code.observations.json"
+
+
+def write_shared(directory, *blocks, at="2026-12-04T00:00:00Z"):
+    """The shared observations file the probing host promotes into, beside the record."""
+    observations = [{"attempt": f"shared-{i}", "at": at, "block": block} for i, block in enumerate(blocks)]
+    (directory / SHARED_OBSERVATIONS).write_text(json.dumps({"schema": 1, "harness": "claude-code",
+                                                             "observations": observations}))
+
+
+def unknown_block(version, mode, commit, *, at="2026-12-04"):
+    """A block whose every applicable cell the run could not establish (SessionStart has no retryFlag)."""
+    block = contract_block(version, mode, commit, at=at)
+    for route in block["routes"]:
+        for check in CONTRACT_CHECKS:
+            if check != "retryFlag":
+                route[check] = {"status": "unknown", "at": at, "evidence": ["the run could not start the harness"]}
+    return block
+
+
+def stop_block(version, mode, commit, *, at=OBSERVED, drift=None):
+    cells = {check: cell("passed", at) for check in CONTRACT_CHECKS}
+    if drift:
+        cells[drift] = cell("drift", at)
+    return {"version": version, "sessionMode": mode, "platform": sys.platform, "relayCommit": commit,
+            "routes": [{"event": "Stop", "role": "observer", "cases": ["all"], "contextLimit": None, **cells}]}
+
+
+def stop_table(tmp_path, runtime):
+    """A Claude Code Stop observer binding on v0.5.0. Stop fails closed on relay's own failure,
+    so admission needs retryFlag observed at the installed version; the record observed 1.2.3."""
+    table = shared_table()
+    pin = "v0.5.0"
+    table.runtimes[pin] = replace(table.runtimes[pin], script=str(runtime / "bin/relay.js"))
+    selection = table.subscriber_files[table.reconciliation_file].subscribers[0]
+    entry = replace(selection, name="watcher", kinds=["turn-end"], tools=None, harnesses=["claude-code"],
+                    nativeEvents=["Stop"])
+    source = replace(table.subscriber_files[table.reconciliation_file], subscribers=(entry,))
+    line = Line(("watcher",), runtime=pin, subscriber_file="file", outer_ms=600000, timeout=600,
+                relay_kind="turn-end")
+    binding = Binding("Stop", None, (line,))
+    home = replace(table.homes["claude"], bindings=(binding,))
+    table = replace(table, root=tmp_path, reconciliation_file="file", homes={"claude": home},
+                    states={"watcher": RouteState("relay", records=(RECORD,))},
+                    subscribers={"watcher": Subscriber("watcher", "observer", ("true",), 500, "occurrence")},
+                    subscriber_files={"file": source})
+    from hook_routes.render import subscriber_bytes
+    digest = sha256(subscriber_bytes(table, source, tmp_path)).hexdigest()
+    commit = table.runtimes[pin].commit
+    passed = {"status": "passed", "evidence": ["test fixture"]}
+    build = {"relayCommit": commit, "configDigest": digest, "platform": sys.platform,
+             "routes": [{"event": "Stop", "role": "observer", "outerMs": 600000, "cases": ["all"],
+                         "failure": passed, "cleanup": passed, "policyEquivalence": passed,
+                         "latency": {"status": "passed", "evidence": ["host=a outerMs=600000"]}}]}
+    record = {"schema": 2, "harness": "claude-code", "build": [build],
+              "contract": [stop_block("1.2.3", mode, commit) for mode in ("interactive", "print")]}
+    record_dir = tmp_path / "harnesses/qualification"
+    record_dir.mkdir(parents=True)
+    (record_dir / RECORD).write_text(json.dumps(record))
+    return table, binding, record_dir
+
+
+def test_shared_file_pass_admits_a_fail_closed_stop_route_with_an_empty_store(tmp_path, runtime):
+    from hook_routes.qualification import check_binding
+    table, binding, directory = stop_table(tmp_path, runtime)
+    versions = {"claude-code": "1.2.4"}
+    waiting = check_binding(table, binding, directory, versions=versions)
+    assert {f.code for f in waiting} == {"qualification"} and all(f.blocking for f in waiting)
+    assert all("needs retryFlag passed, observed at 1.2.4" in f.message for f in waiting)
+    commit = table.runtimes["v0.5.0"].commit
+    write_shared(directory, *(stop_block("1.2.4", mode, commit, at="2026-12-04") for mode in ("interactive", "print")))
+    assert check_binding(table, binding, directory, versions=versions) == []
+
+
+def test_shared_file_drift_refuses(tmp_path, runtime):
+    from hook_routes.qualification import check_binding
+    table, binding, directory = stop_table(tmp_path, runtime)
+    commit = table.runtimes["v0.5.0"].commit
+    write_shared(directory, stop_block("1.2.4", "interactive", commit, at="2026-12-04"),
+                 stop_block("1.2.4", "print", commit, at="2026-12-04", drift="decode"))
+    finding, = check_binding(table, binding, directory, versions={"claude-code": "1.2.4"})
+    assert finding.code == "qualification" and finding.blocking
+    assert f"{RECORD} non-interactive:" in finding.message and "decode drifted at 1.2.4" in finding.message
+
+
+def test_shared_file_unknown_leaves_carried_findings_non_blocking(tmp_path, runtime):
+    from hook_routes.qualification import check_binding
+    table, binding, directory = qualified_table(tmp_path, runtime)
+    commit = table.runtimes["v0.5.0"].commit
+    write_shared(directory, *(unknown_block("1.2.4", mode, commit) for mode in ("interactive", "print")))
+    findings = check_binding(table, binding, directory, versions={"claude-code": "1.2.4"})
+    assert findings and {f.code for f in findings} == {"qualification-carried"}
+    assert not any(f.blocking for f in findings)
+
+
+def test_static_check_takes_the_newest_conclusive_version_across_sources(tmp_path, runtime):
+    from hook_routes.qualification import check_binding
+    table, binding, directory = qualified_table(tmp_path, runtime)
+    commit = table.runtimes["v0.5.0"].commit
+
+    def add_unknown_newer(record):
+        record["contract"] += [unknown_block("1.2.5", mode, commit) for mode in ("interactive", "print")]
+        return record
+    rewrite_record(directory, add_unknown_newer)
+    write_shared(directory, *(contract_block("1.2.4", mode, commit, at="2026-12-04") for mode in ("interactive", "print")))
+    # No installed version observed: the static check admits at 1.2.4, the newest version with a
+    # conclusive observation, observed in the shared file, not at the unknown-only 1.2.5.
+    assert check_binding(table, binding, directory) == []

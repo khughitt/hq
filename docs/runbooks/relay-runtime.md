@@ -146,3 +146,26 @@ Real phone-gate acceptance and home-link changes have their own rollout
 gates. Equivalent hosts and profiles using the same
 installer and launcher are covered by one end-to-end check; a distinct service or
 configuration path needs its own check.
+
+## Contract probe and the probing host
+
+One host per platform runs relay's contract probe: the platform's probing host, chosen by the
+operator. It alone keeps the `relay-contract-watch` timer, a relay checkout set up with
+`just setup` and lingering. Its watch unit's `@PROMOTE@` names each probed harness's shared
+observations file in this checkout's `local/harnesses/qualification/`
+(`--promote-to claude-code=<checkout>/local/harnesses/qualification/claude-code.observations.json`,
+and the same for `codex`), and each pass promotes the host's contract store into those files.
+`local/harnesses/qualification/probing-hosts.json` declares the writer for each harness and
+platform by node name (`uname -n`); promotion refuses on any host it does not name, even when the
+file is absent, and never edits it. Commit the declaration in `local/` before the unit first
+promotes. Moving the probing role is an edit of that file, made while neither host's timer runs.
+
+Every other host runs no probe, no timer and no relay checkout dependencies. Its admission reads
+the promoted file once Dropbox delivers it, so after a harness release its preflight and
+`status` show `qualification-carried` findings, and a fail-closed Stop route is refused, until
+the probing host has installed and probed that version and the file has synced: up to about an
+hour for detection, up to 20 minutes per mode for the probe, then the sync, which has no bound
+when sync stalls. Drift alarms are raised only on the probing host; a drift on another host
+shows as a `qualification` finding in its preflight. An alarm naming a settings file hq renders
+into this checkout clears only once the route is removed from it, never on the probing host's
+installed version.

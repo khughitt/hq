@@ -129,20 +129,26 @@ bin, version and locked commit. It checks the digest-addressed path
 and SHA-256 of the rendered subscriber bytes, and the binding's selector
 coverage against relay's adapter. The binding's relay validates the complete subscriber file
 and budget and names the routes (event, role, outer budget) the binding installs. The
-standalone pin's relay then admits those routes against the record merged with the host
-contract store (relay's state directory, `RELAY_STATE_DIR` or `$XDG_STATE_HOME/relay`, then
-`qualification/<harness>.json`), once in each session mode the binding serves: hq's
+standalone pin's relay then admits those routes against the record merged with the shared
+observations file beside it (`<harness>.observations.json`, which only the platform's probing
+host writes; an absent file adds nothing) and then with the host contract store (relay's state
+directory, `RELAY_STATE_DIR` or `$XDG_STATE_HOME/relay`, then `qualification/<harness>.json`),
+once in each session mode the binding serves: hq's
 `interactive` and `non-interactive`, relay's `interactive` and `print`. A mode relay refuses
 is a `qualification` finding. A route relay admits on checks carried from an earlier harness
 version is a `qualification-carried` finding, which is reported but fails no check; it stays
-until the contract probe observes the installed version. The rendered harness timeout
+until the probing host's contract probe observes the installed version and the promoted
+observations file reaches this checkout. A fail-closed Stop route is refused until then, because
+it needs `retryFlag` observed at the installed version. The rendered harness timeout
 must cover the relay outer budget.
 If the harness, native event and tool filters leave a qualified file entry
 possible, both `check` and `status` verify the binding's selection against its
 pinned relay. A missing or incorrect `relay_kind` cannot hide a selected policy.
 Bindings whose qualified entries are all excluded by those filters and which
 declare only existing policies need no installed relay for static checking.
-Static checks admit the newest version the record observed on the platform. Host version
+Static checks admit the newest version with a cell observed `passed` or `drift` on the platform,
+across the record, the shared observations file and the host store; a newer block of `unknown`
+cells does not move it. Host version
 probes run in `preflight` and in the default `status` report for qualified routes, which
 admit the installed version.
 
