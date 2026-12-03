@@ -1,0 +1,4 @@
+{"type": "session", "version": 3, "id": "fork", "parentSession": "parent.jsonl", "cwd": "/tmp/fixture"}
+{"type": "message", "id": "abc", "timestamp": "2026-01-01T00:00:00Z", "message": {"role": "assistant", "content": [{"type": "toolCall", "name": "bash", "id": "call", "arguments": {"command": "pwd"}}]}}
+{"type": "message", "id": "def", "parentId": "abc", "timestamp": "2026-01-01T00:00:01Z", "message": {"role": "toolResult", "toolCallId": "call", "content": "/tmp/fixture"}}
+{"type": "message", "id": "branch", "parentId": "abc", "timestamp": "2026-01-01T00:00:02Z", "message": {"role": "user", "content": "continued"}}

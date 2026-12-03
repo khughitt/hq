@@ -1,0 +1,77 @@
+[
+  {
+    "threadId": "thread",
+    "turnId": "turn",
+    "itemId": "call",
+    "isBlocking": true,
+    "questions": [
+      {
+        "id": "color-id",
+        "header": "Color",
+        "question": "Choose a color",
+        "isSecret": false,
+        "isOther": true,
+        "options": [
+          {
+            "label": "Blue",
+            "description": "Cool"
+          },
+          {
+            "label": "Red",
+            "description": "Warm"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "threadId": "thread",
+    "turnId": "turn",
+    "itemId": "call",
+    "isBlocking": false,
+    "questions": [
+      {
+        "id": "color-id",
+        "header": "Color",
+        "question": "Choose a color",
+        "isSecret": false,
+        "isOther": true,
+        "options": [
+          {
+            "label": "Blue",
+            "description": "Cool"
+          },
+          {
+            "label": "Red",
+            "description": "Warm"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "threadId": "thread",
+    "turnId": "turn",
+    "itemId": "call",
+    "isBlocking": true,
+    "questions": [
+      {
+        "id": "color-id",
+        "header": "Color",
+        "question": "Choose a color",
+        "isSecret": true,
+        "isOther": true,
+        "options": [
+          {
+            "label": "Blue",
+            "description": "Cool"
+          },
+          {
+            "label": "Red",
+            "description": "Warm"
+          }
+        ]
+      }
+    ]
+  }
+]

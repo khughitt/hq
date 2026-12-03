@@ -1,0 +1,5 @@
+# An operator-owned Codex config (`just setup` copies it to local/harnesses/codex/config.toml).
+personality = "pragmatic"
+
+[tui]
+status_line = ["model-with-reasoning", "current-dir", "git-branch"]

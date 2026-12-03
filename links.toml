@@ -1,0 +1,77 @@
+# hq's own home links: every target lies in this checkout. `just link` reports what it would
+# change; `just link --apply` converges this host. Required links go on every host;
+# a harness group applies only where that harness's home is a real directory.
+# Targets under local/ are the operator's configs (untracked; `just setup` seeds them from
+# examples/). An optional local/links.toml adds links, such as project links resolved through
+# the tasks registry (examples/links.guild.toml); it never redeclares a path declared here.
+
+# A directory's value is its former link target, used to prove ownership before
+# conversion.
+[directories]
+"~/.agents" = "agents"
+"~/.agents/bin" = "agents/bin"
+"~/.agents/skills" = "agents/skills"
+
+[required]
+"~/.config/ponytail/config.json" = "external/ponytail/config.json"
+"~/.local/bin/harness-state-refresh" = ".githooks/harness-state-refresh"
+"~/.local/bin/hq" = "tools/hq"
+"~/.local/bin/agy" = "harnesses/agy/bin/agy"
+"~/.local/bin/pi" = "harnesses/pi/bin/pi"
+"~/.local/bin/relay" = "relay/bin/relay"
+"~/.local/bin/session-archive" = "tools/session-archive"
+"~/.config/systemd/user/session-archive-capture.service" = "systemd/user/session-archive-capture.service"
+"~/.config/systemd/user/session-archive-capture.timer" = "systemd/user/session-archive-capture.timer"
+"~/.config/systemd/user/session-archive-prune.service" = "systemd/user/session-archive-prune.service"
+"~/.config/systemd/user/session-archive-prune.timer" = "systemd/user/session-archive-prune.timer"
+"~/.config/systemd/user/session-archive-replicate.service" = "systemd/user/session-archive-replicate.service"
+"~/.config/systemd/user/session-archive-replicate.timer" = "systemd/user/session-archive-replicate.timer"
+"~/.config/systemd/user/session-archive-verify-replica.service" = "systemd/user/session-archive-verify-replica.service"
+"~/.config/systemd/user/session-archive-verify-replica.timer" = "systemd/user/session-archive-verify-replica.timer"
+
+# Installed as one symlink per entry: a search rooted at this surface needs -L (rg, fd, find) or should run in the owner checkout the entry resolves to.
+# The aggregate surface: each entry targets its owner. Adding or removing a skill or a
+# tool is a line here; a removed one moves to [retired] with its target.
+"~/.agents/bin/harness-facts" = "tools/harness-facts"
+"~/.agents/bin/session-episodes" = "agents/bin/session-episodes"
+"~/.agents/bin/test_session_episodes.py" = "agents/bin/test_session_episodes.py"
+"~/.agents/bin/test_wake_judge.py" = "agents/bin/test_wake_judge.py"
+"~/.agents/bin/wake-judge" = "agents/bin/wake-judge"
+"~/.agents/skills/session-logs" = "agents/skills/session-logs"
+
+[harness.claude]
+home = "~/.claude"
+[harness.claude.links]
+"settings.json" = "local/harnesses/claude/settings.json"
+"agents" = "harnesses/claude/agents"
+"commands" = "harnesses/claude/commands"
+"plans" = "harnesses/claude/plans"
+"skills/session-logs" = "agents/skills/session-logs"
+
+[harness.codex]
+home = "~/.codex"
+[harness.codex.links]
+"config.toml" = "local/harnesses/codex/config.toml"
+"hooks.json" = "local/harnesses/codex/hooks.json"
+"rules" = "local/harnesses/codex/rules"
+
+# pi's agent directory (PI_CODING_AGENT_DIR's default). It reads ~/.agents/skills itself.
+[harness.pi]
+home = "~/.pi/agent"
+[harness.pi.links]
+"settings.json" = "local/harnesses/pi/settings.json"
+"extensions/harness-state.ts" = "harnesses/pi/extensions/harness-state.ts"
+
+# Antigravity CLI's app-data home and global customization home.
+[harness.agy]
+home = "~/.gemini/antigravity-cli"
+adopt = ["settings.json"]
+anchors = ["~/.gemini/config/hooks.json", "~/.gemini/config/skills.json"]
+[harness.agy.links]
+"settings.json" = "local/harnesses/agy/settings.json"
+
+[harness.agy-config]
+home = "~/.gemini/config"
+[harness.agy-config.links]
+"hooks.json" = "local/harnesses/agy/hooks.json"
+"skills.json" = "harnesses/agy/skills.json"

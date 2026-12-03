@@ -1,0 +1,39 @@
+# Session-bearing harness homes. Paths are relative to the user's home.
+# Store paths are relative to the harness home. See docs/sessions.md.
+schema = 1
+
+[homes.claude]
+harness = "claude-code"
+profile = "personal"
+path = ".claude"
+stores = { live = "projects" }
+
+[homes.claude-work]
+harness = "claude-code"
+profile = "work"
+path = ".claude-work"
+stores = { live = "projects" }
+
+[homes.codex]
+harness = "codex"
+profile = "personal"
+path = ".codex"
+stores = { live = "sessions", archived = "archived_sessions" }
+
+[homes.codex-work]
+harness = "codex"
+profile = "work"
+path = ".codex-work"
+stores = { live = "sessions", archived = "archived_sessions" }
+
+[homes.agy]
+harness = "agy"
+profile = "personal"
+path = ".gemini/antigravity-cli"
+stores = { live = "brain" }
+
+[homes.pi]
+harness = "pi"
+profile = "personal"
+path = ".pi/agent"
+stores = { live = "sessions" }

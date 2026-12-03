@@ -1,0 +1,73 @@
+# Opt-in guild links: lore's instructions and the tasks skills.
+# cp examples/links.guild.toml local/links.toml, then `just link`. Needs lore and tasks
+# registered with the tasks project registry (`tasks projects --paths`).
+
+[required]
+"~/.config/AGENTS.md" = "lore:instructions/AGENTS.md"
+"~/.agents/profiles" = "lore:profiles"
+"~/.agents/references" = "lore:vendor/agent-skills/references"
+"~/.agents/vendor" = "lore:vendor"
+"~/.agents/bin/skill-sizes.py" = "lore:bin/skill-sizes.py"
+"~/.agents/skills/README.md" = "lore:skills/README.md"
+"~/.agents/skills/api-and-interface-design" = "lore:vendor/agent-skills/skills/api-and-interface-design"
+"~/.agents/skills/brainstorming" = "lore:vendor/superpowers/skills/brainstorming"
+"~/.agents/skills/code-simplification" = "lore:vendor/agent-skills/skills/code-simplification"
+"~/.agents/skills/context-engineering" = "lore:vendor/agent-skills/skills/context-engineering"
+"~/.agents/skills/curate" = "tasks:skills/curate"
+"~/.agents/skills/curate-docs" = "lore:skills/curate-docs"
+"~/.agents/skills/diagnosing-superpowers" = "lore:vendor/superpowers/skills/diagnosing-superpowers"
+"~/.agents/skills/distillation-review" = "lore:skills/distillation-review"
+"~/.agents/skills/dispatching-parallel-agents" = "lore:vendor/superpowers/skills/dispatching-parallel-agents"
+"~/.agents/skills/documentation-and-adrs" = "lore:vendor/agent-skills/skills/documentation-and-adrs"
+"~/.agents/skills/executing-plans" = "lore:vendor/superpowers/skills/executing-plans"
+"~/.agents/skills/finishing-a-development-branch" = "lore:vendor/superpowers/skills/finishing-a-development-branch"
+"~/.agents/skills/frontend-ui-engineering" = "lore:vendor/agent-skills/skills/frontend-ui-engineering"
+"~/.agents/skills/observability-and-instrumentation" = "lore:vendor/agent-skills/skills/observability-and-instrumentation"
+"~/.agents/skills/performance-optimization" = "lore:vendor/agent-skills/skills/performance-optimization"
+"~/.agents/skills/receiving-code-review" = "lore:vendor/superpowers/skills/receiving-code-review"
+"~/.agents/skills/references" = "lore:skills/references"
+"~/.agents/skills/requesting-code-review" = "lore:vendor/superpowers/skills/requesting-code-review"
+"~/.agents/skills/scope" = "tasks:skills/scope"
+"~/.agents/skills/security-and-hardening" = "lore:vendor/agent-skills/skills/security-and-hardening"
+"~/.agents/skills/source-driven-development" = "lore:vendor/agent-skills/skills/source-driven-development"
+"~/.agents/skills/subagent-driven-development" = "lore:vendor/superpowers/skills/subagent-driven-development"
+"~/.agents/skills/systematic-debugging" = "lore:vendor/superpowers/skills/systematic-debugging"
+"~/.agents/skills/tasks" = "tasks:skills/tasks"
+"~/.agents/skills/test-driven-development" = "lore:vendor/superpowers/skills/test-driven-development"
+"~/.agents/skills/using-git-worktrees" = "lore:vendor/superpowers/skills/using-git-worktrees"
+"~/.agents/skills/using-superpowers" = "lore:vendor/superpowers/skills/using-superpowers"
+"~/.agents/skills/verification-before-completion" = "lore:vendor/superpowers/skills/verification-before-completion"
+"~/.agents/skills/writing-plans" = "lore:vendor/superpowers/skills/writing-plans"
+"~/.agents/skills/writing-skills" = "lore:vendor/superpowers/skills/writing-skills"
+
+[harness.claude.links]
+# Claude Code mods: cli-pane shows a task (/tas, needs tasks) or a mindful thought (/m, needs mindful).
+"mods" = "harnesses/claude/mods"
+"CLAUDE.md" = "lore:instructions/AGENTS.md"
+"skills/curate" = "tasks:skills/curate"
+"skills/curate-docs" = "lore:skills/curate-docs"
+"skills/distillation-review" = "lore:skills/distillation-review"
+"skills/scope" = "tasks:skills/scope"
+"skills/tasks" = "tasks:skills/tasks"
+"references" = "lore:vendor/agent-skills/references"
+"skills/api-and-interface-design" = "lore:vendor/agent-skills/skills/api-and-interface-design"
+"skills/code-simplification" = "lore:vendor/agent-skills/skills/code-simplification"
+"skills/context-engineering" = "lore:vendor/agent-skills/skills/context-engineering"
+"skills/documentation-and-adrs" = "lore:vendor/agent-skills/skills/documentation-and-adrs"
+"skills/frontend-ui-engineering" = "lore:vendor/agent-skills/skills/frontend-ui-engineering"
+"skills/observability-and-instrumentation" = "lore:vendor/agent-skills/skills/observability-and-instrumentation"
+"skills/performance-optimization" = "lore:vendor/agent-skills/skills/performance-optimization"
+"skills/security-and-hardening" = "lore:vendor/agent-skills/skills/security-and-hardening"
+"skills/source-driven-development" = "lore:vendor/agent-skills/skills/source-driven-development"
+
+[harness.codex.links]
+"AGENTS.md" = "lore:instructions/AGENTS.md"
+
+[harness.pi.links]
+"AGENTS.md" = "lore:instructions/AGENTS.md"
+
+[harness.agy-config.links]
+"AGENTS.md" = "lore:instructions/AGENTS.md"
+
+[retired]
+"~/.agents/.skill-lock.json" = "lore:.skill-lock.json"

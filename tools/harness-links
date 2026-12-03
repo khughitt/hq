@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Converge this host's home links and directories from links.toml.
+
+Report mode prints one line per entry and writes nothing; --check exits 1 on any
+drift; --apply writes, and only when no entry is refused. --preview-manifest FILE
+reports from an alternate manifest with targets still relative to the checkout.
+A link counts as ok when its
+immediate target matches, allowing parent-directory aliases. A dangling or foreign
+link is repointed; a real file or directory at a link path is refused, never
+overwritten, except a regular file at a link listed in a harness's `adopt` (`--check`
+exits 1). Once one of its `anchors` already points into this checkout, the harness replaced
+the link with an atomic save: `--apply` (and `--heal`, which does nothing else) copies the
+file whole over its target and relinks it. Before any anchor is linked, the file is a
+first-run file the harness wrote before this checkout managed its home: it is adopted only
+when this run would create every anchor (nothing, not even a foreign link, is at any of
+them), agy is not running, and its target is absent or still the example it was seeded
+from; otherwise both files stay as they are. A JSON file that does not parse is never
+adopted. Required links go on
+every host (their parent directory is created); a harness group applies only where its
+home is a real directory. Run from the main checkout: links must never resolve into a
+worktree. A target is checked only when its entry applies (a required link, or a group
+whose home is a real directory); a missing one is an error, never created. Contract:
+docs/home-links.md.
+
+Targets are checkout-relative or <project>:<relative-path>, resolved through
+`tasks projects --paths`. [directories] maps directory paths to their former link
+targets: only a link to that target can be converted, before child links are made.
+[retired] maps paths to former targets: only matching links, dangling or not, are
+removed. Undeclared paths are never pruned. See the agent-layer split design in ops.
+"""
+import argparse
+import json
+import os
+import stat
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from home_links.manifest import ManifestError, is_real_dir, load  # noqa: E402
+
+
+class ApplyRefused(Exception):
+    pass
+
+
+def git(*args):
+    result = subprocess.run(["git", "-C", str(HERE), *args], text=True, capture_output=True)
+    if result.returncode != 0:
+        sys.exit(f"harness-links: git {' '.join(args)}: {result.stderr.strip()}")
+    return result.stdout.strip()
+
+
+def checkout_root():
+    git_dir = Path(git("rev-parse", "--absolute-git-dir"))
+    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+    if git_dir.resolve() != common.resolve():
+        print("harness-links: run from the main checkout, not a worktree", file=sys.stderr)
+        sys.exit(2)
+    return Path(git("rev-parse", "--show-toplevel"))
+
+
+def active(entry):
+    return entry.home is None or is_real_dir(entry.home)
+
+
+def check_targets(root, entries):
+    """Every target this host will link to exists. A skipped group's targets are not
+    checked: a public clone has no local/, and a host without a work home needs none."""
+    for entry in entries:
+        if entry.kind == "retired" or not active(entry) or entry.target.exists():
+            continue
+        if entry.adopt and entry.link.is_file() and not entry.link.is_symlink():
+            continue  # a first-run file: adopting it creates its target
+        message = f"{entry.link}: target {entry.target} does not exist"
+        if (root / "local") in entry.target.parents:
+            message += ("; local/ is untracked: copy it from another host's `local/`, "
+                        "or run `just setup` for the directories it creates")
+        raise ManifestError(message)
+
+
+def is_anchored(entry, by_link):
+    if not by_link:
+        return False
+    return any(
+        anchor in by_link
+        and by_link[anchor].link.is_symlink()
+        and by_link[anchor].link.exists()
+        and owns_link(by_link[anchor])
+        for anchor in entry.anchors
+    )
+
+
+def first_run(entry, by_link):
+    """Whether this run would create every anchor of entry: nothing, not even a link, is at any."""
+    if not by_link:
+        return False
+    return all(
+        anchor in by_link
+        and active(by_link[anchor])
+        and state(by_link[anchor], by_link)[0] == "create"
+        for anchor in entry.anchors
+    )
+
+
+def state(entry, by_link=None):
+    if entry.kind == "retired":
+        if entry.link.is_symlink():
+            if owns_link(entry):
+                return "remove", ""
+            return "refuse", f"a foreign link is there: {os.readlink(entry.link)}"
+        if not entry.link.exists():
+            return "ok", ""
+        return "refuse", "a real file or directory is there"
+    if entry.kind == "directory":
+        if entry.link.is_symlink():
+            if owns_link(entry):
+                return "convert", f"was {os.readlink(entry.link)}"
+            return "refuse", f"a foreign link is there: {os.readlink(entry.link)}"
+        if is_real_dir(entry.link):
+            return "ok", ""
+        if entry.link.exists():
+            return "refuse", "a real file is there"
+        return "create", ""
+    if entry.link.is_symlink():
+        if entry.link.exists() and owns_link(entry):
+            return "ok", ""
+        return "repoint", f"was {os.readlink(entry.link)}"
+    if entry.link.exists():
+        if entry.adopt and stat.S_ISREG(entry.link.lstat().st_mode):
+            if is_anchored(entry, by_link):
+                return "adopt", "replaced by a regular file"
+            if first_run(entry, by_link):
+                return "adopt", ("a first-run file, adopted before its anchors are linked "
+                                 "(its keys are checked at apply)")
+            return "refuse", ("a first-run file; not adopted while an anchor is linked "
+                              "elsewhere, holds a file, or has no home")
+        kind = "directory" if entry.link.is_dir() else "file"
+        return "refuse", f"a real {kind} is there"
+    return "create", ""
+
+
+def owns_link(entry):
+    # Resolve parent aliases, but not the final target: a replacement link to the
+    # same ultimate object is not the link we installed and cannot prove ownership.
+    actual = entry.link.parent / os.readlink(entry.link)
+    target = entry.target
+    return actual.parent.resolve() / actual.name == target.parent.resolve() / target.name
+
+
+def show(path):
+    home = Path.home()
+    return f"~/{path.relative_to(home)}" if home in path.parents else str(path)
+
+
+def plan(entries, homes):
+    rows, skipped, converting = [], set(), set()
+    by_link = {entry.link: entry for entry in entries if entry.kind == "link"}
+    # Parent directories are planned first. Children of a conversion do not exist
+    # in the future home yet: inspecting them now would follow the old checkout link.
+    ordered = sorted(entries, key=lambda e: (e.kind != "directory", len(e.link.parts)))
+    for entry in ordered:
+        if not active(entry):
+            if entry.home not in skipped:
+                skipped.add(entry.home)
+                rows.append(("skipped", entry.home, f"{show(entry.home)} absent", None))
+            continue
+        if any(parent in converting for parent in entry.link.parents):
+            name, detail = ("ok" if entry.kind == "retired" else "create"), ""
+        else:
+            name, detail = state(entry, by_link)
+        if name == "convert":
+            converting.add(entry.link)
+        rows.append((name, entry.link, detail, entry))
+    return rows
+
+
+def readable_config(path):
+    """A file to adopt: its bytes, refused when a JSON config does not parse (a save in progress)."""
+    data = path.read_bytes()
+    if path.suffix == ".json":
+        try:
+            json.loads(data)
+        except ValueError as error:
+            raise ApplyRefused(f"{show(path)}: does not parse as JSON ({error}); nothing written") from None
+    return data
+
+
+def example_for(root, target):
+    """The example a target under local/ was seeded from (examples/ mirrors local/'s layout)."""
+    local = root / "local"
+    return root / "examples" / target.relative_to(local) if local in target.parents else None
+
+
+def refuse_running_agy(path):
+    """adopt exists for agy, which rewrites its settings while it runs: adopt only while it is stopped."""
+    try:
+        found = subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "agy"], text=True, capture_output=True)
+    except OSError as error:
+        raise ApplyRefused(f"{show(path)}: cannot check for a running agy (pgrep: {error}); nothing written") from None
+    if found.returncode == 0:
+        pids = " ".join(found.stdout.split())
+        raise ApplyRefused(f"{show(path)}: agy is running (pid {pids}); quit every agy session, then rerun")
+    if found.returncode != 1:
+        raise ApplyRefused(f"{show(path)}: cannot check for a running agy (pgrep exited {found.returncode}); "
+                           "nothing written")
+
+
+def adopt_whole(entry):
+    """Copy the regular file at the link path over its target, then restore the link."""
+    data = readable_config(entry.link)
+    staging = entry.target.with_name(f".{entry.target.name}.harness-links")
+    entry.target.parent.mkdir(parents=True, exist_ok=True)
+    staging.write_bytes(data)
+    os.replace(staging, entry.target)
+    link = entry.link.with_name(f".{entry.link.name}.harness-links")
+    if link.is_symlink():
+        link.unlink()
+    link.symlink_to(entry.target)
+    os.replace(link, entry.link)
+
+
+def adopt_rows(entries, by_link, root, *, first_run_files):
+    """Refuse an entry refused since the plan; a first-run file needs agy stopped and a target that is
+    absent or still its example. Then adopt each whole and require it linked."""
+    for entry in entries:
+        current, detail = state(entry, by_link)
+        if current == "refuse":
+            raise ApplyRefused(f"{show(entry.link)}: {detail}")
+    if first_run_files:
+        for entry in entries:
+            refuse_running_agy(entry.link)
+            example = example_for(root, entry.target)
+            if entry.target.exists() and (example is None or not example.is_file()
+                                          or entry.target.read_bytes() != example.read_bytes()):
+                raise ApplyRefused(f"{show(entry.link)}: a first-run file, but {entry.target} already holds "
+                                   "other settings; merge them by hand, then rerun")
+    for entry in entries:
+        adopt_whole(entry)
+        current, detail = state(entry, by_link)
+        if current != "ok":
+            raise ApplyRefused(f"{show(entry.link)}: {detail or f'still {current} after adoption'}")
+
+
+def heal(entries):
+    """Adopt each adopted link a harness replaced with a regular file, when an anchor still links into
+    this checkout; otherwise say why on stderr and leave the file. Silent on success: hooks run this."""
+    by_link = {entry.link: entry for entry in entries if entry.kind == "link"}
+    for entry in entries:
+        if not entry.adopt or not active(entry) or entry.link.is_symlink() or not entry.link.exists():
+            continue
+        if not stat.S_ISREG(entry.link.lstat().st_mode):
+            print(f"harness-links: {show(entry.link)}: not healed: not a regular file", file=sys.stderr)
+            continue
+        if not is_anchored(entry, by_link):
+            print(f"harness-links: {show(entry.link)}: not healed: no anchor links into this checkout",
+                  file=sys.stderr)
+            continue
+        adopt_whole(entry)
+
+
+def apply(rows, root=None):
+    by_link = {entry.link: entry for _, _, _, entry in rows if entry is not None and entry.kind == "link"}
+    # A first-run file is adopted before anything is written: once an anchor is linked,
+    # the file would read as a replaced link and become the base of the tracked config.
+    root = root or Path(git("rev-parse", "--show-toplevel"))
+    first = [entry for name, _, _, entry in rows
+             if name == "adopt" and not is_anchored(entry, by_link)]
+    if first:
+        adopt_rows(first, by_link, root, first_run_files=True)
+    adopted = []
+    for name, _, _, entry in rows:
+        if entry is None:
+            continue
+        if entry.kind == "directory":
+            current, detail = state(entry, by_link)
+            if current == "refuse":
+                raise ApplyRefused(f"{show(entry.link)}: {detail}")
+            if current == "convert":
+                entry.link.unlink()
+            entry.link.mkdir(parents=True, exist_ok=True)
+            continue
+        if entry.kind == "retired":
+            if name == "remove":
+                current, detail = state(entry, by_link)
+                if current == "refuse":
+                    raise ApplyRefused(f"{show(entry.link)}: {detail}")
+                if current == "remove":
+                    entry.link.unlink()
+            continue
+        if name == "adopt":
+            if entry not in first:
+                adopted.append(entry)
+            continue
+        if name not in ("create", "repoint"):
+            continue
+        entry.link.parent.mkdir(parents=True, exist_ok=True)
+        staging = entry.link.with_name(f".{entry.link.name}.harness-links")
+        if staging.is_symlink():
+            staging.unlink()
+        staging.symlink_to(entry.target)
+        # Re-check immediately before the swap: plan() ran earlier, and a real file or
+        # directory may have appeared at this link path since. Never replace one.
+        if entry.link.exists() and not entry.link.is_symlink():
+            kind = "directory" if entry.link.is_dir() else "file"
+            staging.unlink()
+            raise ApplyRefused(f"{show(entry.link)}: a real {kind} is there")
+        os.replace(staging, entry.link)
+    if adopted:
+        adopt_rows(adopted, by_link, root, first_run_files=False)
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="harness-links", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="exit 1 on any drift")
+    mode.add_argument("--apply", action="store_true", help="converge the links")
+    mode.add_argument("--preview-manifest", type=Path, metavar="FILE",
+                      help="preview only the entries in FILE")
+    mode.add_argument("--heal", action="store_true",
+                      help="adopt and relink adopted files a harness replaced; nothing else")
+    args = parser.parse_args(argv)
+    root = checkout_root()
+    if args.heal:
+        try:
+            entries, _ = load(root, resolve_projects=False)
+            heal(entries)
+        except (ManifestError, KeyError, OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
+            print(f"harness-links: {error}", file=sys.stderr)
+            return 2 if isinstance(error, (ManifestError, tomllib.TOMLDecodeError)) else 1
+        except ApplyRefused as error:
+            print(f"harness-links: {error}", file=sys.stderr)
+            return 1
+        return 0
+    try:
+        entries, homes = load(root, args.preview_manifest)
+        check_targets(root, entries)
+    except (ManifestError, KeyError, OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
+        print(f"harness-links: {args.preview_manifest or 'links.toml'}: {error}", file=sys.stderr)
+        return 2
+    rows = plan(entries, homes)
+    for name, path, detail, _ in rows:
+        print(f"{name}\t{show(path)}\t{detail}".rstrip("\t"))
+    refused = any(row[0] == "refuse" for row in rows)
+    if args.check:
+        return 1 if any(row[0] in ("create", "repoint", "convert", "remove", "adopt", "refuse") for row in rows) else 0
+    if args.apply and not refused:
+        try:
+            apply(rows, root)
+        except ApplyRefused as error:
+            print(f"harness-links: {error}", file=sys.stderr)
+            return 1
+    return 1 if refused else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

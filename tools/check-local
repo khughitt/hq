@@ -1,0 +1,74 @@
+#!/usr/bin/env python3
+"""Check this host's live operator state: one line per check, `ok` or `FAIL`, then exit 1 on any failure.
+
+Checks, in order: the render record (local/render.toml exists and names this HOME), the home
+links (`tools/harness-links --check`), the Codex developer instructions (only when
+local/checks.toml sets codex_instructions = true; it reads lore through the tasks registry),
+the rendered hook files against the route table (`tools/hook-routes check`), the installed host
+(`tools/hook-routes preflight`), then the operator's own tests in local/tests when present.
+No commit hook runs this; it reads live state. Without local/ it exits 2 naming `just setup`.
+"""
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+
+TOOLS = Path(__file__).resolve().parent
+CHECKOUT = TOOLS.parent
+sys.path.insert(0, str(TOOLS))
+
+from hook_routes import operator  # noqa: E402
+
+
+def run(*argv):
+    done = subprocess.run([*argv], cwd=CHECKOUT, text=True, capture_output=True)
+    return done.returncode == 0, (done.stderr or done.stdout).strip()
+
+
+def render_record(local, home):
+    try:
+        record = operator.read_render(local)
+    except ValueError as error:          # tomllib.TOMLDecodeError is a ValueError
+        return False, f"render.toml: {error}"
+    if record is None:
+        command = shlex.join([str(TOOLS / "hook-routes"), "--table", str(operator.table_path(CHECKOUT)),
+                              "--launch", str(CHECKOUT), "render", "--home", str(home)])
+        return False, f"the route table is not rendered; review local/harnesses, then run: {command}"
+    try:
+        operator.check_render_home(record, home)
+    except ValueError as error:
+        return False, str(error)
+    return True, ""
+
+
+def main():
+    local = operator.operator_dir(CHECKOUT)
+    if not local.is_dir():
+        print(f"check-local: {local} does not exist; run just setup", file=sys.stderr)
+        return 2
+    home = Path.home()
+    checks = [("render record", lambda: render_record(local, home)),
+              ("home links", lambda: run(str(TOOLS / "harness-links"), "--check"))]
+    try:
+        codex = operator.read_checks(local)["codex_instructions"]
+    except ValueError as error:          # a malformed checks.toml is a finding, not a crash
+        problem = f"checks.toml: {error}"
+        checks.append(("operator checks", lambda: (False, problem)))
+        codex = False
+    if codex:
+        checks.append(("codex instructions", lambda: run(str(TOOLS / "codex-instructions"), "check-live")))
+    checks += [("hook routes", lambda: run(str(TOOLS / "hook-routes"), "check")),
+               ("installed host", lambda: run(str(TOOLS / "hook-routes"), "preflight"))]
+    if (local / "tests").is_dir():
+        checks.append(("operator tests", lambda: run("just", "test-one", str(local / "tests"), "-q")))
+    failed = False
+    for name, check in checks:
+        ok, detail = check()
+        failed |= not ok
+        print(f"{'ok' if ok else 'FAIL'}\t{name}" + ("" if ok or not detail else f"\t{' '.join(detail.splitlines())}"))
+    return int(failed)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

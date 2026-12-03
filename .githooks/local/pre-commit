@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Pre-commit for the operator repository local/ (core.hooksPath ../.githooks/local).
+
+Checks the staged bytes, never the working files or the live home: the staged render record
+names this HOME; with codex_instructions = true in the staged checks.toml, each staged Codex
+config carries lore's current long-wait rule; and the staged route table validates and agrees
+with the staged rendered files (`tools/hook-routes check`, launch path from the staged
+render record). The tools are this hook's own tree's, so a worktree's copy can check main's
+local/.
+"""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+TOOLS = Path(__file__).resolve().parents[2] / "tools"
+sys.path.insert(0, str(TOOLS))
+
+from hook_routes import operator  # noqa: E402
+
+CODEX_CONFIGS = ("harnesses/codex/config.toml", "harnesses/codex/work/config.toml")
+
+
+def fail(message):
+    print(f"local pre-commit: {message}", file=sys.stderr)
+    return 1
+
+
+def tool_env():
+    return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+
+def check(tree):
+    record = operator.read_render(tree)
+    if record is not None:
+        try:
+            operator.check_render_home(record, Path.home())
+        except ValueError as error:
+            return fail(f"staged {error}")
+    status = 0
+    if operator.read_checks(tree)["codex_instructions"]:
+        for name in CODEX_CONFIGS:
+            if not (tree / name).is_file():
+                continue
+            done = subprocess.run([sys.executable, str(TOOLS / "codex-instructions"), "check", str(tree / name)],
+                                  env=tool_env(), text=True, capture_output=True)
+            if done.returncode:
+                sys.stderr.write(done.stderr.replace(f"{tree}/", ""))
+                status |= fail(f"the staged {name} does not carry lore's current long-wait rule"
+                               if done.returncode == 1 else f"cannot check the staged {name} (exit {done.returncode})")
+    table = tree / "harnesses/hook-routes.toml"
+    if table.is_file():
+        done = subprocess.run([sys.executable, str(TOOLS / "hook-routes"), "--table", str(table), "check"],
+                              env=tool_env(), text=True, capture_output=True)
+        if done.returncode:
+            sys.stderr.write(done.stderr.replace(f"{tree}/", ""))
+            status |= fail("the staged route table does not pass `tools/hook-routes check`")
+    return status
+
+
+def main():
+    with tempfile.TemporaryDirectory(prefix="local-pre-commit-") as scratch:
+        tree = Path(scratch) / "staged"
+        done = subprocess.run(["git", "checkout-index", "-a", f"--prefix={tree}/"], text=True, capture_output=True)
+        if done.returncode:
+            return fail(f"cannot export the staged tree: {done.stderr.strip()}")
+        tree.mkdir(exist_ok=True)
+        try:
+            return check(tree)
+        except ValueError as error:
+            return fail(str(error))
+
+
+if __name__ == "__main__":
+    sys.exit(main())

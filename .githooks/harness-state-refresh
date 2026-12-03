@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Harness refresh: heal detached agy settings, nothing else.
+
+agy saves its settings atomically, replacing `~/.gemini/antigravity-cli/settings.json` (a
+link into the operator's `local/`) with a regular file. `tools/harness-links --heal` copies
+that file whole over its target and restores the link, when an anchor still links into this
+checkout; otherwise it says why on stderr and leaves the file. Nothing here touches git.
+
+Claude Code and Codex run this from Stop, agy's hook from SessionStart and PreToolUse, and
+pi's extension after picker events, through `~/.local/bin/harness-state-refresh`, a link
+`links.toml` manages, so the command never names the checkout. The payload on stdin is read
+and ignored. Any failure (a manifest that cannot be read, a failed write) exits 1, which the
+calling harness reports without blocking: Claude Code reads exit 2 from a Stop hook as
+"do not stop", so harness-links' exit 2 is never passed through.
+Contract: docs/home-links.md.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+LINKS = Path(__file__).resolve().parent.parent / "tools" / "harness-links"
+
+
+def main():
+    if not sys.stdin.isatty():
+        sys.stdin.read()
+    done = subprocess.run([sys.executable, "-B", str(LINKS), "--heal"], stdin=subprocess.DEVNULL)
+    return 1 if done.returncode else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

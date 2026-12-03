@@ -1,0 +1,52 @@
+# Example hook routes for an operator's local/harnesses/hook-routes.toml (`just setup` copies it).
+# Native lines only: hq's turn-pause hook for Claude Code and Codex, and the agy settings heal.
+# @HQ@ is the checkout the hooks run from (local/render.toml's launch). No relay runtime is needed.
+
+[states.turn-pause]
+state = "native"
+owner = "hq"
+reason = "hq's turn-pause hook"
+
+[states.agy-healing]
+state = "native"
+owner = "hq"
+reason = "heal detached agy settings"
+
+
+[homes.claude]
+harness = "claude-code"
+path = "harnesses/claude/settings.json"
+bindings = [
+  { event = "UserPromptSubmit", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness claude-code UserPromptSubmit", timeout = 5 }] },
+  { event = "PreToolUse", matcher = "*", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness claude-code PreToolUse", timeout = 5 }] },
+  { event = "Stop", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness claude-code Stop", timeout = 5 }] },
+  { event = "SessionEnd", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness claude-code SessionEnd", timeout = 5 }] },
+  { event = "PostToolUse", matcher = "*", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness claude-code PostToolUse", timeout = 5 }] },
+  { event = "PostToolUseFailure", matcher = "*", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness claude-code PostToolUseFailure", timeout = 5 }] },
+  { event = "SubagentStop", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness claude-code SubagentStop", timeout = 5 }] },
+  { event = "PreCompact", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness claude-code PreCompact", timeout = 5 }] },
+  { event = "PostCompact", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness claude-code PostCompact", timeout = 5 }] },
+  { event = "SubagentStart", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness claude-code SubagentStart", timeout = 5 }] },
+]
+
+[homes.codex]
+harness = "codex"
+path = "harnesses/codex/hooks.json"
+bindings = [
+  { event = "UserPromptSubmit", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness codex UserPromptSubmit", timeout = 5 }] },
+  { event = "PreToolUse", matcher = "*", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness codex PreToolUse", timeout = 5 }] },
+  { event = "SubagentStop", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness codex SubagentStop", timeout = 5 }] },
+  { event = "Stop", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness codex Stop", timeout = 5 }] },
+  { event = "SubagentStart", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness codex SubagentStart", timeout = 5 }] },
+  { event = "SessionEnd", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness codex SessionEnd", timeout = 3 }] },
+  { event = "PostToolUse", matcher = "*", lines = [{ policies = ["turn-pause"], command = "@HQ@/tools/turn-pause --harness codex PostToolUse", timeout = 5 }] },
+]
+
+[homes.agy]
+harness = "agy"
+path = "harnesses/agy/hooks.json"
+
+[[homes.agy.bindings]]
+event = "PreToolUse"
+matcher = "*"
+lines = [{ policies = ["agy-healing"], command = "@HQ@/harnesses/agy/hook PreToolUse" }]

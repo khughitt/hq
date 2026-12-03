@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Create the operator directory local/ and seed it from examples/, never overwriting.
+
+usage: tools/setup-local CHECKOUT
+
+local/ is its own git repository (its hooks: .githooks/local). Each example under
+examples/harnesses/ is copied to local/harnesses/<same path> only where that path is absent.
+While local/render.toml is absent, the seeded route table is rendered into a staging copy of
+local/: an output is installed where its path was absent before this run or still equals its
+example, counted as done where it already equals the render, and otherwise left untouched with a
+message naming the command that renders it. The render record (home, and the launch path the
+hooks run from: CHECKOUT) is written only when every output was installed or already equal.
+An existing render record means setup renders nothing.
+"""
+import filecmp
+import os
+from pathlib import Path
+import shlex
+import shutil
+import subprocess
+import sys
+import tempfile
+
+TOOLS = Path(__file__).resolve().parent
+sys.path.insert(0, str(TOOLS))
+
+from hook_routes import operator  # noqa: E402
+
+EXAMPLES = ("claude/settings.json", "codex/config.toml", "agy/settings.json", "pi/settings.json",
+            "hook-routes.toml")
+
+
+def git_env():
+    """Inherited GIT_* variables (a hook's GIT_DIR, GIT_INDEX_FILE) would redirect git to another repository."""
+    return {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+
+
+def git(local, *args):
+    return subprocess.run(["git", "-C", str(local), *args], env=git_env(), text=True, capture_output=True)
+
+
+def init_repository(local):
+    local.mkdir(exist_ok=True)
+    if not (local / ".git").exists():
+        done = git(local, "init", "-q")
+        if done.returncode:
+            sys.exit(f"setup-local: git init {local}: {done.stderr.strip()}")
+    top = git(local, "rev-parse", "--show-toplevel").stdout.strip()
+    git_dir = git(local, "rev-parse", "--absolute-git-dir").stdout.strip()
+    if not top or Path(top).resolve() != local.resolve() or local.resolve() not in Path(git_dir).resolve().parents:
+        sys.exit(f"setup-local: {local} is not its own repository (top level {top!r}, git dir {git_dir!r}); "
+                 "nothing written")
+    done = git(local, "config", "core.hooksPath", "../.githooks/local")
+    if done.returncode:
+        sys.exit(f"setup-local: git config core.hooksPath: {done.stderr.strip()}")
+
+
+def seed(checkout, local):
+    missing = [f"examples/harnesses/{name}" for name in EXAMPLES
+               if not (checkout / "examples/harnesses" / name).is_file()]
+    if missing:
+        sys.exit(f"setup-local: missing example {', '.join(missing)}; restore it from git")
+    for name in EXAMPLES:
+        dest = local / "harnesses" / name
+        if not dest.exists() and not dest.is_symlink():
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(checkout / "examples/harnesses" / name, dest)
+            print(f"seeded\tlocal/harnesses/{name}")
+    (local / "harnesses/codex/rules").mkdir(parents=True, exist_ok=True)
+
+
+def files(tree):
+    return {path.relative_to(tree).as_posix() for path in tree.rglob("*")
+            if path.is_file() and ".git" not in path.relative_to(tree).parts}
+
+
+def render(checkout, local, home, before):
+    """Render into a staging copy; install outputs that are fresh, keep the rest. True when all agree."""
+    command = [str(TOOLS / "hook-routes"), "--table", str(local / "harnesses/hook-routes.toml"),
+               "--launch", str(checkout), "render", "--home", str(home)]
+    with tempfile.TemporaryDirectory(prefix="setup-local-") as scratch:
+        staging = Path(scratch) / "local"
+        shutil.copytree(local, staging, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+        done = subprocess.run([sys.executable, str(TOOLS / "hook-routes"), "--table",
+                               str(staging / "harnesses/hook-routes.toml"), "--launch", str(checkout),
+                               "render", "--home", str(home)], text=True, capture_output=True)
+        if done.returncode:
+            sys.stderr.write(done.stderr)
+            sys.exit(f"setup-local: the seeded route table does not render; fix "
+                     f"local/harnesses/hook-routes.toml, then run: {shlex.join(command)}")
+        agree = True
+        for rel in sorted(files(staging) - {operator.RECORD}):
+            rendered, current = staging / rel, local / rel
+            if current.is_file() and filecmp.cmp(rendered, current, shallow=False):
+                continue
+            example = checkout / "examples" / rel
+            fresh = rel not in before or (current.is_file() and example.is_file()
+                                          and filecmp.cmp(current, example, shallow=False))
+            if fresh:
+                current.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(rendered, current)
+                print(f"rendered\tlocal/{rel}")
+            else:
+                agree = False
+                print(f"local/{rel}: differs from the table's render. Review it, then run: {shlex.join(command)}")
+    return agree
+
+
+def main(argv):
+    if len(argv) != 1:
+        sys.exit("usage: tools/setup-local CHECKOUT")
+    checkout = Path(argv[0]).absolute()
+    local = operator.operator_dir(checkout)
+    home = Path.home()
+    init_repository(local)
+    before = files(local)
+    seed(checkout, local)
+    if operator.read_render(local) is None:
+        if render(checkout, local, home, before):
+            operator.write_render(local, operator.Render(home, checkout))
+            print("recorded\tlocal/render.toml")
+        else:
+            print("local/render.toml not written: render the table after review (tools/check-local reports it)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

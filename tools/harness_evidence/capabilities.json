@@ -1,0 +1,6612 @@
+{
+ "built_from": {
+  "catalogue_sha256": "0ee800ddf1cbcd28815fbc09f34b1ca6a653cc4c3f17623754920f496d0d1577",
+  "index_catalogue_sha256": "f12315842e6ee95c49775490ff839a532108895ee9f9e642d3f1127b340915f5",
+  "index_samples": {
+   "agy-child.db": "e13837f4af69bbf3711f0c621f04e77bc1a824480fa39ed5f4d7a5e151770816",
+   "agy-root.db": "021dbbe6cc1a24ebd413a49a9cb4d14ade896b32ac34107e757f19eeaa2b9966",
+   "agy-unknown.db": "6a3d743ff065b50b96fe9d8369d22edbb669a1ecafd39c0bc4ed082f6d1baf29",
+   "codex-basic.jsonl": "a7238f2c4cc4903f0247967deb9b95360302563cbf315624ae92ac2cb588fe76",
+   "codex-compaction.jsonl": "acfb33d93e23fcafa976b624cf251f4305b315409fcc78f43bb779a2d109ab5d",
+   "codex-context.jsonl": "dcbe4630c1b00f0afc13d26e20c08d7ee5e37eb562204828d5204872194135d8",
+   "codex-execution.jsonl": "210585b77ecc3ed7da3b06146a0db214d98d11aa3922cd54dc1f6bb15ec50191",
+   "codex-failure.jsonl": "890705ea02a8f63add0eaff97168483b726875361f9eec4e10c8d12917623cdd",
+   "codex-meters.jsonl": "c5822b09ba6ae37cca50ef3a4cdbef72de537e210f7aa15c979d8f5c2ffeddcd",
+   "consumer-agy.jsonl": "30ac16101972e924d7e27fde29d42e78d75b8ce2c4e40ab55f22e9b58da189e4",
+   "consumer-claude.jsonl": "e01bdcfaf8c7ac35fcc0752a4cdb8f3d445dbf2cd39125caebf4c140a4451897",
+   "consumer-codex.jsonl": "606f2a24ac4308bb4a6445194ec1b7079827379177ac75daf8cfa2a80d215908",
+   "consumer-pi.jsonl": "ae1f90955a5040085f6327fc016aa4be70f0b4b49adc92fd0436b675d88f55ca",
+   "exception-codex-model.jsonl": "e0490fb609a51d4b05ecbff75bc787cc2e82187672227a7e5cbf5dc3b91a00bf",
+   "question-initialize.json": "fe6c4b987c58da11f292246c633f218e128d0dc73f3233ee83970d61efdeee94",
+   "question-namespaced.jsonl": "9446388b58787c624b5c33af28f9eddfab69b50a5a5f73b14ce6d70c3b0d399d",
+   "question-pilot.jsonl": "a5c8ecedf98e66b95dcf2a49092550b21916df2bb9a726cfcf8ea383c1129612",
+   "question-route.json": "68473217dc0c8116edbdc162ad4ef077be98ae792003f75cae5d8a9302f8cc09",
+   "relay-exceptions.json": "a775499bf59736621a316b785b831b76eb79003a4644d809d93d34c86478fa95",
+   "wake-agy-launch.jsonl": "520cbd3294402798043fcb828f875911ff29b56b5ba975578aee6129d1101900",
+   "wake-agy-unknown.jsonl": "cf5b8adc4908bed7ba42b9ad4a416764c2ea46343398b394003af04a0b600115",
+   "wake-claude-code-launch.jsonl": "89c346ed3084e10049857ac20acee09bd2c122209796e09ee745d16251c046ca",
+   "wake-claude-code-unknown.jsonl": "12c99e6174489a733965d81609f03355f54668287802f476164e1309860276b6",
+   "wake-codex-no-notification.jsonl": "7f877b25ccfb142fa6c375c3e61990a7052733996788fd42a8d9d1eb64ee3162",
+   "wake-codex-unknown-wrapper.jsonl": "839607b65b45574543c0f4b47c48b9f83e26831011140fdbe1e1fa0752c82aa7"
+  },
+  "samples": {
+   "agy-index/.gemini/antigravity-cli/brain/b9000000-0000-4000-8000-000000000001/.system_generated/logs/transcript_full.jsonl": "665c7874fd0d6fd14d98b5d65ab52c6aa0257d634231a80d166a2ddea6b0eb54",
+   "agy-index/.gemini/antigravity-cli/brain/b9000000-0000-4000-8000-000000000002/.system_generated/logs/transcript_full.jsonl": "b86df9c5a4eee90e7563000b4b9ef9c53cbb85cd3eb7999b2c7aef8d7bb33d15",
+   "agy-index/.gemini/antigravity-cli/brain/b9000000-0000-4000-8000-000000000003/.system_generated/logs/transcript_full.jsonl": "8da0dce3a0a9ffb2696addb7f79aba2db2f47f8fbfe967c810b25618fa62dae5",
+   "agy-index/.gemini/antigravity-cli/brain/b9000000-0000-4000-8000-000000000004/.system_generated/logs/transcript_full.jsonl": "581bb04172f6676987074c4e9545620e12b885f94c5cd70a9c3d0ff592ebb7d6",
+   "agy/.gemini/antigravity-cli/brain/a9000000-0000-4000-8000-0000000000a1/.system_generated/logs/transcript.jsonl": "1d93449220efab4bda578acfb4d4f89096b9e0b3502629842888b63ad6e470c5",
+   "agy/.gemini/antigravity-cli/brain/a9000000-0000-4000-8000-0000000000a1/.system_generated/logs/transcript_full.jsonl": "17a91d7e1e1c515806a3622802b2ddcbff1df8de2a961fc024f5017de034ec97",
+   "agy/.gemini/antigravity-cli/brain/a9000000-0000-4000-8000-0000000000b1/.system_generated/logs/transcript_full.jsonl": "be91abc0508e41bdde5a14bbd1722cb8c72ab6e2cdc813f22b09c5a553b5ecaa",
+   "agy/.gemini/antigravity-cli/brain/a9000000-0000-4000-8000-0000000000c1/.system_generated/logs/transcript_full.jsonl": "5cfb49736647bdd0a980f8bd0f2ec5ee1cbeaad1440eb19bb7a485b4e6c3fccb",
+   "captures/escaped-malformed.jsonl": "d3ab501588cb7af5e03ae856e875b6809bbd5851e03283e43e53a82bd11a8454",
+   "captures/escaped.jsonl": "4ff4490899cc4ac6444b34fc672811990fe9ec53cca6c5c23f4a642d90cbd273",
+   "captures/sdk-stream.jsonl": "a37f7c66c332b6d87cf5a0d8c79146e36a7788f030ad354919ca7a8035d4fc1a",
+   "captures/turn-evidence-claude.jsonl": "7a3db43d7ce7a5765c50bfe5d2a42b64628fffe4b636a9aa890c6c182e2b6906",
+   "degraded/.claude-work/projects/-w-delta/c0000000-0000-4000-8000-00000000000e.jsonl": "6d0a704c161c50176ce6d2859f5b503d048ad143c15677fb184e02f760e66b08",
+   "degraded/.claude/projects/-w-delta/c0000000-0000-4000-8000-00000000000d.jsonl": "0e7f54db86739b67bd2c18ddb52baea83547bf4280262ec8cadb7b9c1f30f63e",
+   "degraded/.codex/sessions/2026/10/11/rollout-2026-10-11T10-00-00-01900000-0000-7000-8000-0000000000d1.jsonl": "64072f76ceeecf952ed00cbf98978a93401a8ea10bbc42618d447d590d690ea6",
+   "home/.claude-work/projects/-w-beta/c0000000-0000-4000-8000-00000000000b.jsonl": "3f5c960b89c61ff190bb88df897cc53d1119a8097c8532420a9cedbf7c87547d",
+   "home/.claude-work/projects/-w-beta/c0000000-0000-4000-8000-00000000000c.jsonl": "63ee1df82d30322057e6634a91d4d2de031ef1fe0967683cfd6869ddd90ca846",
+   "home/.claude/projects/-w-alpha/c0000000-0000-4000-8000-00000000000a.jsonl": "88112f68adafc20f860d60b11fd9797b15a80616f3ff9103d52c5dcc44a8588c",
+   "home/.claude/projects/-w-alpha/c0000000-0000-4000-8000-00000000000a/subagents/agent-a0000000000000b01.jsonl": "3fbdd22a8ff644682fa64b2dd34d2feaef3b211a57bff22c42bee87f82d4e91e",
+   "home/.codex-work/sessions/2026/10/10/rollout-2026-10-10T08-00-00-01900000-0000-7000-8000-0000000000b1.jsonl": "ffa6d14f6358a8bbbb4ee6063ac085decc30a89c6add74a11c190daa4f892908",
+   "home/.codex/archived_sessions/rollout-2026-09-20T09-00-00-01900000-0000-7000-8000-0000000000a2.jsonl": "f1cae9126ff133b0bf9383f56a726a544c8cd900cda87695706b672e39ba43e7",
+   "home/.codex/sessions/2026/10/08/rollout-2026-10-08T10-00-00-01900000-0000-7000-8000-0000000000a1.jsonl": "7eb0a79debf520bc23b40fdcc3100ead08d7c8173c5d2069a2e2667fe6fa705d",
+   "home/.codex/sessions/2026/10/08/rollout-2026-10-08T10-00-11-01900000-0000-7000-8000-0000000000c1.jsonl": "6873cd11d9e18c2f0228908de8eabbc1a56cea85e1a735c87249e40cad260e76",
+   "home/.codex/sessions/2026/10/08/rollout-2026-10-08T10-00-32-01900000-0000-7000-8000-0000000000c2.jsonl": "2fc261d6c84f59cf4b0ba712e79ab1d0170d26f1e05393604414f591505e74c1",
+   "index/compaction-reasons.jsonl": "b5779a0a8e093b81c694ffb07c50de742f44f4dcfdd9e31da51e82809ecddc35",
+   "index/errors-hook-id.jsonl": "53e3ac15a14d8be31d135291e62f82c582b962958d17d0b9e5449801f8fcfc07",
+   "index/errors-input.jsonl": "14a74c958d1474fb97423654eec3b06d33ec7eb83af716d49e368d048cfd22bf",
+   "index/errors-nonobject.jsonl": "10159baf262b43a92d95db59dae1f72c645127301661e0a3ce4e38b295a97c58",
+   "index/errors-response.jsonl": "14bf80b36af4a8adc5a2b376f2655fa07c3f2988d0154c3a68777a788646f5b2",
+   "index/errors-text.jsonl": "282e12c25d114fa5fe99731f07b547b11035be9cd10b847093a00192f9ae79fe",
+   "index/errors-timestamp.jsonl": "94f36b396be47eade9651075df8e225d30d90d8d8e976208f0c258be2c750ae1",
+   "index/errors-usage-null.jsonl": "62ce88dd628896fb4bb258f1f33a3ebd32ec0de3b90b4d8a7778e93de780820c",
+   "index/fix1-attachment-ignored-message.jsonl": "a390bbad610892ea7cdf198fb8917aab1f6894f88d45809da263baf018483ed3",
+   "index/fix1-compact-invalid-text.jsonl": "fca04934ca58ecb52bb2996e51c1f2ec3ecd1faf5b3368f4815407351146c3ab",
+   "index/fix1-entrypoint-cli-sdk.jsonl": "7c2f351e6020fbc83f89474bbdf37f146861c4087c6b6a2d12c2134c9a7f1f9c",
+   "index/fix1-entrypoint-empty-sdk.jsonl": "851039fcc7d0c0c773acb13d737403341886b308a274d7a5f07e07e691b8cdfc",
+   "index/fix1-entrypoint-sdk-cli.jsonl": "122bdaa6e20ff5d0dc983d55ecd2c82ad10a394fde34bcfeb14191db05df3547",
+   "index/fix1-entrypoint-sidechain.jsonl": "0fc4e99fdcfcf4854b16c287c33bdf8fef5cd159001e66992dee3eab9bfe2b57",
+   "index/fix1-result-ignored-text.jsonl": "13a47df7fd871100de3a9dd5c8c833087e194073f1b76dfbfc5615b7f3062304",
+   "index/fix1-stop-equality.jsonl": "a92be65282411ae859e4d5fcdbf8c3ea7807f5f6ba6fc11684b7c659834d9b9a",
+   "index/fix1-stop-matching.jsonl": "3137f123c00d5675356512a1c68a026e619ea648ab9de4e8b6c479ca8adcfcba",
+   "index/fix1-system-invalid-message.jsonl": "38a3185f465ef8c78b833e5cc63258a64ea0c6f83ca1ff6fe3606979e4b4734c",
+   "index/fix1-usage-final-arithmetic.jsonl": "24963a7c66ddfcdcd5a0be62d2f2037de986801932b3cd5512fe322f53f5b360",
+   "index/fix1-usage-final-list.jsonl": "1e6b1389a3dc35a001b045684826aae4f74d2b32aae00b3b47af67397d31cf5f",
+   "index/fix1-usage-final-nested.jsonl": "e6d8c47746ea6097c7654cb48f5c2f36c5b171c923a7af46d0c3c26d26a9689b",
+   "index/fix1-usage-final-nonmapping.jsonl": "dbf51c0dbee682e3cedd37b625336e07f44e00c111f8c783b6802539d80a7783",
+   "index/fix1-usage-overwritten-arithmetic.jsonl": "fc2d55f7a518674a0f2aefed83498c23b5d603322d4e69d88a2690314a346853",
+   "index/fix1-usage-overwritten-list.jsonl": "e84da8c0955ee7ee99fccdbfec58246ee80858d1a1bad536b1e02fddbe4342af",
+   "index/fix1-usage-overwritten-nested.jsonl": "d2fd7d4575ddccfb8dc7605e4009a7f71e7d5208daac8b5518be40e646d4f730",
+   "index/fix1-usage-overwritten-nonmapping.jsonl": "da546798889bdd30c8733a051c464f93ad7e74a741ad664f10d64d1272d47e9d",
+   "index/fix2-usage-overwritten-finite-overflow.jsonl": "351f9e66ce7aed1af84f229323c22bff45332f7615578d1fd44429dd8c5049fa",
+   "index/fix2-usage-overwritten-large-integer.jsonl": "60be50a28a2cffafe393fe8fa121957babd139f1dd12a7fc77bd6d0983b9330b",
+   "index/fix2-usage-overwritten-mixed-overflow.jsonl": "e2f58603b8b26cce3992581781781f65fcfb9986d3031ba9d20ba1e8837b2f47",
+   "index/fix2-usage-surviving-finite-overflow.jsonl": "cf6c52ca6ab2c3d71ae4d2e73238045f485aecc9442f72beb0fac5d3713ba788",
+   "index/fix2-usage-surviving-large-integer.jsonl": "1329ad754b1a4f499b33a64fec1b7f5ddaa7141e5b8a60dbc587c12e678f60e3",
+   "index/fix2-usage-surviving-mixed-overflow.jsonl": "f55984cf88cf54d12982fbf3df50301c84b1face29359cdeaf4d78e4b01e7c95",
+   "index/fragments.jsonl": "79a30d27d3919910cb16b847b881d002052e99f08923cf45e80f6139d2206d2a",
+   "index/identities.jsonl": "4ad50103dfe7489ea368a757d271234aabfd1e08a463d15ebc1cbb87fcf5b20c",
+   "index/invalid-optional-origin.jsonl": "61436015392c489b92c67c58de403c0983a640152c87574323fd007791dc6d71",
+   "index/native-tools.jsonl": "857ace2291dc67e728b6ab193e07071071fb934fc02cb6e393006755edf6f63d",
+   "index/null-overwritten.jsonl": "9040acb6afda39618842a0005edc8d06704c693922b2cba04428021fa91ac0f5",
+   "index/optional-inputs.jsonl": "c5972582895d0463d06db24219a43e6508151a90eb40383367d445e9e6413536",
+   "index/original-000.jsonl": "547bac95b16de1c95d7b00487a51bf787b14de91ba08f73c0543d56fd52c823c",
+   "index/original-001.jsonl": "6a77548483f4fae048106cbc8548c000cb4b82dbc14f2d663a74662e8fe48034",
+   "index/original-002.jsonl": "96d30a514ddc97ac1553a61145ee51b97c97950f1de638a7ddd6a4df9302e065",
+   "index/original-003.jsonl": "f013114aced315ae64c03b2d4a6cdc7154269e78dff9772e98b466e3cbf2516c",
+   "index/original-004.jsonl": "873f9daeda8e1fd77d26b488e3c7644f3123d2778cd2ed2d2e3a9aefd938bc44",
+   "index/original-005.jsonl": "1efabf9de9673e3b22a0d8ada098731eca8c097bfb2d0357909f40ca4fa8880b",
+   "index/original-006.jsonl": "5efbe7a8fc86b3022e8ad987d3d78391618056530e39a9e65df4f4c05b685ff6",
+   "index/original-007.jsonl": "7feaa4501949975b555c34f79a77d90dd5f0c25085fcd17885a0342dd5ebc1eb",
+   "index/original-008.jsonl": "37e4616c2c3df0b747b826f59be6aa1a3a35cdbcbf69d5ffa168bb11da595939",
+   "index/original-009.jsonl": "403099be73e332750616897eea145e61068f693ea4e30086f2b6c308d8367a60",
+   "index/original-010.jsonl": "b2c2d3fabce0a09a619540f8b6bacc0bceae04822fe69439d252e2f3b905df48",
+   "index/original-011.jsonl": "bed5cc233bbfae619c22621cb74d57bca69b56aa830997d6607bff7ca8607947",
+   "index/original-012.jsonl": "6e750194967f4364498dcb9ed87ead02e38e2d87591bf48ec692453cadd733b9",
+   "index/original-013.jsonl": "642d90b3d5a1675131c6c5cd43c9b4fd40430517be7908b614c880525c59986d",
+   "index/original-014.jsonl": "dcadbdf89ac13320cdb3f058a8d3dd92c9440ed028ba7b00b9a2c7b92544c06b",
+   "index/original-015.jsonl": "ae2e22502352dc83b52be3fd3451a753b372eb9ba6bbf5532b9a69f8c781a1c4",
+   "index/original-016.jsonl": "a2b13453ea9826d441da94885595ef838c32d7e44b81c5d22f3bf2543592444b",
+   "index/original-017.jsonl": "1a49b1c241a31d24249f26dc3a8503a78afb0260de7b380c489ecba9ae4b3db5",
+   "index/original-018.jsonl": "8b35752693265e26822e3fb0c50d4bd59b01f14628f5c4fad56b6deceeac3048",
+   "index/original-019.jsonl": "2ab174678468f1157b68fd8d974f7cb86ebaa08e883d456f637046f13a754d5d",
+   "index/original-020.jsonl": "85e021e007b610a52a529d02611f8238485f639f4b10fbabf39e370e97308cb5",
+   "index/original-021.jsonl": "b570346081796ef9de182f70f965d9a08b9d3eb5eaf7e00b26450139c9047270",
+   "index/original-022.jsonl": "f60b4f493218a171bf956c7efefcdd201be1184d409e672c5a985c33fce0df31",
+   "index/original-023.jsonl": "d300a82bf2f46fbf5ad22017863be4fe71fbd6ececa98b861191ae09ede2b968",
+   "index/original-024.jsonl": "3f1c82a38b0aff983559f4984f9fbff4f2ac221a502b833878e44ac24e64571e",
+   "index/original-025.jsonl": "c3f22a7d3d0a243c691b1182c6003ec61dc0b0b9cfa83bdbf0a911afe166d2b3",
+   "index/original-026.jsonl": "88b8f0c385463583bc4a0117e8d88518d0d0d6ebe32974b9aeb8660122230789",
+   "index/original-027.jsonl": "a5642d2e9013af6ee9b6f720ca0a7af4ff6cfb765961c4d6c66b1065a87def29",
+   "index/original-028.jsonl": "3b85010b9c0231a441d77c1fb9bf8d0fe77ad7e36af2476ed4a8370be80cb4df",
+   "index/original-029.jsonl": "932a5cefd22a5b495b288cf2b097679368ebaa3449c3c67fba7e3eebb41d3a49",
+   "index/original-030.jsonl": "f41c76fbf70d74ba54c4338aaca316f1badd71d2e08d9103c3571b0f20343de7",
+   "index/original-031.jsonl": "eae12f85fc6a91a400437b2238994c66c2132ce011d409e84284fd62f37d6f4f",
+   "index/original-032.jsonl": "02ea7e1a038edc5984699aac547f9690606b6bcdbf742407cf1a5bc98c19a6f4",
+   "index/original-033.jsonl": "a0eda78b17f8cbc2354341132d621bd147796d9cafc677dea7331a84a8b99943",
+   "index/original-034.jsonl": "92acd95a7dc92830e096d82233cc639a02fb5884be2a5aa54036429e90b90ba1",
+   "index/original-035.jsonl": "e4a7d86d20d8a45e9349b4478f7dea2f2147263e405d7b6f6d980e98752a3e10",
+   "index/original-036.jsonl": "5f4ae8a6c8dd317f4113de7d14cac903aa55e8ef1ca46829861b6652f86e061e",
+   "index/original-037.jsonl": "8bbc218545968b1f343c4224fea65d1641174472f17481fc0feff613d1e221bf",
+   "index/original-038.jsonl": "353b9c650b6af26c252943c0706866551aaa991ed83be7398c7c9462bd7b4c39",
+   "index/original-039.jsonl": "77a9aadf8587c07867c3ed06bf8fdcfeb68cec93cc4edfcb4cc92a5f1712a78f",
+   "index/original-040.jsonl": "485040156d679ae7e1b604f712071586d1c3f295acdc76a07b8043b3e13fb10b",
+   "index/original-041.jsonl": "903fab4e0a70a591ca658dde1ff952b22b2ff2763dc6f52299326b2b3e8e8c84",
+   "index/original-042.jsonl": "7e120ca97349da76c31ee9b03d62849855d58d16b84b00c95c3f740a86ac3f99",
+   "index/original-043.jsonl": "d207b137706b6d217f86723dbc9579e9d6017eae93dee745b22cf0eb071dac1d",
+   "index/original-044.jsonl": "3dde0e93358c97a5e34e6af48d6b32e66ddd01bc70b2af620d95cc3466a8602a",
+   "index/original-045.jsonl": "7b244aa67c7a5c4103e0ccb4fa104a6e11cf4b6e84c30912528df3fc60f8efd9",
+   "index/original-046.jsonl": "0221a4679406ace9dc387e21126554cedf59e8645906dc428d630031306454ca",
+   "index/original-047.jsonl": "e37952cf4d82e4507e2f6f3f4eb91b3f18a7091ff24a2cf21f38bed5fa5da9a1",
+   "index/original-048.jsonl": "f36638556806beabe496229377a5a89330a07f56606661f4f38577f397297cd2",
+   "index/original-049.jsonl": "c626fdc5ed2cb6dd14b45569beca93b11df4730485837ee4a5b97a5e10eec06c",
+   "index/original-050.jsonl": "086472e97b77ab1a36b5e74cb1b3baced384187efdacd885270b307fe50fc002",
+   "index/original-051.jsonl": "e38a274edfe3fbe853b4de8ec94cedffeac460fb1c5807c892189bfab15b2e4d",
+   "index/original-052.jsonl": "f41ce2fa06b9cb35f9c3aa7ddcb08577324496957e7b59b0d5d78cd82b5eff49",
+   "index/original-053.jsonl": "c3a63679d80b559d04de3f2f89db09c0c2acde64d1f1754ac6c3dcb19bbd439f",
+   "index/original-054.jsonl": "bfc5468fa949a99a9d6ab169487622ba5fc63c9be1f28c0e341c10e694188df0",
+   "index/original-055.jsonl": "f826742bb03d06ac2ecf469e7e249d492db44df7d77d581666a7c5afa9b08ccc",
+   "index/original-056.jsonl": "171c7e6a4466056757651318513a7c63d9c5a360b58c1ccad7786c4de20691db",
+   "index/original-057.jsonl": "8184ace5ebc4b1caa6337a3eb9c9da17bede68c32f25bd1def41f47582db967b",
+   "index/original-058.jsonl": "8962179bccffb2ab2702854c5a7df926a03b897fa3161feef4339e894285a801",
+   "index/original-059.jsonl": "e55118e3886a8d05a1966b22b6472135987ca4f48b9318c2183a17d8a6865573",
+   "index/original-060.jsonl": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "index/original-061.jsonl": "c601f4f068daf7f9b9ae4d395d7ed3bda6fdd98fff2ea18603b37c74acc161e8",
+   "index/original-062.jsonl": "48397ea0f797b41de51223044030c7e742ca58f379bf3631aef96d9cfaed0098",
+   "index/original-063.jsonl": "2ad275e987102932e186119377c375fa805b3bb9ff72941c4b8348feffebf2dc",
+   "index/original-064.jsonl": "1480b5bcdb0206cc9b0f9d934ada4487728b819b845365f026cd9859245fc83d",
+   "index/original-065.jsonl": "52ea40ae5c0ab5eee47b92755d4629b079eb6d82cd74051de72c8f73c8890d18",
+   "index/original-066.jsonl": "731211ebf81b26c9509d2bb50a22f6d1393687669cbdec8f8c3dec0e1b888430",
+   "index/original-067.jsonl": "2eed42c60e4ee063e6e53d43ec10d85001af99834052ccd20e8feec2b66b1add",
+   "index/original-068.jsonl": "a336cc88c4c977e80b2553ef04d7203a0a45b32860df80ab0e5aba14902ef423",
+   "index/original-069.jsonl": "7834f7fbab9c81b9b03508d0eb0d3ac47c891fda2646dcf0698aaf8da12a4620",
+   "index/original-070.jsonl": "8fec3903d83db4f2d1bbb9779a2597c01e9af9d7d19c72f812e2bd8f99a40193",
+   "index/original-071.jsonl": "f4e01aa2472545394b7846d9f4d2d35cc0de15efa7f5f2b2a03e331b7993bc21",
+   "index/original-072.jsonl": "9e51f00092ac922dc04d159ade09a79bde9135ef3bf6db82c3c0a6f43fda4036",
+   "index/original-073.jsonl": "c8bff579a522424ddd0c272ecc5d51320e4d4f3b005766b01cce2b84472684c3",
+   "index/original-074.jsonl": "a77a667454a2a54eb0d2f1d764753e96d5a490a594943cca66be5618814e9ead",
+   "index/original-075.jsonl": "6b8111d0583e6596987cffb1b6c70675be67851935810a7e1ab782f5d54a0cfd",
+   "index/original-076.jsonl": "1e4968166f426a376f4841575d7992a15550ae0260e587eacaef8ffdf46d30a6",
+   "index/original-077.jsonl": "95b2f7141257543fa229cac86b13f8cf81a3992e42232c6ee9909fa46712c675",
+   "index/original-078.jsonl": "8d33460143609f44a804b8b63f9815ebdf4de112baa57b7d3c6f525c3b7862e0",
+   "index/original-079.jsonl": "f0e11c0d559c76563431f583fcb16355a30df0e8dc0d8165bf633cb3aa00ba97",
+   "index/original-080.jsonl": "e39f8cf640ae02669657174d7de75f579cbdee96c249af593f5ae73b37d1397a",
+   "index/original-081.jsonl": "1ae099bd57f2175584392cfdc3c9bf0c1665e7c926af75bf07b04f141da4de46",
+   "index/original-082.jsonl": "fa5bcaee47c0846018a8fd7f53f8836daf63d93a4fd0b2a4f04b702df7694d17",
+   "index/original-parent-000.jsonl": "96d30a514ddc97ac1553a61145ee51b97c97950f1de638a7ddd6a4df9302e065",
+   "index/original-parent-001.jsonl": "f013114aced315ae64c03b2d4a6cdc7154269e78dff9772e98b466e3cbf2516c",
+   "index/original-parent-002.jsonl": "873f9daeda8e1fd77d26b488e3c7644f3123d2778cd2ed2d2e3a9aefd938bc44",
+   "index/ownership.jsonl": "920fdde80da1c44746c33b7da82b523a7db2c744fe454ef69cbf9b0011c23ae2",
+   "index/sizes.jsonl": "9a504380c2c0d6dcc0e49374a14c65b84a3062f651f9c5b29d6c8a47b04a6c44",
+   "index/task2-first-result.jsonl": "16c781cbf284a17154e13574f91f3f2104190071edbfd5ce00241dbe7ccb84f1",
+   "index/task2-policy-duration-absent.jsonl": "628b5fbe0773cd9e4e8509b573761bf55c0c6f9c609e86bf330de8e9fda5b06d",
+   "index/task2-policy-duration-boolean.jsonl": "8b1ab9fa7e45debd761489382274142ad238f207f5d6b23cb6b0f99b863bdf50",
+   "index/task2-policy-duration-empty-dict.jsonl": "538c753c8fcb9a95052789f45e1b539e106fd403aabc374076f678fd90507017",
+   "index/task2-policy-duration-empty-list.jsonl": "de8638f3eb8a40d6ad8a35f4a1d35e137f7370447f690e3bf20bd191ccb3c638",
+   "index/task2-policy-duration-fractional.jsonl": "80b932f5793c6d00d49e9d9010318f1735a3d6f5edeaf5770a564ef6340a4d88",
+   "index/task2-policy-duration-integer.jsonl": "75b18e88c258d8414b7453f332e07690fc70a3099370eb3535f4f4600e65c675",
+   "index/task2-policy-duration-null.jsonl": "f8cfd515c2f5ded02b95a5c901afb6eefd32414a10b74966f57fdba655c233b0",
+   "index/task2-policy-duration-string.jsonl": "9bbaf42c0c1367aea024f6c5dd32891006132085467918aab683c8e26f0a3559",
+   "index/task2-policy-duration-zero.jsonl": "a96778304482f2205c1e9d70bb4c110aa4ee1d5e0fa2cb887c5d2baa0f7e2496",
+   "index/task2-policy-metadata-absent.jsonl": "77cf8ab98d29b1ff137ecab3b08cc46868b8dfc892120aa874caf25a30f00e0f",
+   "index/task2-policy-pending-absent.jsonl": "b650f5cc64ce20390db5699a43550d1a601ea8b732a7d217d24ac5d625102582",
+   "index/task2-policy-pending-empty-dict.jsonl": "21bf6225ca0959fd437293befb7072dc6967a79c167b2431f9f000449e1ec798",
+   "index/task2-policy-pending-empty-list.jsonl": "ebb97e5a9d3f6543ae270b76d4c5a55a849c9b3666d3ee70bf380a71cc9c67cb",
+   "index/task2-policy-pending-empty-string.jsonl": "dc9060f0c4bc37a39c5b3d460f3d16ba23d790d86d61ab1327d761ebbe9058bb",
+   "index/task2-policy-pending-false.jsonl": "4ab710fa3f1ddac336bc00027e9be5f9cc078f29884f3aab2cbfd95292419eaf",
+   "index/task2-policy-pending-integer-value.jsonl": "832a6d05031697a9fe8e26d44e68036431dcca59f8b9f0b14f09482ece5bd11d",
+   "index/task2-policy-pending-list-value.jsonl": "b2b9456a1e6fad03cea9424d95f4633e3da5679647b34d1400074485b98fdeb4",
+   "index/task2-policy-pending-null-value.jsonl": "d7d4feecc9148a2caf6e7c18d177a0909173431a05e8c0354fff2727006d4043",
+   "index/task2-policy-pending-null.jsonl": "3935ce7135199fd35da0706d809a2de0fdc32ad205616e4d36e815fcf22e8ae5",
+   "index/task2-policy-pending-other-option.jsonl": "7762f2dd64e1e3156d4be9dbec8fdb329118e9840b9f65fa355b661b70a53aca",
+   "index/task2-policy-pending-recommended.jsonl": "a7da84e7dc95dc88a41010e8f62e5d638656bf193c8e56611fcfa3bbf8f8d2d7",
+   "index/task2-policy-pending-truthy-boolean.jsonl": "2b504bc02aa43f1d84c910c273c10168f53eb128d2a5f6ae5c1e646baef23317",
+   "index/task2-policy-pending-truthy-integer.jsonl": "0776489bc466741f835261e1835545be874bed3ce9c6cbbd04093161023cc616",
+   "index/task2-policy-pending-truthy-list.jsonl": "05769d58f215bcff7e765d2c65f4c817f20c03ae6bc4fea5957bf8a5d245b11c",
+   "index/task2-policy-pending-truthy-string.jsonl": "d72b11cc275efb0c5c6abf9f268829676f06092bfee1f9955ad37a064ab64c4b",
+   "index/task2-policy-pending-zero.jsonl": "96b02e5d94d583fd59d4b707fa9caa7c8d9c6eee59114b597430e61fc310a06f",
+   "index/task2-policy-question-boolean.jsonl": "896ee130aa9dda9839139e19020b4c56d2f198fba712edefe3d96f508c9198b3",
+   "index/task2-policy-question-integer.jsonl": "606996f145a9519dc6e511906552cd723dfbd8dde0990bbcfa7167a2a285dbeb",
+   "index/task2-policy-question-list.jsonl": "b2393f6a27bf1c76f2a1ad281f432033e941cd386c4a92780f7d93797a7a3691",
+   "index/task2-policy-question-null.jsonl": "85434684378e3e07a9b774c23860819f75788b6f635a7217bf79956605360b55",
+   "index/task2-policy-question-object.jsonl": "c8e42dc9cce5f2f76bcdd72469111ec895fef84a57407fa7a97bef4f11c4678a",
+   "index/task2-policy-question-string.jsonl": "b09853c2c977e51914b5ea81bdd8ec7a6c0ff239893de7d4daf7b1ca3171fc8e",
+   "index/task2-policy-unused-answers-boolean.jsonl": "1832d0ccd8f10d9dd034354bda577090ac4ef10f5797e3f214241ea0354951c5",
+   "index/task2-policy-unused-answers-dict.jsonl": "a45f6513ec6f769c9696305e00377d90c9712bf32287cb6b1d1f5026fd322a11",
+   "index/task2-policy-unused-answers-integer.jsonl": "6343a8dde35ced44c2391fba20daf962223c4185095c5ddad2c81a098de96f91",
+   "index/task2-policy-unused-answers-list.jsonl": "c86462328ff6ea158ee668adada4bde53048b017f3c40b3438b63d0d32b99b76",
+   "index/task2-policy-unused-answers-string.jsonl": "c74726800d14c5d0ab7a611f5915f70af1e291203a29211ceb98c8c6d8eee5e3",
+   "index/task2-usage-storage.jsonl": "d25475f5ff93f393c29b17b3cfc03096644ed4bb1bd98b97c84967908a299f18",
+   "index/write-paths.jsonl": "e54a8b29644d40ea3ede06263f5bef11ba9f82382252dfe4e196fa52bff2373b",
+   "origin/claude-code-child-prompt.jsonl": "f42d405bd48a418fc268c40e111491ad870b7c45bc84b7e175a032bbcd798468",
+   "origin/claude-code-conflict-human-joined.jsonl": "0ca8c370970321dc0cf14c85364f57e8d6fc7e1340d47c4c9e9fc27aac8260e4",
+   "origin/claude-code-conflict-human.jsonl": "3cb12cbc1f8e0fa2acab259052a915247bc90ab56f175299cfccdae77df4174c",
+   "origin/claude-code-conflict-nonhuman-paste.jsonl": "84ffbcf82f3ec77c4b4502aaf4bec837c6fe0a4221b8e6c3c152cccd3189fa85",
+   "origin/claude-code-conflict-nonhuman.jsonl": "6a7d5a84d49bd88fa4876267d62a888b44b897cd72bdf7a7778f4692e050bb8f",
+   "origin/claude-code-empty-first-block.jsonl": "13e45a8b0f29e1b8e963f1f3d5b09321395b2bef3507cc81860c41ec4dbc672a",
+   "origin/claude-code-interrupt-inside.jsonl": "24ea833a0f170eed58c56595d9eacc07b2fdb7ced88ec0ee201f4c6ce4a7cd18",
+   "origin/claude-code-interrupt-start.jsonl": "b5d7155c7f20b1f09f4490372fc39e40efd75138a2c0b4aab6647cee41e436e4",
+   "origin/claude-code-leading-whitespace.jsonl": "24ab71fe1514f220b8c913a52f483f1b9a86379aa9a4150f001ec4339a20461a",
+   "origin/claude-code-local-input.jsonl": "8dcb1c83e38e022ea068e5034457ce66a4f8a1a3075c7b1f2af4bfa93dbb1608",
+   "origin/claude-code-local-output.jsonl": "17ef5025937b32f10ae930152f910d4ac2456523ac3d3bb606a536ce8e05f140",
+   "origin/claude-code-meta-plain.jsonl": "de3a772023cc3fa265834b5e4829615c1b8d1d142267656c7cb729f00410f603",
+   "origin/claude-code-native-human.jsonl": "51742018f3a69d9ef575048286ca9c43b097e711b8cb92c45a2409d0bc27f1d5",
+   "origin/claude-code-native-nonhuman.jsonl": "236786583014c111b7ebd92c190c0bf6b02f40f05c77a96f2d4dfa5b34bb3286",
+   "origin/claude-code-paste-after-whitespace.jsonl": "3ec3c8c971773f4fe44f05f92418e4e6ee45427d8ff11544981f8ab21c84fc36",
+   "origin/claude-code-paste.jsonl": "eac8d1451c9d71e02621466f088b0c65d90d4eaa4884a9f9a81262c21a1f3744",
+   "origin/claude-code-plain-then-wrapper.jsonl": "2a08e4cf645817ca5cbfe089bade655625c838b84d6b2f26c71914b4c2eaaba9",
+   "origin/claude-code-plain-typed.jsonl": "b0f4b351dc8a1243f8f99a683d3ff0c38f2041c0491c6499b6987e5fb3f52fea",
+   "origin/claude-code-slash-typed.jsonl": "3d95188fee0d45280fd5f3c9c57651f2844e8563466f72e4cb68ecc0ef1442d6",
+   "origin/claude-code-summary-plain.jsonl": "c52b3fd631b0f7df7d713ca9e6d0b78de500d37df3707b75c979d97ae4b8bde0",
+   "origin/claude-code-task-notification.jsonl": "627ee902c0133e8a6ec596f692b27fc8f196a8b7a75631fd2b4ae8ca25578db9",
+   "origin/claude-code-unrecognized-tag.jsonl": "d787ae9433fafd2238d147ae272123d0c31d35e6e5339872408232314c01b5b8",
+   "origin/claude-code-wrapper-then-plain.jsonl": "b223ac4e1e21af28e4bedfb081b9ceac57fa64fcb102b401617d5b9a7ec0811f",
+   "origin/codex-agents_md.jsonl": "72aafa94cabe0e8880fbc1c4607ef25bb96259d31199a01958739c53c74ed368",
+   "origin/codex-child-prompt.jsonl": "d6fa35a385e40a8d88acc14f5f48e4ba70f9ed79ace1b6510633e9ae41079679",
+   "origin/codex-collaboration_mode.jsonl": "a11f5ea2e4a99f59e1698975d842863f188bf1968dd5cc585eb7967d8946b2e0",
+   "origin/codex-empty-first-block.jsonl": "c8019ca310fcb2e526894ee3d85c57ddc0a58c97a473cd26b00d56c67ee497a1",
+   "origin/codex-environment_context.jsonl": "04fda6fafb69005b283ac465ebf62f80e2f64c584431644fc7da55a4142f9d73",
+   "origin/codex-instructions.jsonl": "6ac4b5b6339acf436114a6daa02e65a5878ab7286a1ad500023d60f9a271913e",
+   "origin/codex-interrupt-inside.jsonl": "96b4771790327d4562d971bd28be4b3f053a243d6ba1cb5a8c9100b3b1799a8a",
+   "origin/codex-interrupt-start.jsonl": "68864137fa27d9ada847db1d2c2fdee1b92039695d7a042e214dc973b2561722",
+   "origin/codex-leading-whitespace.jsonl": "9853decdf66a7807035278bfc5dee81e5a5ed69ca37fc6979b8aae770a73e725",
+   "origin/codex-paste-after-whitespace.jsonl": "0cc3c8b5842b2383ec2d13dbd9a67ea8f20ba1bdd8003d0e1696df48ba8f61e3",
+   "origin/codex-paste.jsonl": "2ca383ec0866f86edc17b179b73a42bd5ddc095d8a9f42e57826f25e1800da72",
+   "origin/codex-permissions.jsonl": "03634a3ba8217d0267db0c69e47e12141f8c49645e5e0d69cc9b8b9fa38ed480",
+   "origin/codex-plain-then-wrapper.jsonl": "5d670121454572338f176a84210c6375da8c247055f8f00825e01697cc93a06f",
+   "origin/codex-plain-typed.jsonl": "7882184f3ddc704a260ebbb4b45c08dc5f81fb9af6185d8c8bcce835438189f1",
+   "origin/codex-skills_instructions.jsonl": "bf95cff08e091282c4caf776c799d50dd6c4cd2e830e8de0ad22dd777abbcfd1",
+   "origin/codex-slash-typed.jsonl": "8ea0b0e1eac20d9e6ad7cdb533b5dc77ab41546953dd4805e0755caedfe26ade",
+   "origin/codex-task-notification.jsonl": "4952491ed28095a8ceab7ab6cc9cf5788a8d8f89047a0e282e01f266a8e1b36b",
+   "origin/codex-turn_aborted.jsonl": "66ab8b8f326b6335985158a7e79032e7790527e30e6e0c170053c46306b800d8",
+   "origin/codex-unrecognized-tag.jsonl": "673764a743f963f43f97ec002b9208d69df29c3959610261114dbfb66c139f0e",
+   "origin/codex-user_shell.jsonl": "7156dbbe8a3e2480da7df1695365605822d2331e84b0b2284cabf9ed2ed23710",
+   "origin/codex-wrapper-then-plain.jsonl": "f8836a93dcc01cc6d68f4c3202d263c3c05b29e82dfb90a7a110aac9ebb5ab2c",
+   "origin/stage4b-pasted.jsonl": "70f11630f0ddb8607b8d53a7e8c013e42d0ce4da8bc9d7d2e2fe12fed3c0ea37",
+   "pi/fork.jsonl": "a12ba4795261cbf532e5ad3a653fe1104113b5741266e4b84c1ad3cf68fd9be9",
+   "pi/sanitized-observed.jsonl": "9e51d82f942becc13a98c57f1bb2911aa30d689cae72e273ec3c095b0ec85f98",
+   "pi/session.jsonl": "f942117e5be12cc3de135632dc0b18525e5fdd6f8b91a72981d590fe012f9f87",
+   "turns/.claude/projects/-w-gamma/c0000000-0000-4000-8000-000000000021.jsonl": "0287b2a1f7ec8a59670b2c0d2a6b7500a8550f28711c76ffa49e55b225e27a51",
+   "turns/.claude/projects/-w-gamma/c0000000-0000-4000-8000-000000000022.jsonl": "0d61b470dd8c0b355ea69220418d1ad6aaa0c687956735f98e15c4164430f811",
+   "turns/.claude/projects/-w-gamma/c0000000-0000-4000-8000-000000000023.jsonl": "5f5a31bb9ca46f86dc58de1e5b0b9289bf7ec732d0117675bf4491df3d44ef5f",
+   "turns/.claude/projects/-w-gamma/c0000000-0000-4000-8000-000000000024.jsonl": "3ac6d55e2501d9c418d79342bdc77e46f6c2d3584335b88afe361051d01310db",
+   "turns/.codex/sessions/2026/10/12/rollout-2026-10-12T10-00-00-01900000-0000-7000-8000-0000000000e1.jsonl": "64138ad13d9db62b139c8b28c0e6a63e6b7a8b8fdf033d957ed0e3f53973a363",
+   "turns/.codex/sessions/2026/10/12/rollout-2026-10-12T10-05-00-01900000-0000-7000-8000-0000000000f1.jsonl": "9af397ddf9afd530b2d1486fb491555ee090ebc036c5020f054e5665cb8a3c43",
+   "turns/.codex/sessions/2026/10/12/rollout-2026-10-12T11-00-00-01900000-0000-7000-8000-0000000000f2.jsonl": "30b550b6f035815a4123c8a8fd18fbbf7059ec89c04b0749ecda738e24b2fde3"
+  }
+ },
+ "decoder_version": "31",
+ "evidence_rule": "synthetic samples establish decoder conformance; observed samples or probes establish emission; absent from a sample means unobserved",
+ "harnesses": {
+  "agy": {
+   "consumer": {
+    "conventions": {
+     "background_result": [
+      "content"
+     ],
+     "call_id": [
+      "step_index",
+      "tool_calls",
+      "type",
+      "status",
+      "content"
+     ],
+     "request_text": [
+      "content"
+     ]
+    },
+    "mode": "physical_lines",
+    "profile": "consumer",
+    "side_inputs": [],
+    "terminal": "request_end",
+    "text": "opt_in"
+   },
+   "discovery": {
+    "default_roots": [
+     ".gemini/antigravity-cli/brain"
+    ]
+   },
+   "exceptions": [
+    {
+     "expected": {
+      "effort": "high",
+      "generation": 0,
+      "model": "gemini-4-argon",
+      "reason": null,
+      "step": 3,
+      "verified": true
+     },
+     "id": "agy-bound",
+     "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab",
+      "step": 3,
+      "trajectory": "trajectory"
+     },
+     "path": "agy-root.db",
+     "provenance": "synthetic",
+     "reader": "agy-model",
+     "source": "relay af6c029 test/agy-model.test.js and test/helpers/agy-store.js",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "effort": null,
+      "generation": 1,
+      "model": "gemini-3.8-flash-tiered",
+      "reason": null,
+      "step": 5,
+      "verified": true
+     },
+     "id": "agy-no-effort",
+     "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab",
+      "step": 5,
+      "trajectory": "trajectory"
+     },
+     "path": "agy-root.db",
+     "provenance": "synthetic",
+     "reader": "agy-model",
+     "source": "relay af6c029 test/agy-model.test.js and test/helpers/agy-store.js",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "effort": null,
+      "generation": null,
+      "model": null,
+      "reason": "no-generation",
+      "step": 1,
+      "verified": false
+     },
+     "id": "agy-no-generation",
+     "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab",
+      "step": 1,
+      "trajectory": "trajectory"
+     },
+     "path": "agy-root.db",
+     "provenance": "synthetic",
+     "reader": "agy-model",
+     "source": "relay af6c029 test/agy-model.test.js and test/helpers/agy-store.js",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "effort": null,
+      "generation": 0,
+      "model": null,
+      "reason": "trajectory-mismatch",
+      "step": 3,
+      "verified": false
+     },
+     "id": "agy-unbound",
+     "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab",
+      "step": 3,
+      "trajectory": "another"
+     },
+     "path": "agy-root.db",
+     "provenance": "synthetic",
+     "reader": "agy-model",
+     "source": "relay af6c029 test/agy-model.test.js and test/helpers/agy-store.js",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "kind": "root",
+      "rootConversationId": "45d5430e-0906-4123-8123-0123456789ab"
+     },
+     "id": "agy-role-root",
+     "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab"
+     },
+     "path": "agy-root.db",
+     "provenance": "synthetic",
+     "reader": "agy-classification",
+     "source": "relay af6c029 test/agy-conversation.test.js and test/helpers/agy-store.js",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "kind": "subagent",
+      "rootConversationId": "11111111-2222-4333-8444-555555555555"
+     },
+     "id": "agy-role-child",
+     "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab"
+     },
+     "path": "agy-child.db",
+     "provenance": "synthetic",
+     "reader": "agy-classification",
+     "source": "relay af6c029 test/agy-conversation.test.js and test/helpers/agy-store.js",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "kind": "unknown",
+      "rootConversationId": null
+     },
+     "id": "agy-role-unknown",
+     "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab"
+     },
+     "path": "agy-unknown.db",
+     "provenance": "synthetic",
+     "reader": "agy-classification",
+     "source": "relay af6c029 test/agy-conversation.test.js and test/helpers/agy-store.js",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "events": [
+       "user",
+       "assistant",
+       "result",
+       "assistant",
+       "notification",
+       "assistant"
+      ],
+      "facts": [
+       {
+        "field": "request_text",
+        "line": 1,
+        "value": "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+       },
+       {
+        "field": "calls.0.name",
+        "line": 2,
+        "value": "invoke_subagent"
+       },
+       {
+        "field": "text",
+        "line": 3,
+        "value": "Created At: 2026-10-31T22:19:31-04:00\nCompleted At: 2026-10-31T22:19:31-04:00\nCreated the following subagent:\n{\n  \"conversationId\":  \"abb9b545-1003-45c7-9ddf-07a269c1ff5c\",\n  \"logAbsoluteUri\":  \"file:///s/t.jsonl\"\n}\nThe subagent will send you a message when it has completed its task or requires guidance."
+       },
+       {
+        "field": "text",
+        "line": 4,
+        "value": "WAITING"
+       },
+       {
+        "field": "text",
+        "line": 5,
+        "value": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-01T02:19:56Z sender=abb9b545-1003-45c7-9ddf-07a269c1ff5c priority=MESSAGE_PRIORITY_HIGH content=5f1c0ffee0dd1234\n</SYSTEM_MESSAGE>"
+       },
+       {
+        "field": "text",
+        "line": 6,
+        "value": "5f1c0ffee0dd1234"
+       }
+      ],
+      "verdict": "PASS"
+     },
+     "reader": "wake-judge",
+     "sample": "wake-agy-launch.jsonl",
+     "source": "agents/bin/test_wake_judge.py at dcbf41a3",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "events": [
+       "user",
+       "assistant",
+       "result",
+       "assistant",
+       "notification",
+       "assistant",
+       "other"
+      ],
+      "facts": [
+       {
+        "field": "request_text",
+        "line": 1,
+        "value": "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+       },
+       {
+        "field": "calls.0.name",
+        "line": 2,
+        "value": "invoke_subagent"
+       },
+       {
+        "field": "text",
+        "line": 3,
+        "value": "Created At: 2026-10-31T22:19:31-04:00\nCompleted At: 2026-10-31T22:19:31-04:00\nCreated the following subagent:\n{\n  \"conversationId\":  \"abb9b545-1003-45c7-9ddf-07a269c1ff5c\",\n  \"logAbsoluteUri\":  \"file:///s/t.jsonl\"\n}\nThe subagent will send you a message when it has completed its task or requires guidance."
+       },
+       {
+        "field": "text",
+        "line": 4,
+        "value": "WAITING"
+       },
+       {
+        "field": "text",
+        "line": 5,
+        "value": "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-01T02:19:56Z sender=abb9b545-1003-45c7-9ddf-07a269c1ff5c priority=MESSAGE_PRIORITY_HIGH content=5f1c0ffee0dd1234\n</SYSTEM_MESSAGE>"
+       },
+       {
+        "field": "text",
+        "line": 6,
+        "value": "5f1c0ffee0dd1234"
+       },
+       {
+        "field": "kind",
+        "line": 7,
+        "value": "MYSTERY_STEP"
+       }
+      ],
+      "verdict": "FAIL: unclassified record type 'MYSTERY_STEP'"
+     },
+     "reader": "wake-judge",
+     "sample": "wake-agy-unknown.jsonl",
+     "source": "agents/bin/test_wake_judge.py at dcbf41a3",
+     "version": "unknown"
+    }
+   ],
+   "fields": {
+    "at_ms": {
+     "coverage_keys": [],
+     "provenance": [
+      "created_at"
+     ]
+    },
+    "calls[].background": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "calls[].block": {
+     "coverage_keys": [],
+     "provenance": [
+      "tool_calls"
+     ]
+    },
+    "calls[].command": {
+     "coverage_keys": [
+      "applied:run_command/input:command"
+     ],
+     "provenance": [
+      "tool_calls[].args.CommandLine"
+     ]
+    },
+    "calls[].id": {
+     "coverage_keys": [],
+     "provenance": [
+      "step_index"
+     ]
+    },
+    "calls[].input_bytes": {
+     "coverage_keys": [
+      "applied:tool_call/input:args"
+     ],
+     "provenance": [
+      "tool_calls[].args"
+     ]
+    },
+    "calls[].kind": {
+     "coverage_keys": [],
+     "provenance": [
+      "tool_calls[].name"
+     ]
+    },
+    "calls[].native_name": {
+     "coverage_keys": [
+      "applied:tool_call/input:name"
+     ],
+     "provenance": [
+      "tool_calls[].name"
+     ]
+    },
+    "calls[].paths": {
+     "coverage_keys": [],
+     "provenance": [
+      "conversation_summaries.workspace_uris",
+      "tool_calls[].args.Path"
+     ]
+    },
+    "calls[].paths_complete": {
+     "coverage_keys": [],
+     "provenance": [
+      "conversation_summaries.workspace_uris",
+      "tool_calls[].args.Path"
+     ]
+    },
+    "calls[].prompt": {
+     "coverage_keys": [],
+     "provenance": [
+      "tool_calls[].args.Prompt"
+     ]
+    },
+    "calls[].questions": {
+     "coverage_keys": [],
+     "provenance": [
+      "tool_calls[].args.questions"
+     ]
+    },
+    "calls[].raw_path": {
+     "coverage_keys": [],
+     "provenance": [
+      "tool_calls[].args.Path"
+     ]
+    },
+    "calls[].skill": {
+     "coverage_keys": [],
+     "provenance": [
+      "content"
+     ]
+    },
+    "compaction": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "context": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "eligible": {
+     "coverage_keys": [],
+     "provenance": [
+      "created_at",
+      "step_index"
+     ]
+    },
+    "execution": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "flush_response": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "fork_boundary": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "identity.agent": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "identity.cwd": {
+     "coverage_keys": [],
+     "provenance": [
+      "conversation_summaries.workspace_uris"
+     ]
+    },
+    "identity.entrypoint": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "identity.index_session": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "identity.parent": {
+     "coverage_keys": [],
+     "provenance": [
+      "conversation_summaries.parent_conversation_id"
+     ]
+    },
+    "identity.session": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "identity.subagent": {
+     "coverage_keys": [],
+     "provenance": [
+      "conversation_summaries.parent_conversation_id"
+     ]
+    },
+    "identity.version": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "injections": {
+     "bytes_domain": {
+      "*": "utf8_string"
+     },
+     "coverage_keys": [],
+     "provenance": [
+      "content",
+      "source"
+     ],
+     "text_parts": {
+      "*": "string"
+     }
+    },
+    "interruption": {
+     "coverage_keys": [],
+     "provenance": [
+      "error"
+     ]
+    },
+    "message.assistant_output_bytes": {
+     "coverage_keys": [],
+     "provenance": [
+      "content",
+      "tool_calls[].args"
+     ]
+    },
+    "message.blocks": {
+     "coverage_keys": [],
+     "provenance": [
+      "content",
+      "error"
+     ]
+    },
+    "message.channel": {
+     "coverage_keys": [],
+     "provenance": [
+      "source",
+      "type"
+     ]
+    },
+    "message.joined_bytes": {
+     "coverage_keys": [],
+     "provenance": [
+      "content",
+      "error"
+     ]
+    },
+    "message.joined_nonempty": {
+     "coverage_keys": [],
+     "provenance": [
+      "content",
+      "error"
+     ]
+    },
+    "message.origin": {
+     "coverage_keys": [],
+     "provenance": [
+      "content",
+      "source"
+     ]
+    },
+    "message.text": {
+     "coverage_keys": [
+      "USER_INPUT/input:content",
+      "PLANNER_RESPONSE/input:content"
+     ],
+     "provenance": [
+      "content",
+      "error"
+     ]
+    },
+    "native_kind": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "notifications": {
+     "coverage_keys": [
+      "applied:background/input:call"
+     ],
+     "provenance": [
+      "content"
+     ]
+    },
+    "response.effort": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "response.id": {
+     "coverage_keys": [],
+     "provenance": [
+      "step_index"
+     ]
+    },
+    "response.model": {
+     "coverage_keys": [
+      "PLANNER_RESPONSE/input:model"
+     ],
+     "provenance": [
+      "model"
+     ]
+    },
+    "response.native": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens",
+      "applied:usage/input:cache_read_tokens",
+      "applied:usage/input:output_tokens"
+     ],
+     "provenance": [
+      "cache_read_tokens",
+      "input_tokens",
+      "output_tokens",
+      "thinking"
+     ]
+    },
+    "response.phase": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "response.usage.cache_read": {
+     "coverage_keys": [
+      "applied:usage/input:cache_read_tokens"
+     ],
+     "provenance": [
+      "cache_read_tokens"
+     ]
+    },
+    "response.usage.cache_write": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "response.usage.context_total": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens",
+      "applied:usage/input:cache_read_tokens"
+     ],
+     "provenance": [
+      "cache_read_tokens",
+      "input_tokens"
+     ]
+    },
+    "response.usage.input_uncached": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens"
+     ],
+     "provenance": [
+      "input_tokens"
+     ]
+    },
+    "response.usage.output": {
+     "coverage_keys": [
+      "applied:usage/input:output_tokens"
+     ],
+     "provenance": [
+      "output_tokens"
+     ]
+    },
+    "response.usage.thinking": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "response.usage.uncached_total": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens"
+     ],
+     "provenance": [
+      "input_tokens"
+     ]
+    },
+    "response.usage_present.output": {
+     "coverage_keys": [],
+     "provenance": [
+      "output_tokens"
+     ]
+    },
+    "response.usage_present.thinking": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "results[].agent": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "results[].answers": {
+     "coverage_keys": [
+      "applied:answers/input:answers"
+     ],
+     "provenance": [
+      "content"
+     ]
+    },
+    "results[].background_id": {
+     "coverage_keys": [],
+     "provenance": [
+      "content"
+     ]
+    },
+    "results[].bytes": {
+     "coverage_keys": [
+      "applied:result/input:content"
+     ],
+     "provenance": [
+      "content"
+     ]
+    },
+    "results[].call_id": {
+     "coverage_keys": [
+      "applied:result/input:call",
+      "applied:result/input:calls_known"
+     ],
+     "provenance": [
+      "step_index"
+     ]
+    },
+    "results[].child_session": {
+     "coverage_keys": [
+      "applied:child/input:conversation"
+     ],
+     "provenance": [
+      "content"
+     ]
+    },
+    "results[].diagnostic": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "results[].empty": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "results[].error": {
+     "coverage_keys": [],
+     "provenance": [
+      "status"
+     ]
+    },
+    "results[].exit_code": {
+     "coverage_keys": [
+      "applied:exit_line/input:exit_code"
+     ],
+     "provenance": [
+      "content"
+     ]
+    },
+    "results[].harness_text": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "results[].interrupted": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "results[].native_duration_ms": {
+     "coverage_keys": [
+      "applied:result_times/input:created",
+      "applied:result_times/input:completed"
+     ],
+     "provenance": [
+      "content"
+     ]
+    },
+    "results[].truncation": {
+     "coverage_keys": [],
+     "provenance": [
+      "content"
+     ]
+    },
+    "turn_end": {
+     "coverage_keys": [],
+     "provenance": []
+    }
+   },
+   "header": {
+    "implemented": true,
+    "line_limit": 50
+   },
+   "index": {
+    "absent": {
+     "calls[].background": "known_after_call",
+     "context": "not_recorded",
+     "execution": "not_recorded",
+     "fork_boundary": "no_fork_records",
+     "identity.agent": "not_recorded",
+     "identity.version": "not_recorded",
+     "response.effort": "not_recorded",
+     "response.usage.cache_write": "not_recorded",
+     "response.usage.thinking": "not_recorded",
+     "results[].agent": "not_recorded",
+     "results[].diagnostic": "not_decoded",
+     "results[].empty": "not_decoded",
+     "results[].harness_text": "not_decoded",
+     "results[].interrupted": "not_recorded",
+     "turn_end": "no_turn_end_records"
+    },
+    "applied": {
+     "answers": [
+      "answers"
+     ],
+     "background": [
+      "call"
+     ],
+     "child": [
+      "conversation"
+     ],
+     "exit_line": [
+      "exit_code"
+     ],
+     "result": [
+      "call",
+      "content",
+      "calls_known"
+     ],
+     "result_times": [
+      "created",
+      "completed"
+     ],
+     "run_command": [
+      "command"
+     ],
+     "tool_call": [
+      "name",
+      "args"
+     ],
+     "usage": [
+      "input_tokens",
+      "cache_read_tokens",
+      "output_tokens"
+     ],
+     "user_request": [
+      "request"
+     ]
+    },
+    "common_reads": [
+     "type",
+     "step_index",
+     "created_at",
+     "source"
+    ],
+    "features": {
+     "native_skill_events": false,
+     "question_option_labels": false
+    },
+    "known_kinds": [
+     "CHECKPOINT",
+     "ERROR_MESSAGE",
+     "GENERIC",
+     "PLANNER_RESPONSE",
+     "SYSTEM_MESSAGE",
+     "USER_INPUT"
+    ],
+    "mode": "incremental",
+    "origin_kinds": {
+     "USER_EXPLICIT": {
+      "basis": "native",
+      "class": "user_typed"
+     }
+    },
+    "profile": "index",
+    "resume": true,
+    "tool_kinds": {
+     "SKILL": "skill",
+     "ask_question": "question",
+     "edit_file": "file_edit",
+     "invoke_subagent": "dispatch",
+     "read_file": "file_read",
+     "run_command": "shell",
+     "write_file": "file_edit"
+    },
+    "unwatched": {
+     "PLANNER_RESPONSE": {
+      "tool_calls[].args": "applied:tool_call",
+      "tool_calls[].args.CommandLine": "applied:run_command",
+      "tool_calls[].args.Path": "dimension",
+      "tool_calls[].args.Prompt": "dimension",
+      "tool_calls[].args.questions": "dimension",
+      "tool_calls[].name": "applied:tool_call"
+     }
+    },
+    "watched": {
+     "CHECKPOINT": {
+      "inputs": {
+       "content": [
+        "content"
+       ],
+       "usage": [
+        "input_tokens",
+        "cache_read_tokens",
+        "output_tokens"
+       ]
+      },
+      "sources": [
+       "content",
+       "input_tokens",
+       "cache_read_tokens",
+       "output_tokens"
+      ]
+     },
+     "ERROR_MESSAGE": {
+      "inputs": {
+       "error": [
+        "error"
+       ]
+      },
+      "sources": [
+       "error"
+      ]
+     },
+     "GENERIC": {
+      "inputs": {
+       "content": [
+        "content"
+       ],
+       "status": [
+        "status"
+       ]
+      },
+      "sources": [
+       "status",
+       "content"
+      ]
+     },
+     "PLANNER_RESPONSE": {
+      "inputs": {
+       "calls": [
+        "tool_calls"
+       ],
+       "content": [
+        "content"
+       ],
+       "model": [
+        "model"
+       ],
+       "usage": [
+        "input_tokens",
+        "cache_read_tokens",
+        "output_tokens"
+       ]
+      },
+      "sources": [
+       "content",
+       "tool_calls",
+       "model",
+       "thinking",
+       "input_tokens",
+       "cache_read_tokens",
+       "output_tokens"
+      ]
+     },
+     "SYSTEM_MESSAGE": {
+      "inputs": {
+       "content": [
+        "content"
+       ]
+      },
+      "sources": [
+       "content"
+      ]
+     },
+     "USER_INPUT": {
+      "inputs": {
+       "content": [
+        "content"
+       ]
+      },
+      "sources": [
+       "content"
+      ]
+     }
+    }
+   },
+   "labels": {},
+   "record_kinds": [],
+   "side_inputs": {
+    "agy_conversation_summaries": {
+     "columns": [
+      "conversation_id",
+      "parent_conversation_id",
+      "workspace_uris",
+      "agent_name"
+     ],
+     "fingerprint": "sha256 of the canonical JSON of the resolved facts {parent, subagent, cwd, agent_name}, or of {\"status\": \"no_summary_row\"} or {\"status\": \"summaries_unreadable\"}",
+     "key": "conversation_id",
+     "open": "read-only SQLite URI (mode=ro; immutable=1 only for a WAL-mode file with no -wal file)",
+     "path": "conversation_summaries.db",
+     "relative_to": "home",
+     "table": "conversation_summaries"
+    }
+   },
+   "versions": {
+    "unknown": {
+     "fields_seen": {
+      "observed": [],
+      "synthetic": [
+       "at_ms",
+       "calls[].block",
+       "calls[].command",
+       "calls[].id",
+       "calls[].input_bytes",
+       "calls[].kind",
+       "calls[].native_name",
+       "calls[].paths",
+       "calls[].paths_complete",
+       "calls[].prompt",
+       "calls[].questions",
+       "calls[].raw_path",
+       "calls[].skill",
+       "compaction",
+       "eligible",
+       "flush_response",
+       "injections",
+       "interruption",
+       "message.assistant_output_bytes",
+       "message.blocks",
+       "message.channel",
+       "message.joined_bytes",
+       "message.joined_nonempty",
+       "message.origin",
+       "message.text",
+       "native_kind",
+       "notifications",
+       "response.id",
+       "response.model",
+       "response.native",
+       "response.usage.cache_read",
+       "response.usage.context_total",
+       "response.usage.input_uncached",
+       "response.usage.output",
+       "response.usage.uncached_total",
+       "response.usage_present.output",
+       "results[].answers",
+       "results[].background_id",
+       "results[].bytes",
+       "results[].call_id",
+       "results[].child_session",
+       "results[].error",
+       "results[].exit_code",
+       "results[].native_duration_ms",
+       "results[].truncation"
+      ]
+     },
+     "observed": [],
+     "synthetic": [
+      "agy-index/.gemini/antigravity-cli/brain/b9000000-0000-4000-8000-000000000001/.system_generated/logs/transcript_full.jsonl",
+      "agy-index/.gemini/antigravity-cli/brain/b9000000-0000-4000-8000-000000000002/.system_generated/logs/transcript_full.jsonl",
+      "agy-index/.gemini/antigravity-cli/brain/b9000000-0000-4000-8000-000000000003/.system_generated/logs/transcript_full.jsonl",
+      "agy-index/.gemini/antigravity-cli/brain/b9000000-0000-4000-8000-000000000004/.system_generated/logs/transcript_full.jsonl",
+      "agy/.gemini/antigravity-cli/brain/a9000000-0000-4000-8000-0000000000a1/.system_generated/logs/transcript.jsonl",
+      "agy/.gemini/antigravity-cli/brain/a9000000-0000-4000-8000-0000000000a1/.system_generated/logs/transcript_full.jsonl",
+      "agy/.gemini/antigravity-cli/brain/a9000000-0000-4000-8000-0000000000b1/.system_generated/logs/transcript_full.jsonl",
+      "agy/.gemini/antigravity-cli/brain/a9000000-0000-4000-8000-0000000000c1/.system_generated/logs/transcript_full.jsonl",
+      "consumer:consumer-agy.jsonl",
+      "wake:wake-agy-launch.jsonl",
+      "wake:wake-agy-unknown.jsonl"
+     ]
+    }
+   }
+  },
+  "claude-code": {
+   "consumer": {
+    "conventions": {
+     "blocks[].hook_refused": [
+      "message.content[].is_error",
+      "message.content[].content"
+     ],
+     "blocks[].input_chars": [
+      "message.content[].input"
+     ],
+     "blocks[].interrupted": [
+      "message.content[].content"
+     ],
+     "blocks[].result_chars": [
+      "message.content[].content"
+     ],
+     "schedule_response": [
+      "message.content[].id",
+      "message.content[].name",
+      "message.content[].tool_use_id",
+      "toolUseResult"
+     ],
+     "slash_text": [
+      "message.content"
+     ],
+     "unwrapped_text": [
+      "message.content"
+     ]
+    },
+    "mode": "physical_lines",
+    "profile": "consumer",
+    "side_inputs": [],
+    "terminal": "request_end",
+    "text": "opt_in"
+   },
+   "discovery": {
+    "default_roots": [
+     ".claude/projects",
+     ".claude-work/projects"
+    ]
+   },
+   "exceptions": [
+    {
+     "expected": {
+      "events": [
+       "user",
+       "assistant",
+       "user",
+       "assistant",
+       "user",
+       "assistant"
+      ],
+      "facts": [
+       {
+        "field": "message_text",
+        "line": 1,
+        "value": "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+       },
+       {
+        "field": "blocks.0.name",
+        "line": 2,
+        "value": "Agent"
+       },
+       {
+        "field": "blocks.0.id",
+        "line": 2,
+        "value": "toolu_01A"
+       },
+       {
+        "field": "blocks.0.result_text",
+        "line": 3,
+        "value": "Async agent launched. agentId: a1b2c3d4"
+       },
+       {
+        "field": "message_text",
+        "line": 4,
+        "value": "WAITING"
+       },
+       {
+        "field": "message_text",
+        "line": 5,
+        "value": "<task-notification><task-id>a1b2c3d4</task-id><result>5f1c0ffee0dd1234</result></task-notification>"
+       },
+       {
+        "field": "message_text",
+        "line": 6,
+        "value": "5f1c0ffee0dd1234"
+       }
+      ],
+      "verdict": "PASS"
+     },
+     "reader": "wake-judge",
+     "sample": "wake-claude-code-launch.jsonl",
+     "source": "agents/bin/test_wake_judge.py at dcbf41a3",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "events": [
+       "user",
+       "assistant",
+       "user",
+       "assistant",
+       "user",
+       "assistant",
+       "other"
+      ],
+      "facts": [
+       {
+        "field": "message_text",
+        "line": 1,
+        "value": "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+       },
+       {
+        "field": "blocks.0.name",
+        "line": 2,
+        "value": "Agent"
+       },
+       {
+        "field": "blocks.0.id",
+        "line": 2,
+        "value": "toolu_01A"
+       },
+       {
+        "field": "blocks.0.result_text",
+        "line": 3,
+        "value": "Async agent launched. agentId: a1b2c3d4"
+       },
+       {
+        "field": "message_text",
+        "line": 4,
+        "value": "WAITING"
+       },
+       {
+        "field": "message_text",
+        "line": 5,
+        "value": "<task-notification><task-id>a1b2c3d4</task-id><result>5f1c0ffee0dd1234</result></task-notification>"
+       },
+       {
+        "field": "message_text",
+        "line": 6,
+        "value": "5f1c0ffee0dd1234"
+       },
+       {
+        "field": "kind",
+        "line": 7,
+        "value": "mystery-record"
+       }
+      ],
+      "verdict": "FAIL: unclassified record type 'mystery-record'"
+     },
+     "reader": "wake-judge",
+     "sample": "wake-claude-code-unknown.jsonl",
+     "source": "agents/bin/test_wake_judge.py at dcbf41a3",
+     "version": "unknown"
+    }
+   ],
+   "fields": {
+    "agent": {
+     "coverage_keys": [],
+     "provenance": [
+      "agentId"
+     ]
+    },
+    "at": {
+     "coverage_keys": [],
+     "provenance": [
+      "timestamp"
+     ]
+    },
+    "at_ms": {
+     "coverage_keys": [],
+     "provenance": [
+      "timestamp"
+     ]
+    },
+    "block_type": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].type"
+     ]
+    },
+    "call.command": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].input.command"
+     ]
+    },
+    "call.id": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].id",
+      "message.content[].tool_use_id"
+     ]
+    },
+    "call.is_error": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].is_error"
+     ]
+    },
+    "call.tool": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].name"
+     ]
+    },
+    "calls[].background": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].input.run_in_background"
+     ]
+    },
+    "calls[].block": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content"
+     ]
+    },
+    "calls[].command": {
+     "coverage_keys": [
+      "applied:bash/input:command"
+     ],
+     "provenance": [
+      "message.content[].input.command"
+     ]
+    },
+    "calls[].id": {
+     "coverage_keys": [
+      "applied:tool_use/input:id"
+     ],
+     "provenance": [
+      "message.content[].id"
+     ]
+    },
+    "calls[].input_bytes": {
+     "coverage_keys": [
+      "applied:tool_use/input:input"
+     ],
+     "provenance": [
+      "message.content[].input"
+     ]
+    },
+    "calls[].kind": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].name"
+     ]
+    },
+    "calls[].native_name": {
+     "coverage_keys": [
+      "applied:tool_use/input:name"
+     ],
+     "provenance": [
+      "message.content[].name"
+     ]
+    },
+    "calls[].paths": {
+     "coverage_keys": [],
+     "provenance": [
+      "cwd",
+      "message.content[].input.file_path",
+      "message.content[].input.notebook_path",
+      "message.content[].input.path"
+     ]
+    },
+    "calls[].paths_complete": {
+     "coverage_keys": [],
+     "provenance": [
+      "cwd",
+      "message.content[].input.file_path",
+      "message.content[].input.notebook_path",
+      "message.content[].input.path"
+     ]
+    },
+    "calls[].prompt": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].input.prompt"
+     ]
+    },
+    "calls[].questions": {
+     "coverage_keys": [
+      "applied:ask/input:questions",
+      "applied:question/input:question",
+      "applied:question/input:options",
+      "applied:question/input:labels"
+     ],
+     "provenance": [
+      "message.content[].input.questions"
+     ]
+    },
+    "calls[].questions[].options[].label": {
+     "coverage_keys": [
+      "applied:question/input:labels"
+     ],
+     "provenance": [
+      "message.content[].input.questions[].options[].label"
+     ]
+    },
+    "calls[].raw_path": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].input.file_path",
+      "message.content[].input.notebook_path"
+     ]
+    },
+    "calls[].skill": {
+     "coverage_keys": [
+      "applied:skill/input:skill"
+     ],
+     "provenance": [
+      "message.content[].input.skill"
+     ]
+    },
+    "compaction": {
+     "coverage_keys": [],
+     "provenance": [
+      "compactMetadata.trigger",
+      "content",
+      "isCompactSummary",
+      "isMeta",
+      "parentUuid",
+      "subtype",
+      "uuid"
+     ]
+    },
+    "context": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "copy": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "copy_basis": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "copy_rule": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "dispatch.call": {
+     "coverage_keys": [],
+     "provenance": [
+      "parent_tool_use_id"
+     ]
+    },
+    "eligible": {
+     "coverage_keys": [],
+     "provenance": [
+      "sessionId",
+      "timestamp"
+     ]
+    },
+    "encrypted": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].type"
+     ]
+    },
+    "execution": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "flags": {
+     "coverage_keys": [],
+     "provenance": [
+      "isCompactSummary",
+      "isMeta",
+      "subtype",
+      "type"
+     ]
+    },
+    "flush_response": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.id",
+      "requestId",
+      "type"
+     ]
+    },
+    "fork_boundary": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "header.agent": {
+     "coverage_keys": [],
+     "provenance": [
+      "agentId"
+     ]
+    },
+    "header.cwd": {
+     "coverage_keys": [],
+     "provenance": [
+      "cwd",
+      "payload.cwd"
+     ]
+    },
+    "header.entrypoint": {
+     "coverage_keys": [],
+     "provenance": [
+      "entrypoint"
+     ]
+    },
+    "header.first_at": {
+     "coverage_keys": [],
+     "provenance": [
+      "timestamp"
+     ]
+    },
+    "header.forked": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "header.last_at": {
+     "coverage_keys": [],
+     "provenance": [
+      "timestamp"
+     ]
+    },
+    "header.markers": {
+     "coverage_keys": [],
+     "provenance": [
+      "subtype"
+     ]
+    },
+    "header.models[].value": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].input.model",
+      "message.model",
+      "requestedModel",
+      "toolUseResult.resolvedModel"
+     ]
+    },
+    "header.recorded_identity.session": {
+     "coverage_keys": [],
+     "provenance": [
+      "sessionId"
+     ]
+    },
+    "header.session": {
+     "coverage_keys": [],
+     "provenance": [
+      "agentId",
+      "sessionId",
+      "session_id"
+     ]
+    },
+    "header.start_ms": {
+     "coverage_keys": [],
+     "provenance": [
+      "timestamp"
+     ]
+    },
+    "header.subagent": {
+     "coverage_keys": [],
+     "provenance": [
+      "isSidechain"
+     ]
+    },
+    "header.subagent_basis": {
+     "coverage_keys": [],
+     "provenance": [
+      "isSidechain"
+     ]
+    },
+    "header.uuids": {
+     "coverage_keys": [],
+     "provenance": [
+      "uuid"
+     ]
+    },
+    "identity.agent": {
+     "coverage_keys": [],
+     "provenance": [
+      "agentId"
+     ]
+    },
+    "identity.cwd": {
+     "coverage_keys": [],
+     "provenance": [
+      "cwd"
+     ]
+    },
+    "identity.entrypoint": {
+     "coverage_keys": [],
+     "provenance": [
+      "entrypoint"
+     ]
+    },
+    "identity.index_session": {
+     "coverage_keys": [],
+     "provenance": [
+      "agentId",
+      "isSidechain",
+      "sessionId"
+     ]
+    },
+    "identity.parent": {
+     "coverage_keys": [],
+     "provenance": [
+      "agentId",
+      "isSidechain",
+      "sessionId"
+     ]
+    },
+    "identity.session": {
+     "coverage_keys": [],
+     "provenance": [
+      "sessionId"
+     ]
+    },
+    "identity.subagent": {
+     "coverage_keys": [],
+     "provenance": [
+      "agentId",
+      "entrypoint",
+      "isSidechain"
+     ]
+    },
+    "identity.version": {
+     "coverage_keys": [
+      "assistant/input:version"
+     ],
+     "provenance": [
+      "version"
+     ]
+    },
+    "injections": {
+     "bytes_domain": {
+      "*": {
+       "other": "json_serialization",
+       "string": "utf8_string"
+      },
+      "compact_summary": "utf8_joined_blocks",
+      "user_injection:<task-notification>": "utf8_joined_blocks"
+     },
+     "coverage_keys": [
+      "applied:attachment/input:body"
+     ],
+     "delivery": {
+      "event": {
+       "*": "none",
+       "hook_*": "attachment.hookEvent"
+      },
+      "projection": "delivery/1",
+      "record": "uuid",
+      "segments": {
+       "*": "none"
+      }
+     },
+     "provenance": [
+      "attachment",
+      "attachment.content",
+      "attachment.files",
+      "attachment.systemPrompt",
+      "attachment.type",
+      "message.content"
+     ],
+     "text_parts": {
+      "*": "string_or_string_list",
+      "compact_summary": "text_blocks",
+      "user_injection:<task-notification>": "text_blocks"
+     }
+    },
+    "interruption": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content",
+      "subtype"
+     ]
+    },
+    "kind": {
+     "coverage_keys": [],
+     "provenance": [
+      "attachment.type",
+      "subtype",
+      "type"
+     ]
+    },
+    "links[].target": {
+     "coverage_keys": [],
+     "provenance": [
+      "parent_tool_use_id",
+      "toolUseResult.agentId"
+     ]
+    },
+    "message.assistant_output_bytes": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].input",
+      "message.content[].text"
+     ]
+    },
+    "message.blocks": {
+     "coverage_keys": [
+      "applied:text_block/input:text"
+     ],
+     "provenance": [
+      "message.content[].text"
+     ]
+    },
+    "message.channel": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "message.joined_bytes": {
+     "coverage_keys": [
+      "assistant/input:content",
+      "user/input:content"
+     ],
+     "coverage_scopes": [
+      {
+       "coverage_keys": [
+        "user/input:content"
+       ],
+       "when": {
+        "message.channel": "user"
+       }
+      },
+      {
+       "coverage_keys": [
+        "assistant/input:content"
+       ],
+       "when": {
+        "message.channel": "assistant"
+       }
+      }
+     ],
+     "provenance": [
+      "message.content",
+      "message.content[].text"
+     ]
+    },
+    "message.joined_nonempty": {
+     "coverage_keys": [
+      "assistant/input:content",
+      "user/input:content"
+     ],
+     "coverage_scopes": [
+      {
+       "coverage_keys": [
+        "user/input:content"
+       ],
+       "when": {
+        "message.channel": "user"
+       }
+      },
+      {
+       "coverage_keys": [
+        "assistant/input:content"
+       ],
+       "when": {
+        "message.channel": "assistant"
+       }
+      }
+     ],
+     "provenance": [
+      "message.content",
+      "message.content[].text"
+     ]
+    },
+    "message.origin": {
+     "coverage_keys": [],
+     "provenance": [
+      "isCompactSummary",
+      "isMeta",
+      "message.content",
+      "origin.kind"
+     ]
+    },
+    "message.text": {
+     "coverage_keys": [
+      "applied:text_block/input:text"
+     ],
+     "provenance": [
+      "message.content",
+      "message.content[].text"
+     ]
+    },
+    "message_id": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.id"
+     ]
+    },
+    "model.value": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.model",
+      "toolUseResult.resolvedModel"
+     ]
+    },
+    "native_kind": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "notifications": {
+     "coverage_keys": [],
+     "provenance": [
+      ""
+     ]
+    },
+    "origin.flags": {
+     "coverage_keys": [],
+     "provenance": [
+      "isCompactSummary",
+      "isMeta"
+     ]
+    },
+    "origin.markers": {
+     "coverage_keys": [],
+     "provenance": [
+      "attachment.prompt",
+      "content",
+      "message.content"
+     ]
+    },
+    "origin.native_kind": {
+     "coverage_keys": [],
+     "provenance": [
+      "attachment.origin.kind",
+      "origin.kind"
+     ]
+    },
+    "origin.unrecognized_tag.joined": {
+     "coverage_keys": [],
+     "provenance": [
+      "attachment.prompt",
+      "content",
+      "message.content"
+     ]
+    },
+    "origin.unrecognized_tag.lead": {
+     "coverage_keys": [],
+     "provenance": [
+      "attachment.prompt",
+      "content",
+      "message.content"
+     ]
+    },
+    "origin_kind": {
+     "coverage_keys": [],
+     "provenance": [
+      "attachment.origin.kind",
+      "origin.kind"
+     ]
+    },
+    "prompt_source": {
+     "coverage_keys": [],
+     "provenance": [
+      "promptSource"
+     ]
+    },
+    "queued": {
+     "coverage_keys": [],
+     "provenance": [
+      "attachment.type"
+     ]
+    },
+    "readable_text": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].type",
+      "type"
+     ]
+    },
+    "response.effort": {
+     "coverage_keys": [
+      "assistant/input:effort"
+     ],
+     "provenance": [
+      "effort"
+     ]
+    },
+    "response.id": {
+     "coverage_keys": [
+      "assistant/input:response"
+     ],
+     "provenance": [
+      "message.id",
+      "requestId"
+     ]
+    },
+    "response.model": {
+     "coverage_keys": [
+      "assistant/input:model"
+     ],
+     "provenance": [
+      "message.model"
+     ]
+    },
+    "response.native": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.usage"
+     ]
+    },
+    "response.phase": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "response.usage.cache_read": {
+     "coverage_keys": [
+      "applied:usage/input:cache_read_input_tokens"
+     ],
+     "provenance": [
+      "message.usage.cache_read_input_tokens"
+     ]
+    },
+    "response.usage.cache_write": {
+     "coverage_keys": [
+      "applied:usage/input:cache_creation_input_tokens"
+     ],
+     "provenance": [
+      "message.usage.cache_creation_input_tokens"
+     ]
+    },
+    "response.usage.context_total": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens",
+      "applied:usage/input:cache_creation_input_tokens",
+      "applied:usage/input:cache_read_input_tokens"
+     ],
+     "provenance": [
+      "message.usage.cache_creation_input_tokens",
+      "message.usage.cache_read_input_tokens",
+      "message.usage.input_tokens"
+     ]
+    },
+    "response.usage.input_uncached": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens"
+     ],
+     "provenance": [
+      "message.usage.input_tokens"
+     ]
+    },
+    "response.usage.output": {
+     "coverage_keys": [
+      "applied:usage/input:output_tokens"
+     ],
+     "provenance": [
+      "message.usage.output_tokens"
+     ]
+    },
+    "response.usage.thinking": {
+     "coverage_keys": [
+      "applied:usage/input:thinking_tokens"
+     ],
+     "provenance": [
+      "message.usage.output_tokens_details.thinking_tokens"
+     ]
+    },
+    "response.usage.uncached_total": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens",
+      "applied:usage/input:cache_creation_input_tokens"
+     ],
+     "provenance": [
+      "message.usage.cache_creation_input_tokens",
+      "message.usage.input_tokens"
+     ]
+    },
+    "response.usage_present.output": {
+     "coverage_keys": [
+      "applied:usage/input:output_tokens"
+     ],
+     "provenance": [
+      "message.usage.output_tokens"
+     ]
+    },
+    "response.usage_present.thinking": {
+     "coverage_keys": [
+      "applied:usage/input:thinking_tokens"
+     ],
+     "provenance": [
+      "message.usage.output_tokens_details.thinking_tokens"
+     ]
+    },
+    "results[].agent": {
+     "coverage_keys": [],
+     "provenance": [
+      "toolUseResult.agentId"
+     ]
+    },
+    "results[].answers": {
+     "coverage_keys": [
+      "applied:answers/input:answers"
+     ],
+     "provenance": [
+      "toolUseResult.answers"
+     ]
+    },
+    "results[].background_id": {
+     "coverage_keys": [],
+     "provenance": [
+      "toolUseResult.backgroundTaskId"
+     ]
+    },
+    "results[].bytes": {
+     "coverage_keys": [
+      "applied:tool_result/input:content"
+     ],
+     "provenance": [
+      "message.content[].content"
+     ]
+    },
+    "results[].call_id": {
+     "coverage_keys": [
+      "applied:tool_result/input:tool_use_id"
+     ],
+     "provenance": [
+      "message.content[].tool_use_id"
+     ]
+    },
+    "results[].child_session": {
+     "coverage_keys": [],
+     "provenance": [
+      "toolUseResult.agentId"
+     ]
+    },
+    "results[].diagnostic": {
+     "coverage_keys": [
+      "applied:tool_result/input:content"
+     ],
+     "provenance": [
+      "message.content[].content",
+      "message.content[].content[].text",
+      "message.content[].is_error"
+     ]
+    },
+    "results[].empty": {
+     "coverage_keys": [
+      "applied:tool_result/input:content"
+     ],
+     "provenance": [
+      "message.content[].content",
+      "message.content[].content[].text"
+     ]
+    },
+    "results[].error": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].is_error"
+     ]
+    },
+    "results[].exit_code": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "results[].harness_text": {
+     "coverage_keys": [],
+     "provenance": [
+      "toolUseResult.stderr",
+      "toolUseResult.stdout"
+     ]
+    },
+    "results[].interrupted": {
+     "coverage_keys": [],
+     "provenance": [
+      "toolUseResult.interrupted"
+     ]
+    },
+    "results[].native_duration_ms": {
+     "coverage_keys": [
+      "applied:tool_result_meta/input:duration"
+     ],
+     "provenance": [
+      "toolUseResult.durationMs"
+     ]
+    },
+    "results[].truncation": {
+     "coverage_keys": [
+      "applied:truncation/input:persisted_size"
+     ],
+     "provenance": [
+      "message.content[].content",
+      "toolUseResult.persistedOutputSize"
+     ]
+    },
+    "session": {
+     "coverage_keys": [],
+     "provenance": [
+      "agentId",
+      "sessionId",
+      "session_id"
+     ]
+    },
+    "stop_class": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.stop_reason"
+     ]
+    },
+    "stop_reason": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.stop_reason"
+     ]
+    },
+    "synthetic": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.model"
+     ]
+    },
+    "text": {
+     "coverage_keys": [],
+     "provenance": [
+      "attachment.prompt",
+      "content",
+      "message.content",
+      "message.content[].content",
+      "message.content[].input",
+      "message.content[].text",
+      "message.content[].thinking"
+     ]
+    },
+    "turn_end": {
+     "coverage_keys": [
+      "applied:turn_end/input:id",
+      "applied:turn_end/input:turn",
+      "applied:turn_end/input:hooks",
+      "applied:turn_end/input:errors",
+      "applied:hook_run/input:command",
+      "applied:hook_run/input:duration",
+      "applied:stop_block/input:turn",
+      "applied:stop_block/input:command",
+      "applied:stop_block/input:reason"
+     ],
+     "provenance": [
+      "hookErrors",
+      "hookInfos",
+      "toolUseID",
+      "uuid"
+     ]
+    },
+    "turn_end.blocked": {
+     "coverage_keys": [
+      "applied:turn_end/input:errors"
+     ],
+     "provenance": [
+      "hookErrors"
+     ]
+    },
+    "turn_end.errors_bytes": {
+     "coverage_keys": [
+      "applied:turn_end/input:errors"
+     ],
+     "provenance": [
+      "hookErrors"
+     ]
+    },
+    "turn_end.hooks": {
+     "coverage_keys": [
+      "applied:turn_end/input:hooks"
+     ],
+     "provenance": [
+      "hookInfos"
+     ]
+    },
+    "turn_end.hooks[].blocked": {
+     "coverage_keys": [
+      "applied:stop_block/input:command"
+     ],
+     "provenance": [
+      "attachment.blockingError.command",
+      "attachment.hookEvent",
+      "attachment.toolUseID",
+      "attachment.type",
+      "hookInfos[].command",
+      "toolUseID"
+     ]
+    },
+    "turn_end.hooks[].duration_ms": {
+     "coverage_keys": [
+      "applied:hook_run/input:duration"
+     ],
+     "provenance": [
+      "hookInfos[].durationMs"
+     ]
+    },
+    "turn_end.id": {
+     "coverage_keys": [
+      "applied:turn_end/input:id"
+     ],
+     "provenance": [
+      "uuid"
+     ]
+    },
+    "turn_end.turn": {
+     "coverage_keys": [
+      "applied:turn_end/input:turn"
+     ],
+     "provenance": [
+      "toolUseID"
+     ]
+    },
+    "waits_for_user": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content[].name"
+     ]
+    }
+   },
+   "header": {
+    "implemented": true,
+    "line_limit": 50
+   },
+   "index": {
+    "applied": {
+     "answers": [
+      "answers"
+     ],
+     "ask": [
+      "questions"
+     ],
+     "attachment": [
+      "body"
+     ],
+     "bash": [
+      "command"
+     ],
+     "hook_run": [
+      "command",
+      "duration"
+     ],
+     "question": [
+      "question",
+      "options",
+      "labels"
+     ],
+     "skill": [
+      "skill"
+     ],
+     "stop_block": [
+      "turn",
+      "command",
+      "reason"
+     ],
+     "text_block": [
+      "text"
+     ],
+     "tool_result": [
+      "tool_use_id",
+      "content"
+     ],
+     "tool_result_meta": [
+      "duration"
+     ],
+     "tool_use": [
+      "id",
+      "name",
+      "input"
+     ],
+     "truncation": [
+      "persisted_size"
+     ],
+     "turn_end": [
+      "id",
+      "turn",
+      "hooks",
+      "errors"
+     ],
+     "usage": [
+      "input_tokens",
+      "cache_creation_input_tokens",
+      "cache_read_input_tokens",
+      "output_tokens",
+      "thinking_tokens"
+     ]
+    },
+    "common_reads": [
+     "type",
+     "timestamp",
+     "sessionId",
+     "isSidechain",
+     "agentId",
+     "cwd",
+     "entrypoint",
+     "version",
+     "message"
+    ],
+    "features": {
+     "native_skill_events": true,
+     "question_option_labels": true
+    },
+    "known_kinds": [
+     "agent-color",
+     "agent-name",
+     "ai-title",
+     "assistant",
+     "atis-latch",
+     "attachment",
+     "bridge-session",
+     "continued-in",
+     "cost-state",
+     "custom-title",
+     "file-history-delta",
+     "file-history-snapshot",
+     "fork-context-ref",
+     "last-prompt",
+     "mode",
+     "permission-mode",
+     "pr-link",
+     "queue-operation",
+     "relocated",
+     "summary",
+     "system",
+     "user",
+     "worktree-state"
+    ],
+    "mode": "incremental",
+    "profile": "index",
+    "resume": true,
+    "tool_kinds": {
+     "Agent": "dispatch",
+     "AskUserQuestion": "question",
+     "Bash": "shell",
+     "Edit": "file_edit",
+     "Glob": "file_read",
+     "Grep": "file_read",
+     "MultiEdit": "file_edit",
+     "NotebookEdit": "file_edit",
+     "Read": "file_read",
+     "Skill": "skill",
+     "Task": "dispatch",
+     "Write": "file_edit"
+    },
+    "unwatched": {
+     "assistant": {
+      "isCompactSummary": "flag",
+      "isMeta": "flag",
+      "message.content[].id": "applied:tool_use",
+      "message.content[].input": "applied:tool_use",
+      "message.content[].input.command": "applied:bash",
+      "message.content[].input.file_path": "dimension",
+      "message.content[].input.notebook_path": "dimension",
+      "message.content[].input.path": "dimension",
+      "message.content[].input.prompt": "dimension",
+      "message.content[].input.questions": "applied:ask",
+      "message.content[].input.questions[].options": "applied:question",
+      "message.content[].input.questions[].options[].label": "applied:question",
+      "message.content[].input.questions[].question": "applied:question",
+      "message.content[].input.run_in_background": "flag",
+      "message.content[].input.skill": "applied:skill",
+      "message.content[].name": "applied:tool_use",
+      "message.content[].text": "applied:text_block",
+      "message.content[].type": "applied:text_block",
+      "message.usage.output_tokens_details.thinking_tokens": "applied:usage",
+      "origin.kind": "dimension"
+     },
+     "attachment": {
+      "attachment.blockingError": "applied:stop_block",
+      "attachment.blockingError.blockingError": "applied:stop_block",
+      "attachment.blockingError.command": [
+       "dimension",
+       "applied:stop_block"
+      ],
+      "attachment.command": "dimension",
+      "attachment.content": "applied:attachment",
+      "attachment.files": "applied:attachment",
+      "attachment.files[].content": "applied:attachment",
+      "attachment.files[].path": "dimension",
+      "attachment.hookEvent": "dimension",
+      "attachment.systemPrompt": "applied:attachment",
+      "attachment.toolUseID": "applied:stop_block",
+      "parentUuid": "dimension",
+      "uuid": "dimension"
+     },
+     "system": {
+      "compactMetadata.trigger": "dimension",
+      "content": "dimension",
+      "hookErrors": "applied:turn_end",
+      "hookInfos": "applied:turn_end",
+      "hookInfos[].command": "applied:hook_run",
+      "hookInfos[].durationMs": "applied:hook_run",
+      "parentUuid": "dimension",
+      "toolUseID": "applied:turn_end",
+      "uuid": [
+       "applied:turn_end",
+       "dimension"
+      ]
+     },
+     "user": {
+      "isCompactSummary": "flag",
+      "isMeta": "flag",
+      "message.content[].content": "applied:tool_result",
+      "message.content[].content[].text": "dimension",
+      "message.content[].content[].type": "dimension",
+      "message.content[].is_error": "flag",
+      "message.content[].text": "applied:text_block",
+      "message.content[].tool_use_id": "applied:tool_result",
+      "message.content[].type": "applied:text_block",
+      "origin.kind": "dimension",
+      "parentUuid": "dimension",
+      "toolUseResult": "applied:tool_result_meta",
+      "toolUseResult.agentId": "dimension",
+      "toolUseResult.answers": "applied:answers",
+      "toolUseResult.backgroundTaskId": "flag",
+      "toolUseResult.durationMs": "applied:tool_result_meta",
+      "toolUseResult.interrupted": "flag",
+      "toolUseResult.persistedOutputSize": "applied:truncation",
+      "toolUseResult.stderr": "flag",
+      "toolUseResult.stdout": "flag",
+      "uuid": "dimension"
+     }
+    },
+    "watched": {
+     "assistant": {
+      "feeds": {
+       "message.content": [
+        "applied:text_block/input:text",
+        "applied:tool_use/input:name"
+       ],
+       "message.usage.cache_creation_input_tokens": [
+        "applied:usage/input:cache_creation_input_tokens"
+       ],
+       "message.usage.cache_read_input_tokens": [
+        "applied:usage/input:cache_read_input_tokens"
+       ],
+       "message.usage.input_tokens": [
+        "applied:usage/input:input_tokens"
+       ],
+       "message.usage.output_tokens": [
+        "applied:usage/input:output_tokens"
+       ]
+      },
+      "inputs": {
+       "content": [
+        "message.content"
+       ],
+       "effort": [
+        "effort"
+       ],
+       "model": [
+        "message.model"
+       ],
+       "response": [
+        "requestId",
+        "message.id"
+       ],
+       "version": [
+        "version"
+       ]
+      },
+      "sources": [
+       "requestId",
+       "message.id",
+       "message.model",
+       "message.content",
+       "effort",
+       "version",
+       "message.usage.input_tokens",
+       "message.usage.cache_creation_input_tokens",
+       "message.usage.cache_read_input_tokens",
+       "message.usage.output_tokens"
+      ]
+     },
+     "attachment": {
+      "inputs": {
+       "attachment": [
+        "attachment"
+       ]
+      },
+      "sources": [
+       "attachment",
+       "attachment.type"
+      ]
+     },
+     "system": {
+      "inputs": {
+       "subtype": [
+        "subtype"
+       ]
+      },
+      "sources": [
+       "subtype"
+      ]
+     },
+     "user": {
+      "feeds": {
+       "message.content": [
+        "applied:tool_result/input:content",
+        "applied:text_block/input:text"
+       ]
+      },
+      "inputs": {
+       "content": [
+        "message.content"
+       ]
+      },
+      "sources": [
+       "message.content"
+      ]
+     }
+    }
+   },
+   "labels": {
+    "assistant": [
+     "native"
+    ],
+    "dispatch": [
+     "convention"
+    ],
+    "human": [
+     "convention",
+     "native"
+    ],
+    "injected": [
+     "convention",
+     "heuristic",
+     "native"
+    ],
+    "metadata": [
+     "native"
+    ],
+    "tool_call": [
+     "native"
+    ],
+    "tool_output": [
+     "native"
+    ],
+    "unknown": [
+     "heuristic",
+     "native"
+    ],
+    "user_channel_unattributed": [
+     "heuristic"
+    ]
+   },
+   "record_kinds": [
+    "ai-title",
+    "api-request",
+    "api-request-blob",
+    "api-request-shape",
+    "assistant",
+    "attachment/hook_additional_context",
+    "attachment/hook_blocking_error",
+    "attachment/hook_non_blocking_error",
+    "attachment/hook_success",
+    "attachment/instructions",
+    "attachment/kind0",
+    "attachment/kind1",
+    "attachment/kind10",
+    "attachment/kind11",
+    "attachment/kind12",
+    "attachment/kind13",
+    "attachment/kind14",
+    "attachment/kind2",
+    "attachment/kind3",
+    "attachment/kind4",
+    "attachment/kind5",
+    "attachment/kind6",
+    "attachment/kind7",
+    "attachment/kind8",
+    "attachment/kind9",
+    "attachment/prompt_snapshot",
+    "attachment/queued_command",
+    "attachment/skill_listing",
+    "brand-new-kind",
+    "file-history-delta",
+    "fork-context-ref",
+    "future-record-kind",
+    "queue-operation",
+    "result/success",
+    "system/anything",
+    "system/compact_boundary",
+    "system/informational",
+    "system/init",
+    "system/interrupted",
+    "system/local_command",
+    "system/scheduled_task_fire",
+    "system/stop_hook_summary",
+    "system/turn_duration",
+    "user"
+   ],
+   "versions": {
+    "2.1.281": {
+     "fields_seen": {
+      "observed": [],
+      "synthetic": [
+       "at",
+       "at_ms",
+       "block_type",
+       "call.command",
+       "call.id",
+       "call.tool",
+       "calls[].block",
+       "calls[].command",
+       "calls[].id",
+       "calls[].input_bytes",
+       "calls[].kind",
+       "calls[].native_name",
+       "calls[].paths",
+       "calls[].paths_complete",
+       "calls[].questions",
+       "calls[].questions[].options[].label",
+       "calls[].raw_path",
+       "calls[].skill",
+       "compaction",
+       "eligible",
+       "flags",
+       "flush_response",
+       "fork_boundary",
+       "header.cwd",
+       "header.entrypoint",
+       "header.first_at",
+       "header.last_at",
+       "header.models[].value",
+       "header.recorded_identity.session",
+       "header.session",
+       "header.start_ms",
+       "header.uuids",
+       "identity.cwd",
+       "identity.entrypoint",
+       "identity.index_session",
+       "identity.session",
+       "identity.subagent",
+       "identity.version",
+       "injections",
+       "interruption",
+       "kind",
+       "message.assistant_output_bytes",
+       "message.blocks",
+       "message.channel",
+       "message.joined_bytes",
+       "message.joined_nonempty",
+       "message.origin",
+       "message.text",
+       "message_id",
+       "model.value",
+       "native_kind",
+       "origin.flags",
+       "origin.markers",
+       "origin.unrecognized_tag.joined",
+       "origin.unrecognized_tag.lead",
+       "readable_text",
+       "response.effort",
+       "response.id",
+       "response.model",
+       "response.native",
+       "response.phase",
+       "response.usage.cache_read",
+       "response.usage.cache_write",
+       "response.usage.context_total",
+       "response.usage.input_uncached",
+       "response.usage.output",
+       "response.usage.thinking",
+       "response.usage.uncached_total",
+       "response.usage_present.output",
+       "response.usage_present.thinking",
+       "results[].answers",
+       "results[].bytes",
+       "results[].call_id",
+       "results[].empty",
+       "results[].native_duration_ms",
+       "results[].truncation",
+       "session",
+       "text",
+       "turn_end",
+       "turn_end.blocked",
+       "turn_end.errors_bytes",
+       "turn_end.hooks",
+       "turn_end.hooks[].blocked",
+       "turn_end.hooks[].duration_ms",
+       "turn_end.id",
+       "turn_end.turn",
+       "waits_for_user"
+      ]
+     },
+     "observed": [],
+     "synthetic": [
+      "index/original-079.jsonl",
+      "index/original-080.jsonl",
+      "index/original-081.jsonl",
+      "index/original-082.jsonl"
+     ]
+    },
+    "2.1.300": {
+     "fields_seen": {
+      "observed": [],
+      "synthetic": [
+       "agent",
+       "at",
+       "block_type",
+       "call.command",
+       "call.id",
+       "call.is_error",
+       "call.tool",
+       "copy",
+       "copy_basis",
+       "copy_rule",
+       "flags",
+       "header.agent",
+       "header.cwd",
+       "header.entrypoint",
+       "header.first_at",
+       "header.last_at",
+       "header.models[].value",
+       "header.recorded_identity.session",
+       "header.session",
+       "header.start_ms",
+       "header.subagent",
+       "header.subagent_basis",
+       "header.uuids",
+       "kind",
+       "links[].target",
+       "message_id",
+       "model.value",
+       "origin.flags",
+       "origin.markers",
+       "origin.native_kind",
+       "origin.unrecognized_tag.joined",
+       "origin.unrecognized_tag.lead",
+       "origin_kind",
+       "prompt_source",
+       "readable_text",
+       "session",
+       "stop_class",
+       "stop_reason",
+       "text",
+       "waits_for_user"
+      ]
+     },
+     "observed": [],
+     "synthetic": [
+      "degraded/.claude-work/projects/-w-delta/c0000000-0000-4000-8000-00000000000e.jsonl",
+      "degraded/.claude/projects/-w-delta/c0000000-0000-4000-8000-00000000000d.jsonl",
+      "home/.claude-work/projects/-w-beta/c0000000-0000-4000-8000-00000000000b.jsonl",
+      "home/.claude-work/projects/-w-beta/c0000000-0000-4000-8000-00000000000c.jsonl",
+      "home/.claude/projects/-w-alpha/c0000000-0000-4000-8000-00000000000a.jsonl",
+      "home/.claude/projects/-w-alpha/c0000000-0000-4000-8000-00000000000a/subagents/agent-a0000000000000b01.jsonl"
+     ]
+    },
+    "2.1.304": {
+     "fields_seen": {
+      "observed": [],
+      "synthetic": [
+       "at",
+       "block_type",
+       "call.command",
+       "call.id",
+       "call.is_error",
+       "call.tool",
+       "flags",
+       "header.cwd",
+       "header.entrypoint",
+       "header.first_at",
+       "header.last_at",
+       "header.markers",
+       "header.models[].value",
+       "header.recorded_identity.session",
+       "header.session",
+       "header.start_ms",
+       "header.subagent",
+       "header.subagent_basis",
+       "header.uuids",
+       "kind",
+       "message_id",
+       "model.value",
+       "origin.flags",
+       "origin.markers",
+       "origin.native_kind",
+       "origin.unrecognized_tag.joined",
+       "origin.unrecognized_tag.lead",
+       "origin_kind",
+       "prompt_source",
+       "queued",
+       "readable_text",
+       "session",
+       "stop_class",
+       "stop_reason",
+       "synthetic",
+       "text",
+       "waits_for_user"
+      ]
+     },
+     "observed": [],
+     "synthetic": [
+      "captures/escaped-malformed.jsonl",
+      "captures/escaped.jsonl",
+      "turns/.claude/projects/-w-gamma/c0000000-0000-4000-8000-000000000021.jsonl",
+      "turns/.claude/projects/-w-gamma/c0000000-0000-4000-8000-000000000022.jsonl",
+      "turns/.claude/projects/-w-gamma/c0000000-0000-4000-8000-000000000023.jsonl",
+      "turns/.claude/projects/-w-gamma/c0000000-0000-4000-8000-000000000024.jsonl"
+     ]
+    },
+    "2.1.325": {
+     "fields_seen": {
+      "observed": [],
+      "synthetic": [
+       "at",
+       "at_ms",
+       "compaction",
+       "eligible",
+       "flags",
+       "flush_response",
+       "header.cwd",
+       "header.entrypoint",
+       "header.first_at",
+       "header.last_at",
+       "header.recorded_identity.session",
+       "header.session",
+       "header.start_ms",
+       "header.uuids",
+       "identity.cwd",
+       "identity.entrypoint",
+       "identity.index_session",
+       "identity.session",
+       "identity.subagent",
+       "identity.version",
+       "injections",
+       "kind",
+       "message.channel",
+       "message.joined_bytes",
+       "message.joined_nonempty",
+       "message.origin",
+       "message.text",
+       "native_kind",
+       "origin.flags",
+       "origin.markers",
+       "origin.unrecognized_tag.joined",
+       "origin.unrecognized_tag.lead",
+       "readable_text",
+       "session",
+       "text"
+      ]
+     },
+     "observed": [],
+     "synthetic": [
+      "index/compaction-reasons.jsonl"
+     ]
+    },
+    "unknown": {
+     "fields_seen": {
+      "observed": [],
+      "synthetic": [
+       "agent",
+       "at",
+       "at_ms",
+       "block_type",
+       "call.command",
+       "call.id",
+       "call.is_error",
+       "call.tool",
+       "calls[].background",
+       "calls[].block",
+       "calls[].command",
+       "calls[].id",
+       "calls[].input_bytes",
+       "calls[].kind",
+       "calls[].native_name",
+       "calls[].paths",
+       "calls[].paths_complete",
+       "calls[].prompt",
+       "calls[].questions",
+       "calls[].questions[].options[].label",
+       "calls[].raw_path",
+       "calls[].skill",
+       "compaction",
+       "copy",
+       "copy_basis",
+       "copy_rule",
+       "dispatch.call",
+       "eligible",
+       "flags",
+       "flush_response",
+       "fork_boundary",
+       "header.agent",
+       "header.cwd",
+       "header.entrypoint",
+       "header.first_at",
+       "header.forked",
+       "header.last_at",
+       "header.markers",
+       "header.models[].value",
+       "header.recorded_identity.session",
+       "header.session",
+       "header.start_ms",
+       "header.subagent",
+       "header.subagent_basis",
+       "header.uuids",
+       "identity.agent",
+       "identity.cwd",
+       "identity.entrypoint",
+       "identity.index_session",
+       "identity.parent",
+       "identity.session",
+       "identity.subagent",
+       "identity.version",
+       "injections",
+       "kind",
+       "links[].target",
+       "message.assistant_output_bytes",
+       "message.blocks",
+       "message.channel",
+       "message.joined_bytes",
+       "message.joined_nonempty",
+       "message.origin",
+       "message.text",
+       "message_id",
+       "model.value",
+       "native_kind",
+       "notifications",
+       "origin.flags",
+       "origin.markers",
+       "origin.native_kind",
+       "origin.unrecognized_tag.joined",
+       "origin.unrecognized_tag.lead",
+       "origin_kind",
+       "readable_text",
+       "response.effort",
+       "response.id",
+       "response.model",
+       "response.native",
+       "response.phase",
+       "response.usage.cache_read",
+       "response.usage.cache_write",
+       "response.usage.context_total",
+       "response.usage.input_uncached",
+       "response.usage.output",
+       "response.usage.thinking",
+       "response.usage.uncached_total",
+       "response.usage_present.output",
+       "response.usage_present.thinking",
+       "results[].agent",
+       "results[].answers",
+       "results[].background_id",
+       "results[].bytes",
+       "results[].call_id",
+       "results[].child_session",
+       "results[].diagnostic",
+       "results[].empty",
+       "results[].error",
+       "results[].harness_text",
+       "results[].interrupted",
+       "results[].native_duration_ms",
+       "results[].truncation",
+       "session",
+       "stop_class",
+       "stop_reason",
+       "text",
+       "turn_end",
+       "turn_end.blocked",
+       "turn_end.errors_bytes",
+       "turn_end.hooks",
+       "turn_end.hooks[].blocked",
+       "turn_end.hooks[].duration_ms",
+       "turn_end.id",
+       "turn_end.turn",
+       "waits_for_user"
+      ]
+     },
+     "observed": [],
+     "synthetic": [
+      "captures/sdk-stream.jsonl",
+      "captures/turn-evidence-claude.jsonl",
+      "consumer:consumer-claude.jsonl",
+      "index/errors-hook-id.jsonl",
+      "index/errors-input.jsonl",
+      "index/errors-nonobject.jsonl",
+      "index/errors-response.jsonl",
+      "index/errors-text.jsonl",
+      "index/errors-timestamp.jsonl",
+      "index/errors-usage-null.jsonl",
+      "index/fix1-attachment-ignored-message.jsonl",
+      "index/fix1-compact-invalid-text.jsonl",
+      "index/fix1-entrypoint-cli-sdk.jsonl",
+      "index/fix1-entrypoint-empty-sdk.jsonl",
+      "index/fix1-entrypoint-sdk-cli.jsonl",
+      "index/fix1-entrypoint-sidechain.jsonl",
+      "index/fix1-result-ignored-text.jsonl",
+      "index/fix1-stop-equality.jsonl",
+      "index/fix1-stop-matching.jsonl",
+      "index/fix1-system-invalid-message.jsonl",
+      "index/fix1-usage-final-arithmetic.jsonl",
+      "index/fix1-usage-final-list.jsonl",
+      "index/fix1-usage-final-nested.jsonl",
+      "index/fix1-usage-final-nonmapping.jsonl",
+      "index/fix1-usage-overwritten-arithmetic.jsonl",
+      "index/fix1-usage-overwritten-list.jsonl",
+      "index/fix1-usage-overwritten-nested.jsonl",
+      "index/fix1-usage-overwritten-nonmapping.jsonl",
+      "index/fix2-usage-overwritten-finite-overflow.jsonl",
+      "index/fix2-usage-overwritten-large-integer.jsonl",
+      "index/fix2-usage-overwritten-mixed-overflow.jsonl",
+      "index/fix2-usage-surviving-finite-overflow.jsonl",
+      "index/fix2-usage-surviving-large-integer.jsonl",
+      "index/fix2-usage-surviving-mixed-overflow.jsonl",
+      "index/fragments.jsonl",
+      "index/identities.jsonl",
+      "index/invalid-optional-origin.jsonl",
+      "index/native-tools.jsonl",
+      "index/null-overwritten.jsonl",
+      "index/optional-inputs.jsonl",
+      "index/original-000.jsonl",
+      "index/original-001.jsonl",
+      "index/original-002.jsonl",
+      "index/original-003.jsonl",
+      "index/original-004.jsonl",
+      "index/original-005.jsonl",
+      "index/original-006.jsonl",
+      "index/original-007.jsonl",
+      "index/original-008.jsonl",
+      "index/original-009.jsonl",
+      "index/original-010.jsonl",
+      "index/original-011.jsonl",
+      "index/original-012.jsonl",
+      "index/original-013.jsonl",
+      "index/original-014.jsonl",
+      "index/original-015.jsonl",
+      "index/original-016.jsonl",
+      "index/original-017.jsonl",
+      "index/original-018.jsonl",
+      "index/original-019.jsonl",
+      "index/original-020.jsonl",
+      "index/original-021.jsonl",
+      "index/original-022.jsonl",
+      "index/original-023.jsonl",
+      "index/original-024.jsonl",
+      "index/original-025.jsonl",
+      "index/original-026.jsonl",
+      "index/original-027.jsonl",
+      "index/original-028.jsonl",
+      "index/original-029.jsonl",
+      "index/original-030.jsonl",
+      "index/original-031.jsonl",
+      "index/original-032.jsonl",
+      "index/original-033.jsonl",
+      "index/original-034.jsonl",
+      "index/original-035.jsonl",
+      "index/original-036.jsonl",
+      "index/original-037.jsonl",
+      "index/original-038.jsonl",
+      "index/original-039.jsonl",
+      "index/original-040.jsonl",
+      "index/original-041.jsonl",
+      "index/original-042.jsonl",
+      "index/original-043.jsonl",
+      "index/original-044.jsonl",
+      "index/original-045.jsonl",
+      "index/original-046.jsonl",
+      "index/original-047.jsonl",
+      "index/original-048.jsonl",
+      "index/original-049.jsonl",
+      "index/original-050.jsonl",
+      "index/original-051.jsonl",
+      "index/original-052.jsonl",
+      "index/original-053.jsonl",
+      "index/original-054.jsonl",
+      "index/original-055.jsonl",
+      "index/original-056.jsonl",
+      "index/original-057.jsonl",
+      "index/original-058.jsonl",
+      "index/original-059.jsonl",
+      "index/original-060.jsonl",
+      "index/original-061.jsonl",
+      "index/original-062.jsonl",
+      "index/original-063.jsonl",
+      "index/original-064.jsonl",
+      "index/original-065.jsonl",
+      "index/original-066.jsonl",
+      "index/original-067.jsonl",
+      "index/original-068.jsonl",
+      "index/original-069.jsonl",
+      "index/original-070.jsonl",
+      "index/original-071.jsonl",
+      "index/original-072.jsonl",
+      "index/original-073.jsonl",
+      "index/original-074.jsonl",
+      "index/original-075.jsonl",
+      "index/original-076.jsonl",
+      "index/original-077.jsonl",
+      "index/original-078.jsonl",
+      "index/original-parent-000.jsonl",
+      "index/original-parent-001.jsonl",
+      "index/original-parent-002.jsonl",
+      "index/ownership.jsonl",
+      "index/sizes.jsonl",
+      "index/task2-first-result.jsonl",
+      "index/task2-policy-duration-absent.jsonl",
+      "index/task2-policy-duration-boolean.jsonl",
+      "index/task2-policy-duration-empty-dict.jsonl",
+      "index/task2-policy-duration-empty-list.jsonl",
+      "index/task2-policy-duration-fractional.jsonl",
+      "index/task2-policy-duration-integer.jsonl",
+      "index/task2-policy-duration-null.jsonl",
+      "index/task2-policy-duration-string.jsonl",
+      "index/task2-policy-duration-zero.jsonl",
+      "index/task2-policy-metadata-absent.jsonl",
+      "index/task2-policy-pending-absent.jsonl",
+      "index/task2-policy-pending-empty-dict.jsonl",
+      "index/task2-policy-pending-empty-list.jsonl",
+      "index/task2-policy-pending-empty-string.jsonl",
+      "index/task2-policy-pending-false.jsonl",
+      "index/task2-policy-pending-integer-value.jsonl",
+      "index/task2-policy-pending-list-value.jsonl",
+      "index/task2-policy-pending-null-value.jsonl",
+      "index/task2-policy-pending-null.jsonl",
+      "index/task2-policy-pending-other-option.jsonl",
+      "index/task2-policy-pending-recommended.jsonl",
+      "index/task2-policy-pending-truthy-boolean.jsonl",
+      "index/task2-policy-pending-truthy-integer.jsonl",
+      "index/task2-policy-pending-truthy-list.jsonl",
+      "index/task2-policy-pending-truthy-string.jsonl",
+      "index/task2-policy-pending-zero.jsonl",
+      "index/task2-policy-question-boolean.jsonl",
+      "index/task2-policy-question-integer.jsonl",
+      "index/task2-policy-question-list.jsonl",
+      "index/task2-policy-question-null.jsonl",
+      "index/task2-policy-question-object.jsonl",
+      "index/task2-policy-question-string.jsonl",
+      "index/task2-policy-unused-answers-boolean.jsonl",
+      "index/task2-policy-unused-answers-dict.jsonl",
+      "index/task2-policy-unused-answers-integer.jsonl",
+      "index/task2-policy-unused-answers-list.jsonl",
+      "index/task2-policy-unused-answers-string.jsonl",
+      "index/task2-usage-storage.jsonl",
+      "index/write-paths.jsonl",
+      "origin/claude-code-child-prompt.jsonl",
+      "origin/claude-code-conflict-human-joined.jsonl",
+      "origin/claude-code-conflict-human.jsonl",
+      "origin/claude-code-conflict-nonhuman-paste.jsonl",
+      "origin/claude-code-conflict-nonhuman.jsonl",
+      "origin/claude-code-empty-first-block.jsonl",
+      "origin/claude-code-interrupt-inside.jsonl",
+      "origin/claude-code-interrupt-start.jsonl",
+      "origin/claude-code-leading-whitespace.jsonl",
+      "origin/claude-code-local-input.jsonl",
+      "origin/claude-code-local-output.jsonl",
+      "origin/claude-code-meta-plain.jsonl",
+      "origin/claude-code-native-human.jsonl",
+      "origin/claude-code-native-nonhuman.jsonl",
+      "origin/claude-code-paste-after-whitespace.jsonl",
+      "origin/claude-code-paste.jsonl",
+      "origin/claude-code-plain-then-wrapper.jsonl",
+      "origin/claude-code-plain-typed.jsonl",
+      "origin/claude-code-slash-typed.jsonl",
+      "origin/claude-code-summary-plain.jsonl",
+      "origin/claude-code-task-notification.jsonl",
+      "origin/claude-code-unrecognized-tag.jsonl",
+      "origin/claude-code-wrapper-then-plain.jsonl",
+      "origin/stage4b-pasted.jsonl",
+      "wake:wake-claude-code-launch.jsonl",
+      "wake:wake-claude-code-unknown.jsonl"
+     ]
+    }
+   }
+  },
+  "codex": {
+   "consumer": {
+    "conventions": {
+     "dispatch": [
+      "payload.call_id",
+      "payload.name",
+      "payload.item.id",
+      "payload.item.agent_thread_id"
+     ],
+     "identity": [
+      "payload.id",
+      "payload.forked_from_id",
+      "payload.parent_thread_id",
+      "payload.source.subagent.thread_spawn.parent_thread_id"
+     ],
+     "nested_completion": [
+      "type",
+      "payload.type",
+      "payload.item.id",
+      "payload.item.type",
+      "payload.started_at_ms",
+      "payload.completed_at_ms"
+     ],
+     "running_cell": [
+      "payload.output"
+     ],
+     "shell_command": [
+      "payload.name",
+      "payload.arguments"
+     ]
+    },
+    "mode": "physical_lines",
+    "profile": "consumer",
+    "side_inputs": [],
+    "terminal": "request_end",
+    "text": "opt_in"
+   },
+   "discovery": {
+    "default_roots": [
+     ".codex/sessions",
+     ".codex/archived_sessions",
+     ".codex-work/sessions",
+     ".codex-work/archived_sessions"
+    ]
+   },
+   "exceptions": [
+    {
+     "expected": {
+      "at": 1792231200000,
+      "effort": "high",
+      "model": "gpt-6-astra",
+      "reason": null,
+      "recordEffort": "high",
+      "recordModel": "gpt-6-astra",
+      "verified": true
+     },
+     "id": "codex-bound",
+     "input": {
+      "hi": 1792231205000,
+      "lo": 1792231205000,
+      "thread": "01a1494c-eaa0-7abc-8def-0123456789ab"
+     },
+     "path": "exception-codex-model.jsonl",
+     "provenance": "synthetic",
+     "reader": "codex-model",
+     "source": "relay af6c029 test/codex-model.test.js and test/helpers/codex-store.js",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "at": 1792231200000,
+      "effort": null,
+      "model": null,
+      "reason": "earlier-turn",
+      "recordEffort": "high",
+      "recordModel": "gpt-6-astra",
+      "verified": false
+     },
+     "id": "codex-earlier",
+     "input": {
+      "hi": 1792231198000,
+      "lo": 1792231197000,
+      "thread": "01a1494c-eaa0-7abc-8def-0123456789ab"
+     },
+     "path": "exception-codex-model.jsonl",
+     "provenance": "synthetic",
+     "reader": "codex-model",
+     "source": "relay af6c029 test/codex-model.test.js and test/helpers/codex-store.js",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "at": 1792231200000,
+      "effort": null,
+      "model": null,
+      "reason": "turn-boundary",
+      "recordEffort": "high",
+      "recordModel": "gpt-6-astra",
+      "verified": false
+     },
+     "id": "codex-boundary",
+     "input": {
+      "hi": 1792231199600,
+      "lo": 1792231199500,
+      "thread": "01a1494c-eaa0-7abc-8def-0123456789ab"
+     },
+     "path": "exception-codex-model.jsonl",
+     "provenance": "synthetic",
+     "reader": "codex-model",
+     "source": "relay af6c029 test/codex-model.test.js and test/helpers/codex-store.js",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "answer": {
+       "answers": {
+        "q_color": {
+         "answers": [
+          "Blue"
+         ]
+        }
+       }
+      },
+      "call": "call_pilot_1",
+      "outputCall": "call_pilot_1",
+      "provenance": "built-in",
+      "receipt": "consumed",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e"
+     },
+     "id": "question-pilot",
+     "input": {
+      "answer": {
+       "answers": {
+        "q_color": {
+         "answers": [
+          "Blue"
+         ]
+        }
+       }
+      },
+      "item": "call_pilot_1",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e"
+     },
+     "path": "question-pilot.jsonl",
+     "provenance": "observed",
+     "reader": "codex-question",
+     "source": "relay af6c029 test/codex-record.test.js and test/fixtures/codex/rollout-captured-pilot.jsonl",
+     "version": "0.166.0"
+    },
+    {
+     "expected": {
+      "answer": {
+       "answers": {
+        "q_color": {
+         "answers": [
+          "Blue"
+         ]
+        }
+       }
+      },
+      "call": "call_pilot_1",
+      "outputCall": "call_pilot_1",
+      "provenance": "built-in",
+      "receipt": "mismatch",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e"
+     },
+     "id": "question-mismatch",
+     "input": {
+      "answer": {
+       "answers": {
+        "q_color": {
+         "answers": [
+          "Red"
+         ]
+        }
+       }
+      },
+      "item": "call_pilot_1",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e"
+     },
+     "path": "question-pilot.jsonl",
+     "provenance": "observed",
+     "reader": "codex-question",
+     "source": "relay af6c029 test/codex-record.test.js and test/fixtures/codex/rollout-captured-pilot.jsonl",
+     "version": "0.166.0"
+    },
+    {
+     "expected": {
+      "answer": {
+       "answers": {
+        "q_color": {
+         "answers": [
+          "Blue"
+         ]
+        }
+       }
+      },
+      "call": "call_pilot_1",
+      "outputCall": "call_pilot_1",
+      "provenance": "unidentified",
+      "receipt": "absent",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e"
+     },
+     "id": "question-absent",
+     "input": {
+      "answer": {
+       "answers": {
+        "q_color": {
+         "answers": [
+          "Blue"
+         ]
+        }
+       }
+      },
+      "item": "missing",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e"
+     },
+     "path": "question-pilot.jsonl",
+     "provenance": "observed",
+     "reader": "codex-question",
+     "source": "relay af6c029 test/codex-record.test.js and test/fixtures/codex/rollout-captured-pilot.jsonl",
+     "version": "0.166.0"
+    },
+    {
+     "expected": {
+      "accepted": true
+     },
+     "id": "question-version-pinned",
+     "input": {
+      "home": "/private/home",
+      "index": 0
+     },
+     "path": "question-initialize.json",
+     "provenance": "synthetic",
+     "reader": "codex-initialize",
+     "source": "relay af6c029 test/codex-evidence.test.js and docs/evidence/codex-question-0.166.0.json",
+     "version": "0.166.0"
+    },
+    {
+     "expected": {
+      "accepted": false
+     },
+     "id": "question-version-changed",
+     "input": {
+      "home": "/private/home",
+      "index": 1
+     },
+     "path": "question-initialize.json",
+     "provenance": "synthetic",
+     "reader": "codex-initialize",
+     "source": "relay af6c029 test/codex-evidence.test.js and docs/evidence/codex-question-0.166.0.json",
+     "version": "0.167.0"
+    },
+    {
+     "expected": {
+      "accepted": false
+     },
+     "id": "question-version-unknown",
+     "input": {
+      "home": "/private/home",
+      "index": 2
+     },
+     "path": "question-initialize.json",
+     "provenance": "synthetic",
+     "reader": "codex-initialize",
+     "source": "relay af6c029 test/codex-evidence.test.js and docs/evidence/codex-question-0.166.0.json",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "answer": null,
+      "call": "call_pilot_1",
+      "outputCall": null,
+      "provenance": "other",
+      "receipt": "absent",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e"
+     },
+     "id": "question-namespaced",
+     "input": {
+      "answer": {
+       "answers": {
+        "q_color": {
+         "answers": [
+          "Blue"
+         ]
+        }
+       }
+      },
+      "item": "call_pilot_1",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e"
+     },
+     "path": "question-namespaced.jsonl",
+     "provenance": "synthetic",
+     "reader": "codex-question",
+     "source": "relay af6c029 test/codex-record.test.js namespaced rejection applied to the captured pilot",
+     "version": "0.166.0"
+    },
+    {
+     "expected": {
+      "accepted": true,
+      "answer": {
+       "answers": {
+        "color-id": {
+         "answers": [
+          "Blue"
+         ]
+        }
+       }
+      },
+      "callId": "[\"thread\",\"turn\",\"call\"]"
+     },
+     "id": "question-route-mapped",
+     "input": {
+      "index": 0,
+      "option": 0
+     },
+     "path": "question-route.json",
+     "provenance": "synthetic",
+     "reader": "codex-route",
+     "source": "relay af6c029 test/routes-codex.test.js and test/helpers/codex-question.js",
+     "version": "0.166.0"
+    },
+    {
+     "expected": {
+      "accepted": false,
+      "answer": null,
+      "callId": null
+     },
+     "id": "question-route-nonblocking",
+     "input": {
+      "index": 1,
+      "option": 0
+     },
+     "path": "question-route.json",
+     "provenance": "synthetic",
+     "reader": "codex-route",
+     "source": "relay af6c029 test/routes-codex.test.js and test/helpers/codex-question.js",
+     "version": "0.166.0"
+    },
+    {
+     "expected": {
+      "accepted": false,
+      "answer": null,
+      "callId": null
+     },
+     "id": "question-route-secret",
+     "input": {
+      "index": 2,
+      "option": 0
+     },
+     "path": "question-route.json",
+     "provenance": "synthetic",
+     "reader": "codex-route",
+     "source": "relay af6c029 test/routes-codex.test.js and test/helpers/codex-question.js",
+     "version": "0.166.0"
+    },
+    {
+     "expected": {
+      "events": [
+       "header",
+       "turn_start",
+       "message",
+       "user",
+       "user",
+       "other",
+       "call",
+       "result",
+       "other",
+       "other",
+       "assistant",
+       "other",
+       "turn_end",
+       "turn_start",
+       "assistant",
+       "turn_end"
+      ],
+      "facts": [
+       {
+        "field": "message_text",
+        "line": 5,
+        "value": "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+       },
+       {
+        "field": "name",
+        "line": 7,
+        "value": "spawn_agent"
+       },
+       {
+        "field": "call_id",
+        "line": 7,
+        "value": "call_1"
+       },
+       {
+        "field": "call_id",
+        "line": 8,
+        "value": "call_1"
+       },
+       {
+        "field": "result_text",
+        "line": 8,
+        "value": "agent_id: ag42"
+       },
+       {
+        "field": "message_text",
+        "line": 11,
+        "value": "WAITING"
+       },
+       {
+        "field": "message_text",
+        "line": 15,
+        "value": "5f1c0ffee0dd1234"
+       }
+      ],
+      "verdict": "FAIL: no completion notification"
+     },
+     "reader": "wake-judge",
+     "sample": "wake-codex-no-notification.jsonl",
+     "source": "agents/bin/test_wake_judge.py at dcbf41a3",
+     "version": "unknown"
+    },
+    {
+     "expected": {
+      "events": [
+       "header",
+       "turn_start",
+       "message",
+       "user",
+       "user",
+       "other",
+       "call",
+       "result",
+       "other",
+       "other",
+       "assistant",
+       "other",
+       "turn_end",
+       "user"
+      ],
+      "facts": [
+       {
+        "field": "message_text",
+        "line": 5,
+        "value": "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+       },
+       {
+        "field": "name",
+        "line": 7,
+        "value": "spawn_agent"
+       },
+       {
+        "field": "call_id",
+        "line": 7,
+        "value": "call_1"
+       },
+       {
+        "field": "call_id",
+        "line": 8,
+        "value": "call_1"
+       },
+       {
+        "field": "result_text",
+        "line": 8,
+        "value": "agent_id: ag42"
+       },
+       {
+        "field": "message_text",
+        "line": 11,
+        "value": "WAITING"
+       },
+       {
+        "field": "message_text",
+        "line": 14,
+        "value": "child finished: ag42"
+       }
+      ],
+      "verdict": "FAIL: unclassified input: 'child finished: ag42'"
+     },
+     "reader": "wake-judge",
+     "sample": "wake-codex-unknown-wrapper.jsonl",
+     "source": "agents/bin/test_wake_judge.py at dcbf41a3",
+     "version": "unknown"
+    }
+   ],
+   "fields": {
+    "abort_reason": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.reason"
+     ]
+    },
+    "answer_phase": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.phase"
+     ]
+    },
+    "at": {
+     "coverage_keys": [],
+     "provenance": [
+      "timestamp"
+     ]
+    },
+    "at_ms": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "block_type": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.content[].type",
+      "payload.type"
+     ]
+    },
+    "call.command": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.arguments"
+     ]
+    },
+    "call.id": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.call_id",
+      "payload.id"
+     ]
+    },
+    "call.is_error": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.output"
+     ]
+    },
+    "call.tool": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.name",
+      "payload.type"
+     ]
+    },
+    "calls[].block": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.type"
+     ]
+    },
+    "calls[].command": {
+     "coverage_keys": [
+      "applied:tool_call/input:value"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.input"
+     ]
+    },
+    "calls[].commands": {
+     "coverage_keys": [
+      "applied:tool_call/input:value",
+      "applied:shell_arguments/input:workdir"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.cwd",
+      "payload.input"
+     ]
+    },
+    "calls[].id": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id"
+     ],
+     "provenance": [
+      "payload.call_id"
+     ]
+    },
+    "calls[].input_bytes": {
+     "coverage_keys": [
+      "applied:tool_call/input:value"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.input"
+     ]
+    },
+    "calls[].input_text": {
+     "coverage_keys": [
+      "applied:tool_call/input:value"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.input"
+     ]
+    },
+    "calls[].kind": {
+     "coverage_keys": [
+      "applied:tool_call/input:name"
+     ],
+     "provenance": [
+      "payload.name"
+     ]
+    },
+    "calls[].native_name": {
+     "coverage_keys": [
+      "applied:tool_call/input:name"
+     ],
+     "provenance": [
+      "payload.name"
+     ]
+    },
+    "calls[].operations": {
+     "coverage_keys": [
+      "applied:tool_call/input:name",
+      "applied:tool_call/input:value"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.input",
+      "payload.name"
+     ]
+    },
+    "calls[].patch_paths": {
+     "coverage_keys": [
+      "applied:tool_call/input:value"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.input"
+     ]
+    },
+    "calls[].paths": {
+     "coverage_keys": [
+      "applied:tool_call/input:value"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.cwd",
+      "payload.input"
+     ]
+    },
+    "calls[].paths_complete": {
+     "coverage_keys": [
+      "applied:tool_call/input:value"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.cwd",
+      "payload.input"
+     ]
+    },
+    "calls[].prompt": {
+     "coverage_keys": [
+      "applied:tool_call/input:value"
+     ],
+     "provenance": [
+      "payload.arguments.message",
+      "payload.input.message"
+     ]
+    },
+    "calls[].skills": {
+     "coverage_keys": [
+      "applied:tool_call/input:value"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.input",
+      "payload.name"
+     ]
+    },
+    "compaction": {
+     "coverage_keys": [
+      "compacted/input:history"
+     ],
+     "provenance": [
+      "payload.replacement_history"
+     ]
+    },
+    "compaction.id": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.compaction_response_id"
+     ]
+    },
+    "compaction.reason": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "compaction.trigger": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "compaction.usage_record": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.latest_token_usage_record.response_id",
+      "payload.latest_token_usage_record.turn_id",
+      "payload.latest_token_usage_record.usage.input_tokens",
+      "payload.resume_metadata.previous_turn_settings.model"
+     ]
+    },
+    "context.context_window": {
+     "coverage_keys": [
+      "event_msg:token_count/input:context_window"
+     ],
+     "provenance": [
+      "payload.info.model_context_window"
+     ]
+    },
+    "context.cwd": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.cwd"
+     ]
+    },
+    "context.effort": {
+     "coverage_keys": [
+      "turn_context/input:effort"
+     ],
+     "provenance": [
+      "payload.collaboration_mode.settings.reasoning_effort",
+      "payload.effort"
+     ]
+    },
+    "context.model": {
+     "coverage_keys": [
+      "turn_context/input:model"
+     ],
+     "provenance": [
+      "payload.model"
+     ]
+    },
+    "copy": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.type",
+      "type"
+     ]
+    },
+    "copy_basis": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.type",
+      "type"
+     ]
+    },
+    "copy_rule": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.type",
+      "type"
+     ]
+    },
+    "eligible": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.id"
+     ]
+    },
+    "encrypted": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.content[].type"
+     ]
+    },
+    "execution": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "execution.call_updates": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "execution.call_updates[].diagnostic": {
+     "coverage_keys": [
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.result.Err",
+      "payload.result.Ok.content[].text"
+     ]
+    },
+    "execution.call_updates[].error": {
+     "coverage_keys": [
+      "applied:command_item/input:exit_code"
+     ],
+     "provenance": [
+      "payload.exit_code",
+      "payload.item.exit_code",
+      "payload.output",
+      "payload.result",
+      "payload.success"
+     ]
+    },
+    "execution.commands": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "execution.commands[].command": {
+     "coverage_keys": [
+      "applied:command_item/input:command"
+     ],
+     "provenance": [
+      "payload.item.command"
+     ]
+    },
+    "execution.commands[].diagnostic": {
+     "coverage_keys": [
+      "applied:command_item/input:output",
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.item.aggregated_output",
+      "payload.output"
+     ]
+    },
+    "execution.diagnostics": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "execution.operations": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "execution.runs": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "execution.writes": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "filename_identity.index_thread": {
+     "basis": "convention",
+     "coverage_keys": [],
+     "provenance": [],
+     "rule": "index_rollout_name"
+    },
+    "flags": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.item.questions",
+      "payload.role",
+      "payload.type",
+      "type"
+     ]
+    },
+    "flush_response": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "fork_boundary": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "header.agent_path": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.source.subagent.thread_spawn.agent_path"
+     ]
+    },
+    "header.child": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.parent_thread_id",
+      "payload.source.subagent.thread_spawn.parent_thread_id",
+      "payload.thread_source"
+     ]
+    },
+    "header.child_basis": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.parent_thread_id",
+      "payload.source.subagent.thread_spawn.parent_thread_id",
+      "payload.thread_source"
+     ]
+    },
+    "header.cli_version": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.cli_version"
+     ]
+    },
+    "header.cwd": {
+     "coverage_keys": [],
+     "provenance": [
+      "cwd",
+      "payload.cwd"
+     ]
+    },
+    "header.depth": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.source.subagent.thread_spawn.depth"
+     ]
+    },
+    "header.entrypoint": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.originator"
+     ]
+    },
+    "header.first_at": {
+     "coverage_keys": [],
+     "provenance": [
+      "timestamp"
+     ]
+    },
+    "header.forked": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "header.inherited_id": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.id"
+     ]
+    },
+    "header.last_at": {
+     "coverage_keys": [],
+     "provenance": [
+      "timestamp"
+     ]
+    },
+    "header.models[].value": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.arguments",
+      "payload.base_instructions.provenance.model",
+      "payload.model"
+     ]
+    },
+    "header.own_turn_ids": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.turn_id"
+     ]
+    },
+    "header.parent": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.parent_thread_id",
+      "payload.source.subagent.thread_spawn.parent_thread_id"
+     ]
+    },
+    "header.recorded_identity.session": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.id"
+     ]
+    },
+    "header.session": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.id"
+     ]
+    },
+    "header.start_ms": {
+     "coverage_keys": [],
+     "provenance": [
+      "timestamp"
+     ]
+    },
+    "header.turn_ids": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.turn_id"
+     ]
+    },
+    "identity.agent": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.id",
+      "payload.thread_source"
+     ]
+    },
+    "identity.cwd": {
+     "coverage_keys": [
+      "session_meta/payload.cwd"
+     ],
+     "provenance": [
+      "payload.cwd"
+     ]
+    },
+    "identity.entrypoint": {
+     "coverage_keys": [
+      "session_meta/input:entrypoint"
+     ],
+     "provenance": [
+      "payload.originator"
+     ]
+    },
+    "identity.index_session": {
+     "coverage_keys": [
+      "session_meta/input:session"
+     ],
+     "provenance": [
+      "payload.id"
+     ]
+    },
+    "identity.own": {
+     "coverage_keys": [
+      "session_meta/input:session"
+     ],
+     "provenance": [
+      "payload.id"
+     ]
+    },
+    "identity.parent": {
+     "coverage_keys": [
+      "applied:spawn/input:parent_thread_id"
+     ],
+     "provenance": [
+      "payload.parent_thread_id",
+      "payload.source.subagent.thread_spawn.parent_thread_id"
+     ]
+    },
+    "identity.session": {
+     "coverage_keys": [
+      "session_meta/input:session"
+     ],
+     "provenance": [
+      "payload.id"
+     ]
+    },
+    "identity.subagent": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.parent_thread_id",
+      "payload.source.subagent.thread_spawn.parent_thread_id",
+      "payload.thread_source"
+     ]
+    },
+    "identity.version": {
+     "coverage_keys": [
+      "session_meta/input:version"
+     ],
+     "provenance": [
+      "payload.cli_version"
+     ]
+    },
+    "injections": {
+     "bytes_domain": {
+      "base_instructions": "utf8_string",
+      "compact_summary": "json_serialization",
+      "developer_instructions": "utf8_string",
+      "hook_additional_context": "utf8_string",
+      "user_injection:# AGENTS.md": "utf8_joined_blocks",
+      "user_injection:<INSTRUCTIONS>": "utf8_joined_blocks",
+      "user_injection:<collaboration_mode": "utf8_joined_blocks",
+      "user_injection:<environment_context>": "utf8_joined_blocks",
+      "user_injection:<permissions": "utf8_joined_blocks",
+      "user_injection:<skills_instruct": "utf8_joined_blocks",
+      "user_injection:<turn_aborted>": "utf8_joined_blocks",
+      "user_injection:<user_shell": "utf8_joined_blocks"
+     },
+     "coverage_keys": [
+      "applied:base_instructions/input:text",
+      "applied:text_block/input:text",
+      "compacted/input:history"
+     ],
+     "delivery": {
+      "developer_message_kinds": {
+       "developer_instructions": "generic.developer_instructions with from_additional_requirements=false",
+       "hook_additional_context": "hooks.additional_context",
+       "unattributed_developer_instructions": "index event field with zero-based generic.developer_instructions positions when content_item_metadata is absent"
+      },
+      "event": {
+       "*": "none"
+      },
+      "event_absence": {
+       "hook_additional_context": "hook fragment metadata carries no originating event"
+      },
+      "projection": "delivery/1",
+      "record": "none",
+      "segments": {
+       "*": "none",
+       "user_injection:# AGENTS.md": "codex_agents_layout"
+      }
+     },
+     "provenance": [
+      "payload.base_instructions.text",
+      "payload.content",
+      "payload.replacement_history"
+     ],
+     "text_parts": {
+      "base_instructions": "string",
+      "compact_summary": "none",
+      "developer_instructions": "string",
+      "hook_additional_context": "string",
+      "user_injection:# AGENTS.md": "input_text_blocks",
+      "user_injection:<INSTRUCTIONS>": "input_text_blocks",
+      "user_injection:<collaboration_mode": "input_text_blocks",
+      "user_injection:<environment_context>": "input_text_blocks",
+      "user_injection:<permissions": "input_text_blocks",
+      "user_injection:<skills_instruct": "input_text_blocks",
+      "user_injection:<turn_aborted>": "input_text_blocks",
+      "user_injection:<user_shell": "input_text_blocks"
+     }
+    },
+    "interruption": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.type"
+     ]
+    },
+    "kind": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.item.type",
+      "payload.type",
+      "type"
+     ]
+    },
+    "links[].call.id": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.item.id"
+     ]
+    },
+    "links[].target": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.item.agent_thread_id",
+      "payload.parent_thread_id",
+      "payload.source.subagent.thread_spawn.parent_thread_id"
+     ]
+    },
+    "message.assistant_output_bytes": {
+     "coverage_keys": [
+      "applied:text_block/input:text"
+     ],
+     "provenance": [
+      "payload.content[].text"
+     ]
+    },
+    "message.blocks": {
+     "coverage_keys": [
+      "applied:text_block/input:text"
+     ],
+     "provenance": [
+      "payload.content[].text"
+     ]
+    },
+    "message.channel": {
+     "coverage_keys": [
+      "response_item:message/payload.role"
+     ],
+     "provenance": [
+      "payload.role"
+     ]
+    },
+    "message.joined_bytes": {
+     "coverage_keys": [
+      "response_item:message/input:content"
+     ],
+     "provenance": [
+      "payload.content[].text"
+     ]
+    },
+    "message.joined_nonempty": {
+     "coverage_keys": [
+      "response_item:message/input:content"
+     ],
+     "provenance": [
+      "payload.content[].text"
+     ]
+    },
+    "message.origin": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.content"
+     ]
+    },
+    "message.text": {
+     "coverage_keys": [
+      "applied:text_block/input:text"
+     ],
+     "provenance": [
+      "payload.content[].text"
+     ]
+    },
+    "message_id": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.id",
+      "payload.item.id"
+     ]
+    },
+    "metadata.command_diagnostics.commands_ambiguous": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "metadata.command_diagnostics.commands_unattributed": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "metadata.command_diagnostics.late_event_unmatched": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "metadata.identity.ancestors": {
+     "coverage_keys": [
+      "session_meta/input:session"
+     ],
+     "provenance": [
+      "payload.forked_from_id",
+      "payload.parent_thread_id",
+      "payload.source.subagent.thread_spawn.parent_thread_id"
+     ]
+    },
+    "metadata.identity.conflicts": {
+     "coverage_keys": [
+      "session_meta/input:session"
+     ],
+     "provenance": [
+      "payload.forked_from_id",
+      "payload.id",
+      "payload.parent_thread_id",
+      "payload.source.subagent.thread_spawn.parent_thread_id"
+     ]
+    },
+    "metadata.identity.thread_id": {
+     "coverage_keys": [
+      "session_meta/input:session"
+     ],
+     "provenance": [
+      "payload.id"
+     ]
+    },
+    "metadata.run_diagnostics.session_reused": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "metadata.run_diagnostics.unattributed_scripts": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "metadata.run_diagnostics.unmatched_poll": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "metadata.run_diagnostics.unmatched_wait": {
+     "coverage_keys": [
+      "applied:tool_call/input:call_id",
+      "applied:tool_output/input:output",
+      "applied:exec_end/input:exit_code",
+      "applied:command_item/input:id",
+      "applied:patch_end/input:success",
+      "applied:mcp_end/input:result"
+     ],
+     "provenance": [
+      "payload.arguments",
+      "payload.call_id",
+      "payload.completed_at_ms",
+      "payload.duration",
+      "payload.exit_code",
+      "payload.input",
+      "payload.item",
+      "payload.name",
+      "payload.output",
+      "payload.result",
+      "payload.started_at_ms",
+      "payload.success",
+      "payload.timestamp",
+      "timestamp"
+     ]
+    },
+    "metadata.usage_source": {
+     "coverage_keys": [
+      "token_usage_record/input:response",
+      "event_msg:token_count/payload.info.total_token_usage"
+     ],
+     "provenance": [
+      "payload.info.total_token_usage",
+      "payload.type",
+      "type"
+     ]
+    },
+    "model.value": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.base_instructions.provenance.model",
+      "payload.model"
+     ]
+    },
+    "native_kind": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.type",
+      "type"
+     ]
+    },
+    "notifications": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "occupancy.context_window": {
+     "coverage_keys": [
+      "event_msg:token_count/input:context_window"
+     ],
+     "provenance": [
+      "payload.info.model_context_window"
+     ]
+    },
+    "occupancy.input_tokens": {
+     "coverage_keys": [
+      "event_msg:token_count/payload.info.last_token_usage.input_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.input_tokens"
+     ]
+    },
+    "origin.markers": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.content"
+     ]
+    },
+    "origin.unrecognized_tag.joined": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.content"
+     ]
+    },
+    "origin.unrecognized_tag.lead": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.content"
+     ]
+    },
+    "original": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.item.id"
+     ]
+    },
+    "phase": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.item.phase",
+      "payload.phase"
+     ]
+    },
+    "rate_limits": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.rate_limits",
+      "payload.rate_limits.credits",
+      "payload.rate_limits.credits.balance",
+      "payload.rate_limits.primary",
+      "payload.rate_limits.primary.used_percent",
+      "payload.rate_limits.primary.window_minutes",
+      "payload.rate_limits.secondary",
+      "payload.rate_limits.secondary.used_percent",
+      "payload.rate_limits.secondary.window_minutes",
+      "payload.timestamp",
+      "payload.type",
+      "timestamp",
+      "type"
+     ]
+    },
+    "readable_text": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.role",
+      "payload.type"
+     ]
+    },
+    "response.effort": {
+     "coverage_keys": [
+      "turn_context/input:effort"
+     ],
+     "provenance": [
+      "payload.collaboration_mode.settings.reasoning_effort",
+      "payload.effort"
+     ]
+    },
+    "response.id": {
+     "coverage_keys": [
+      "token_usage_record/input:response",
+      "event_msg:token_count/payload.info.total_token_usage"
+     ],
+     "provenance": [
+      "payload.info.total_token_usage",
+      "payload.response_id"
+     ]
+    },
+    "response.model": {
+     "coverage_keys": [
+      "turn_context/input:model"
+     ],
+     "provenance": [
+      "payload.model"
+     ]
+    },
+    "response.native": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens",
+      "applied:usage/input:cached_input_tokens",
+      "applied:usage/input:cache_write_input_tokens",
+      "applied:usage/input:output_tokens",
+      "applied:usage/input:reasoning_output_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage",
+      "payload.usage"
+     ]
+    },
+    "response.phase": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.type",
+      "type"
+     ]
+    },
+    "response.usage.cache_read": {
+     "coverage_keys": [
+      "applied:usage/input:cached_input_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.cached_input_tokens",
+      "payload.usage.cached_input_tokens"
+     ]
+    },
+    "response.usage.cache_write": {
+     "coverage_keys": [
+      "applied:usage/input:cache_write_input_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.cache_write_input_tokens",
+      "payload.usage.cache_write_input_tokens"
+     ]
+    },
+    "response.usage.context_total": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.input_tokens",
+      "payload.usage.input_tokens"
+     ]
+    },
+    "response.usage.input_uncached": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens",
+      "applied:usage/input:cached_input_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.cached_input_tokens",
+      "payload.info.last_token_usage.input_tokens",
+      "payload.usage.cached_input_tokens",
+      "payload.usage.input_tokens"
+     ]
+    },
+    "response.usage.output": {
+     "coverage_keys": [
+      "applied:usage/input:output_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.output_tokens",
+      "payload.usage.output_tokens"
+     ]
+    },
+    "response.usage.thinking": {
+     "coverage_keys": [
+      "applied:usage/input:reasoning_output_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.reasoning_output_tokens",
+      "payload.usage.reasoning_output_tokens"
+     ]
+    },
+    "response.usage.uncached_total": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens",
+      "applied:usage/input:cached_input_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.cached_input_tokens",
+      "payload.info.last_token_usage.input_tokens",
+      "payload.usage.cached_input_tokens",
+      "payload.usage.input_tokens"
+     ]
+    },
+    "response.usage_present.cache_read": {
+     "coverage_keys": [
+      "applied:usage/input:cached_input_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.cached_input_tokens",
+      "payload.usage.cached_input_tokens"
+     ]
+    },
+    "response.usage_present.cache_write": {
+     "coverage_keys": [
+      "applied:usage/input:cache_write_input_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.cache_write_input_tokens",
+      "payload.usage.cache_write_input_tokens"
+     ]
+    },
+    "response.usage_present.context_total": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.input_tokens",
+      "payload.usage.input_tokens"
+     ]
+    },
+    "response.usage_present.input_uncached": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens",
+      "applied:usage/input:cached_input_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.cached_input_tokens",
+      "payload.info.last_token_usage.input_tokens",
+      "payload.usage.cached_input_tokens",
+      "payload.usage.input_tokens"
+     ]
+    },
+    "response.usage_present.output": {
+     "coverage_keys": [
+      "applied:usage/input:output_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.output_tokens",
+      "payload.usage.output_tokens"
+     ]
+    },
+    "response.usage_present.thinking": {
+     "coverage_keys": [
+      "applied:usage/input:reasoning_output_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.reasoning_output_tokens",
+      "payload.usage.reasoning_output_tokens"
+     ]
+    },
+    "response.usage_present.uncached_total": {
+     "coverage_keys": [
+      "applied:usage/input:input_tokens",
+      "applied:usage/input:cached_input_tokens"
+     ],
+     "provenance": [
+      "payload.info.last_token_usage.cached_input_tokens",
+      "payload.info.last_token_usage.input_tokens",
+      "payload.usage.cached_input_tokens",
+      "payload.usage.input_tokens"
+     ]
+    },
+    "results[].agent": {
+     "coverage_keys": [
+      "applied:tool_output/input:call_id",
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].answers": {
+     "coverage_keys": [
+      "applied:tool_output/input:call_id",
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].background_id": {
+     "coverage_keys": [
+      "applied:tool_output/input:call_id",
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].bytes": {
+     "coverage_keys": [
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].call_id": {
+     "coverage_keys": [
+      "applied:tool_output/input:call_id"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].child_session": {
+     "coverage_keys": [
+      "applied:tool_output/input:call_id",
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].diagnostic": {
+     "coverage_keys": [
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].empty": {
+     "coverage_keys": [
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].error": {
+     "coverage_keys": [
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].exit_code": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "results[].harness_text": {
+     "coverage_keys": [
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].interrupted": {
+     "coverage_keys": [
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].native_duration_ms": {
+     "coverage_keys": [
+      "applied:tool_output/input:call_id",
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "results[].truncation": {
+     "coverage_keys": [
+      "applied:tool_output/input:output"
+     ],
+     "provenance": [
+      "payload.call_id",
+      "payload.output"
+     ]
+    },
+    "session": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.id"
+     ]
+    },
+    "text": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.arguments",
+      "payload.content",
+      "payload.input",
+      "payload.item.content",
+      "payload.output",
+      "payload.summary"
+     ]
+    },
+    "turn.id": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.turn_id"
+     ]
+    },
+    "turn.start": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.type",
+      "type"
+     ]
+    },
+    "turn_end": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "turn_end_message": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.last_agent_message"
+     ]
+    },
+    "turn_id": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.turn_id"
+     ]
+    },
+    "waits_for_user": {
+     "coverage_keys": [],
+     "provenance": [
+      "payload.name"
+     ]
+    }
+   },
+   "header": {
+    "implemented": true,
+    "line_limit": 50
+   },
+   "index": {
+    "applied": {
+     "base_instructions": [
+      "text"
+     ],
+     "command_item": [
+      "id",
+      "exit_code",
+      "process_id",
+      "started_at_ms",
+      "completed_at_ms",
+      "command",
+      "output"
+     ],
+     "exec_end": [
+      "call_id",
+      "exit_code",
+      "duration"
+     ],
+     "mcp_end": [
+      "call_id",
+      "result"
+     ],
+     "patch_end": [
+      "call_id",
+      "success"
+     ],
+     "shell_arguments": [
+      "workdir"
+     ],
+     "spawn": [
+      "parent_thread_id"
+     ],
+     "text_block": [
+      "text"
+     ],
+     "tool_call": [
+      "call_id",
+      "name",
+      "value"
+     ],
+     "tool_item": [
+      "status"
+     ],
+     "tool_output": [
+      "call_id",
+      "output"
+     ],
+     "usage": [
+      "input_tokens",
+      "cached_input_tokens",
+      "cache_write_input_tokens",
+      "output_tokens",
+      "reasoning_output_tokens"
+     ]
+    },
+    "common_reads": [
+     "type",
+     "timestamp",
+     "payload",
+     "payload.type",
+     "payload.timestamp"
+    ],
+    "execution_origin_tools": [
+     "exec",
+     "exec_command",
+     "shell_command"
+    ],
+    "features": {
+     "native_skill_events": false,
+     "question_option_labels": false,
+     "stateful_execution": true
+    },
+    "known_kinds": [
+     "compacted",
+     "event_msg:agent_message",
+     "event_msg:agent_reasoning",
+     "event_msg:collab_agent_interaction_end",
+     "event_msg:collab_agent_spawn_end",
+     "event_msg:collab_close_end",
+     "event_msg:collab_resume_end",
+     "event_msg:collab_waiting_end",
+     "event_msg:context_compacted",
+     "event_msg:error",
+     "event_msg:exec_command_end",
+     "event_msg:item_completed",
+     "event_msg:mcp_tool_call_end",
+     "event_msg:patch_apply_end",
+     "event_msg:sub_agent_activity",
+     "event_msg:task_complete",
+     "event_msg:task_started",
+     "event_msg:thread_rolled_back",
+     "event_msg:thread_settings_applied",
+     "event_msg:token_count",
+     "event_msg:turn_aborted",
+     "event_msg:user_message",
+     "event_msg:view_image_tool_call",
+     "event_msg:web_search_end",
+     "inter_agent_communication_metadata",
+     "response_item:agent_message",
+     "response_item:custom_tool_call",
+     "response_item:custom_tool_call_output",
+     "response_item:function_call",
+     "response_item:function_call_output",
+     "response_item:message",
+     "response_item:reasoning",
+     "response_item:tool_search_call",
+     "response_item:tool_search_output",
+     "response_item:web_search_call",
+     "session_meta",
+     "token_usage_record",
+     "turn_context",
+     "world_state"
+    ],
+    "mode": "incremental",
+    "profile": "index",
+    "resume": true,
+    "tool_kinds": {
+     "apply_patch": "patch",
+     "exec": "script",
+     "exec_command": "shell",
+     "followup_task": "dispatch",
+     "request_user_input": "question",
+     "send_message": "dispatch",
+     "shell": "shell",
+     "shell_command": "shell",
+     "spawn_agent": "dispatch",
+     "wait": "poll",
+     "wait_agent": "other",
+     "write_stdin": "poll"
+    },
+    "unwatched": {
+     "compacted": {
+      "payload.compaction_response_id": "dimension",
+      "payload.latest_token_usage_record.response_id": "dimension",
+      "payload.latest_token_usage_record.turn_id": "dimension",
+      "payload.latest_token_usage_record.usage.input_tokens": "dimension",
+      "payload.resume_metadata.previous_turn_settings.model": "dimension"
+     },
+     "event_msg:exec_command_end": {
+      "payload.call_id": "applied:exec_end",
+      "payload.duration": "applied:exec_end",
+      "payload.duration.nanos": "applied:exec_end",
+      "payload.duration.secs": "applied:exec_end",
+      "payload.exit_code": "applied:exec_end"
+     },
+     "event_msg:item_completed": {
+      "payload.completed_at_ms": "applied:command_item",
+      "payload.item": "applied:command_item",
+      "payload.item.aggregated_output": "applied:command_item",
+      "payload.item.changes": "dimension",
+      "payload.item.command": "applied:command_item",
+      "payload.item.exit_code": "applied:command_item",
+      "payload.item.id": [
+       "applied:command_item",
+       "dimension"
+      ],
+      "payload.item.process_id": "applied:command_item",
+      "payload.item.status": "applied:tool_item",
+      "payload.item.type": "dimension",
+      "payload.started_at_ms": "applied:command_item"
+     },
+     "event_msg:mcp_tool_call_end": {
+      "payload.call_id": "applied:mcp_end",
+      "payload.result": "applied:mcp_end",
+      "payload.result.Err": "applied:mcp_end",
+      "payload.result.Ok": "applied:mcp_end",
+      "payload.result.Ok.content": "applied:mcp_end",
+      "payload.result.Ok.content[].text": "applied:mcp_end",
+      "payload.result.Ok.isError": "applied:mcp_end"
+     },
+     "event_msg:patch_apply_end": {
+      "payload.call_id": "applied:patch_end",
+      "payload.success": "applied:patch_end"
+     },
+     "event_msg:task_started": {
+      "payload.turn_id": "dimension"
+     },
+     "event_msg:token_count": {
+      "payload.rate_limits": "dimension",
+      "payload.rate_limits.credits": "dimension",
+      "payload.rate_limits.credits.balance": "dimension",
+      "payload.rate_limits.primary": "dimension",
+      "payload.rate_limits.primary.used_percent": "dimension",
+      "payload.rate_limits.primary.window_minutes": "dimension",
+      "payload.rate_limits.secondary": "dimension",
+      "payload.rate_limits.secondary.used_percent": "dimension",
+      "payload.rate_limits.secondary.window_minutes": "dimension"
+     },
+     "event_msg:turn_started": {
+      "payload.turn_id": "dimension"
+     },
+     "response_item:custom_tool_call": {
+      "payload.input.message": "dimension"
+     },
+     "response_item:custom_tool_call_output": {
+      "payload.output[].text": "applied:tool_output"
+     },
+     "response_item:function_call": {
+      "payload.arguments.message": "dimension"
+     },
+     "response_item:function_call_output": {
+      "payload.output[].text": "applied:tool_output"
+     },
+     "response_item:message": {
+      "payload.content[].text": "applied:text_block",
+      "payload.content[].type": "applied:text_block"
+     },
+     "session_meta": {
+      "payload.base_instructions.text": "applied:base_instructions",
+      "payload.forked_from_id": "dimension",
+      "payload.parent_thread_id": "applied:spawn",
+      "payload.source.subagent.thread_spawn.parent_thread_id": "applied:spawn"
+     },
+     "turn_context": {
+      "payload.cwd": "dimension",
+      "payload.turn_id": "dimension"
+     }
+    },
+    "watched": {
+     "compacted": {
+      "inputs": {
+       "history": [
+        "payload.replacement_history"
+       ]
+      },
+      "sources": [
+       "payload.replacement_history"
+      ]
+     },
+     "event_msg:token_count": {
+      "feeds": {
+       "payload.info.last_token_usage.cache_write_input_tokens": [
+        "applied:usage/input:cache_write_input_tokens"
+       ],
+       "payload.info.last_token_usage.cached_input_tokens": [
+        "applied:usage/input:cached_input_tokens"
+       ],
+       "payload.info.last_token_usage.input_tokens": [
+        "applied:usage/input:input_tokens"
+       ],
+       "payload.info.last_token_usage.output_tokens": [
+        "applied:usage/input:output_tokens"
+       ],
+       "payload.info.last_token_usage.reasoning_output_tokens": [
+        "applied:usage/input:reasoning_output_tokens"
+       ]
+      },
+      "inputs": {
+       "context_window": [
+        "payload.info.model_context_window"
+       ]
+      },
+      "sources": [
+       "payload.info.total_token_usage",
+       "payload.info.model_context_window",
+       "payload.info.last_token_usage.input_tokens",
+       "payload.info.last_token_usage.cached_input_tokens",
+       "payload.info.last_token_usage.cache_write_input_tokens",
+       "payload.info.last_token_usage.output_tokens",
+       "payload.info.last_token_usage.reasoning_output_tokens"
+      ]
+     },
+     "response_item:custom_tool_call": {
+      "feeds": {
+       "payload.call_id": [
+        "applied:tool_call/input:call_id"
+       ],
+       "payload.input": [
+        "applied:tool_call/input:value"
+       ],
+       "payload.name": [
+        "applied:tool_call/input:name"
+       ]
+      },
+      "inputs": {},
+      "sources": [
+       "payload.call_id",
+       "payload.name",
+       "payload.input"
+      ]
+     },
+     "response_item:custom_tool_call_output": {
+      "feeds": {
+       "payload.output": [
+        "applied:tool_output/input:output"
+       ]
+      },
+      "inputs": {},
+      "sources": [
+       "payload.call_id",
+       "payload.output"
+      ]
+     },
+     "response_item:function_call": {
+      "feeds": {
+       "payload.arguments": [
+        "applied:tool_call/input:value"
+       ],
+       "payload.call_id": [
+        "applied:tool_call/input:call_id"
+       ],
+       "payload.name": [
+        "applied:tool_call/input:name"
+       ]
+      },
+      "inputs": {},
+      "sources": [
+       "payload.call_id",
+       "payload.name",
+       "payload.arguments"
+      ]
+     },
+     "response_item:function_call_output": {
+      "feeds": {
+       "payload.output": [
+        "applied:tool_output/input:output"
+       ]
+      },
+      "inputs": {},
+      "sources": [
+       "payload.call_id",
+       "payload.output"
+      ]
+     },
+     "response_item:message": {
+      "feeds": {
+       "payload.content": [
+        "applied:text_block/input:text"
+       ]
+      },
+      "inputs": {
+       "content": [
+        "payload.content"
+       ]
+      },
+      "sources": [
+       "payload.role",
+       "payload.content"
+      ]
+     },
+     "session_meta": {
+      "inputs": {
+       "entrypoint": [
+        "payload.originator"
+       ],
+       "session": [
+        "payload.id"
+       ],
+       "version": [
+        "payload.cli_version"
+       ]
+      },
+      "sources": [
+       "payload.id",
+       "payload.cwd",
+       "payload.originator",
+       "payload.cli_version",
+       "payload.thread_source"
+      ]
+     },
+     "token_usage_record": {
+      "feeds": {
+       "payload.usage.cache_write_input_tokens": [
+        "applied:usage/input:cache_write_input_tokens"
+       ],
+       "payload.usage.cached_input_tokens": [
+        "applied:usage/input:cached_input_tokens"
+       ],
+       "payload.usage.input_tokens": [
+        "applied:usage/input:input_tokens"
+       ],
+       "payload.usage.output_tokens": [
+        "applied:usage/input:output_tokens"
+       ],
+       "payload.usage.reasoning_output_tokens": [
+        "applied:usage/input:reasoning_output_tokens"
+       ]
+      },
+      "inputs": {
+       "response": [
+        "payload.response_id"
+       ]
+      },
+      "sources": [
+       "payload.response_id",
+       "payload.usage.input_tokens",
+       "payload.usage.cached_input_tokens",
+       "payload.usage.cache_write_input_tokens",
+       "payload.usage.output_tokens",
+       "payload.usage.reasoning_output_tokens"
+      ]
+     },
+     "turn_context": {
+      "inputs": {
+       "effort": [
+        "payload.effort",
+        "payload.collaboration_mode.settings.reasoning_effort"
+       ],
+       "model": [
+        "payload.model"
+       ]
+      },
+      "sources": [
+       "payload.model",
+       "payload.effort",
+       "payload.collaboration_mode.settings.reasoning_effort"
+      ]
+     }
+    }
+   },
+   "labels": {
+    "assistant": [
+     "native"
+    ],
+    "dispatch": [
+     "convention",
+     "heuristic"
+    ],
+    "injected": [
+     "convention",
+     "heuristic"
+    ],
+    "metadata": [
+     "native"
+    ],
+    "tool_call": [
+     "native"
+    ],
+    "tool_output": [
+     "native"
+    ],
+    "unknown": [
+     "heuristic"
+    ],
+    "user_channel_unattributed": [
+     "heuristic"
+    ]
+   },
+   "record_kinds": [
+    "event_msg/item_completed/AgentMessage",
+    "event_msg/item_completed/SubAgentActivity",
+    "event_msg/task_complete",
+    "event_msg/task_started",
+    "event_msg/turn_aborted",
+    "response_item/agent_message",
+    "response_item/custom_tool_call",
+    "response_item/custom_tool_call_output",
+    "response_item/function_call",
+    "response_item/function_call_output",
+    "response_item/message",
+    "session_meta",
+    "turn_context"
+   ],
+   "versions": {
+    "0.156.1": {
+     "fields_seen": {
+      "observed": [],
+      "synthetic": [
+       "at_ms",
+       "compaction",
+       "context.cwd",
+       "context.effort",
+       "context.model",
+       "eligible",
+       "flush_response",
+       "identity.cwd",
+       "identity.entrypoint",
+       "identity.index_session",
+       "identity.own",
+       "identity.parent",
+       "identity.session",
+       "identity.subagent",
+       "identity.version",
+       "injections",
+       "native_kind",
+       "turn.start"
+      ]
+     },
+     "observed": [],
+     "synthetic": [
+      "index:codex-context.jsonl"
+     ]
+    },
+    "0.163.0": {
+     "fields_seen": {
+      "observed": [],
+      "synthetic": [
+       "at",
+       "block_type",
+       "call.id",
+       "call.tool",
+       "encrypted",
+       "flags",
+       "header.agent_path",
+       "header.child",
+       "header.child_basis",
+       "header.cli_version",
+       "header.cwd",
+       "header.depth",
+       "header.entrypoint",
+       "header.first_at",
+       "header.last_at",
+       "header.models[].value",
+       "header.own_turn_ids",
+       "header.parent",
+       "header.recorded_identity.session",
+       "header.session",
+       "header.start_ms",
+       "header.turn_ids",
+       "kind",
+       "links[].call.id",
+       "links[].target",
+       "model.value",
+       "origin.markers",
+       "origin.unrecognized_tag.joined",
+       "origin.unrecognized_tag.lead",
+       "readable_text",
+       "session",
+       "text",
+       "turn_end_message",
+       "turn_id",
+       "waits_for_user"
+      ]
+     },
+     "observed": [],
+     "synthetic": [
+      "degraded/.codex/sessions/2026/10/11/rollout-2026-10-11T10-00-00-01900000-0000-7000-8000-0000000000d1.jsonl",
+      "home/.codex-work/sessions/2026/10/10/rollout-2026-10-10T08-00-00-01900000-0000-7000-8000-0000000000b1.jsonl",
+      "home/.codex/archived_sessions/rollout-2026-09-20T09-00-00-01900000-0000-7000-8000-0000000000a2.jsonl",
+      "home/.codex/sessions/2026/10/08/rollout-2026-10-08T10-00-00-01900000-0000-7000-8000-0000000000a1.jsonl",
+      "home/.codex/sessions/2026/10/08/rollout-2026-10-08T10-00-11-01900000-0000-7000-8000-0000000000c1.jsonl",
+      "home/.codex/sessions/2026/10/08/rollout-2026-10-08T10-00-32-01900000-0000-7000-8000-0000000000c2.jsonl"
+     ]
+    },
+    "0.164.0": {
+     "fields_seen": {
+      "observed": [],
+      "synthetic": [
+       "abort_reason",
+       "answer_phase",
+       "at",
+       "at_ms",
+       "block_type",
+       "call.command",
+       "call.id",
+       "call.tool",
+       "compaction",
+       "compaction.id",
+       "compaction.usage_record",
+       "context.context_window",
+       "context.cwd",
+       "context.model",
+       "copy",
+       "copy_basis",
+       "copy_rule",
+       "eligible",
+       "encrypted",
+       "flags",
+       "flush_response",
+       "header.agent_path",
+       "header.child",
+       "header.child_basis",
+       "header.cli_version",
+       "header.cwd",
+       "header.depth",
+       "header.entrypoint",
+       "header.first_at",
+       "header.forked",
+       "header.inherited_id",
+       "header.last_at",
+       "header.models[].value",
+       "header.own_turn_ids",
+       "header.parent",
+       "header.recorded_identity.session",
+       "header.session",
+       "header.start_ms",
+       "header.turn_ids",
+       "identity.cwd",
+       "identity.entrypoint",
+       "identity.index_session",
+       "identity.own",
+       "identity.session",
+       "identity.version",
+       "injections",
+       "kind",
+       "links[].call.id",
+       "links[].target",
+       "message_id",
+       "model.value",
+       "native_kind",
+       "occupancy.context_window",
+       "occupancy.input_tokens",
+       "origin.unrecognized_tag.joined",
+       "origin.unrecognized_tag.lead",
+       "original",
+       "phase",
+       "readable_text",
+       "response.id",
+       "response.native",
+       "response.phase",
+       "response.usage.cache_read",
+       "response.usage.context_total",
+       "response.usage.input_uncached",
+       "response.usage.output",
+       "response.usage.uncached_total",
+       "response.usage_present.cache_read",
+       "response.usage_present.context_total",
+       "response.usage_present.input_uncached",
+       "response.usage_present.output",
+       "response.usage_present.uncached_total",
+       "session",
+       "text",
+       "turn.id",
+       "turn.start",
+       "turn_end_message",
+       "turn_id",
+       "waits_for_user"
+      ]
+     },
+     "observed": [],
+     "synthetic": [
+      "index:codex-compaction.jsonl",
+      "turns/.codex/sessions/2026/10/12/rollout-2026-10-12T10-00-00-01900000-0000-7000-8000-0000000000e1.jsonl",
+      "turns/.codex/sessions/2026/10/12/rollout-2026-10-12T10-05-00-01900000-0000-7000-8000-0000000000f1.jsonl",
+      "turns/.codex/sessions/2026/10/12/rollout-2026-10-12T11-00-00-01900000-0000-7000-8000-0000000000f2.jsonl"
+     ]
+    },
+    "unknown": {
+     "fields_seen": {
+      "observed": [],
+      "synthetic": [
+       "answer_phase",
+       "at",
+       "at_ms",
+       "block_type",
+       "calls[].block",
+       "calls[].command",
+       "calls[].commands",
+       "calls[].id",
+       "calls[].input_bytes",
+       "calls[].input_text",
+       "calls[].kind",
+       "calls[].native_name",
+       "calls[].operations",
+       "calls[].patch_paths",
+       "calls[].paths",
+       "calls[].paths_complete",
+       "calls[].prompt",
+       "calls[].skills",
+       "context.context_window",
+       "context.cwd",
+       "context.effort",
+       "context.model",
+       "eligible",
+       "execution",
+       "execution.call_updates",
+       "execution.call_updates[].diagnostic",
+       "execution.call_updates[].error",
+       "execution.commands",
+       "execution.commands[].command",
+       "execution.commands[].diagnostic",
+       "execution.diagnostics",
+       "execution.operations",
+       "execution.runs",
+       "execution.writes",
+       "flags",
+       "flush_response",
+       "header.child",
+       "header.child_basis",
+       "header.cwd",
+       "header.entrypoint",
+       "header.first_at",
+       "header.last_at",
+       "header.own_turn_ids",
+       "header.parent",
+       "header.recorded_identity.session",
+       "header.session",
+       "header.start_ms",
+       "header.turn_ids",
+       "identity.cwd",
+       "identity.entrypoint",
+       "identity.index_session",
+       "identity.own",
+       "identity.parent",
+       "identity.session",
+       "identity.subagent",
+       "injections",
+       "interruption",
+       "kind",
+       "links[].target",
+       "message.assistant_output_bytes",
+       "message.blocks",
+       "message.channel",
+       "message.joined_bytes",
+       "message.joined_nonempty",
+       "message.origin",
+       "message.text",
+       "native_kind",
+       "occupancy.context_window",
+       "occupancy.input_tokens",
+       "origin.markers",
+       "origin.unrecognized_tag.joined",
+       "origin.unrecognized_tag.lead",
+       "phase",
+       "rate_limits",
+       "readable_text",
+       "response.id",
+       "response.native",
+       "response.phase",
+       "response.usage.cache_read",
+       "response.usage.cache_write",
+       "response.usage.context_total",
+       "response.usage.input_uncached",
+       "response.usage.output",
+       "response.usage.thinking",
+       "response.usage.uncached_total",
+       "response.usage_present.cache_read",
+       "response.usage_present.cache_write",
+       "response.usage_present.context_total",
+       "response.usage_present.input_uncached",
+       "response.usage_present.output",
+       "response.usage_present.thinking",
+       "response.usage_present.uncached_total",
+       "results[].bytes",
+       "results[].call_id",
+       "results[].diagnostic",
+       "results[].empty",
+       "results[].error",
+       "results[].harness_text",
+       "results[].interrupted",
+       "results[].truncation",
+       "session",
+       "text",
+       "turn.start",
+       "turn_end_message",
+       "turn_id"
+      ]
+     },
+     "observed": [],
+     "synthetic": [
+      "consumer:consumer-codex.jsonl",
+      "index:codex-basic.jsonl",
+      "index:codex-execution.jsonl",
+      "index:codex-failure.jsonl",
+      "index:codex-meters.jsonl",
+      "origin/codex-agents_md.jsonl",
+      "origin/codex-child-prompt.jsonl",
+      "origin/codex-collaboration_mode.jsonl",
+      "origin/codex-empty-first-block.jsonl",
+      "origin/codex-environment_context.jsonl",
+      "origin/codex-instructions.jsonl",
+      "origin/codex-interrupt-inside.jsonl",
+      "origin/codex-interrupt-start.jsonl",
+      "origin/codex-leading-whitespace.jsonl",
+      "origin/codex-paste-after-whitespace.jsonl",
+      "origin/codex-paste.jsonl",
+      "origin/codex-permissions.jsonl",
+      "origin/codex-plain-then-wrapper.jsonl",
+      "origin/codex-plain-typed.jsonl",
+      "origin/codex-skills_instructions.jsonl",
+      "origin/codex-slash-typed.jsonl",
+      "origin/codex-task-notification.jsonl",
+      "origin/codex-turn_aborted.jsonl",
+      "origin/codex-unrecognized-tag.jsonl",
+      "origin/codex-user_shell.jsonl",
+      "origin/codex-wrapper-then-plain.jsonl",
+      "wake:wake-codex-no-notification.jsonl",
+      "wake:wake-codex-unknown-wrapper.jsonl"
+     ]
+    }
+   }
+  },
+  "pi": {
+   "consumer": {
+    "conventions": {
+     "blocks[].call_id": [
+      "id",
+      "message.content[].id"
+     ],
+     "branch": [
+      "id",
+      "parentId"
+     ],
+     "call_id": [
+      "message.toolCallId",
+      "id",
+      "message.content[].id"
+     ],
+     "skill_command": [
+      "message.content"
+     ]
+    },
+    "mode": "physical_lines",
+    "profile": "consumer",
+    "side_inputs": [],
+    "terminal": "request_end",
+    "text": "opt_in"
+   },
+   "discovery": {
+    "default_roots": [
+     ".pi/agent/sessions"
+    ]
+   },
+   "exceptions": [],
+   "fields": {
+    "at_ms": {
+     "coverage_keys": [],
+     "provenance": [
+      "timestamp"
+     ]
+    },
+    "compaction": {
+     "coverage_keys": [],
+     "provenance": [
+      "id",
+      "type"
+     ]
+    },
+    "eligible": {
+     "coverage_keys": [],
+     "provenance": [
+      "id",
+      "timestamp",
+      "version"
+     ]
+    },
+    "flush_response": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "fork_boundary": {
+     "coverage_keys": [],
+     "provenance": [
+      "id",
+      "parentSession"
+     ]
+    },
+    "identity.agent": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "identity.cwd": {
+     "coverage_keys": [],
+     "provenance": [
+      "cwd"
+     ]
+    },
+    "identity.entrypoint": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "identity.index_session": {
+     "coverage_keys": [],
+     "provenance": [
+      "id"
+     ]
+    },
+    "identity.parent": {
+     "coverage_keys": [],
+     "provenance": [
+      "parentSession"
+     ]
+    },
+    "identity.session": {
+     "coverage_keys": [],
+     "provenance": [
+      "id"
+     ]
+    },
+    "identity.subagent": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "identity.version": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "interruption": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.stopReason"
+     ]
+    },
+    "message.assistant_output_bytes": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content"
+     ]
+    },
+    "message.blocks": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content",
+      "summary"
+     ]
+    },
+    "message.channel": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.role",
+      "type"
+     ]
+    },
+    "message.joined_bytes": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content",
+      "summary"
+     ]
+    },
+    "message.joined_nonempty": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content",
+      "summary"
+     ]
+    },
+    "message.origin": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.role",
+      "type"
+     ]
+    },
+    "message.text": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.content",
+      "summary"
+     ]
+    },
+    "native_kind": {
+     "coverage_keys": [],
+     "provenance": [
+      "type"
+     ]
+    },
+    "response.effort": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.providerThinkingLevel"
+     ]
+    },
+    "response.id": {
+     "coverage_keys": [
+      "applied:fork_origin/input:verified"
+     ],
+     "provenance": [
+      "id",
+      "parentSession"
+     ]
+    },
+    "response.model": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.model",
+      "message.responseModel",
+      "model",
+      "modelId"
+     ]
+    },
+    "response.native": {
+     "coverage_keys": [],
+     "provenance": [
+      "kind",
+      "message.api",
+      "message.model",
+      "message.provider",
+      "message.stopReason",
+      "message.thinkingLevel",
+      "message.usage.cacheRead",
+      "message.usage.cacheWrite",
+      "message.usage.input",
+      "message.usage.output",
+      "message.usage.reasoning",
+      "message.usage.totalTokens",
+      "modelId",
+      "provider",
+      "thinkingLevel",
+      "usage.cacheRead",
+      "usage.cacheWrite",
+      "usage.input",
+      "usage.output",
+      "usage.reasoning",
+      "usage.totalTokens"
+     ]
+    },
+    "response.usage.cache_read": {
+     "coverage_keys": [
+      "applied:usage/input:cacheRead"
+     ],
+     "provenance": [
+      "message.usage.cacheRead",
+      "usage.cacheRead"
+     ]
+    },
+    "response.usage.cache_write": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "response.usage.context_total": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.usage.cacheRead",
+      "message.usage.cacheWrite",
+      "message.usage.input",
+      "usage.cacheRead",
+      "usage.cacheWrite",
+      "usage.input"
+     ]
+    },
+    "response.usage.input_uncached": {
+     "coverage_keys": [
+      "applied:usage/input:input"
+     ],
+     "provenance": [
+      "message.usage.input",
+      "usage.input"
+     ]
+    },
+    "response.usage.output": {
+     "coverage_keys": [
+      "applied:usage/input:output"
+     ],
+     "provenance": [
+      "message.usage.output",
+      "usage.output"
+     ]
+    },
+    "response.usage.thinking": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "response.usage.uncached_total": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.usage.input",
+      "usage.input"
+     ]
+    },
+    "response.usage_present.output": {
+     "coverage_keys": [],
+     "provenance": [
+      "message.usage.output",
+      "usage.output"
+     ]
+    },
+    "response.usage_present.thinking": {
+     "coverage_keys": [],
+     "provenance": []
+    },
+    "turn_end": {
+     "coverage_keys": [],
+     "provenance": []
+    }
+   },
+   "header": {
+    "implemented": true,
+    "line_limit": 50
+   },
+   "index": {
+    "absent": {
+     "identity.agent": "not_recorded",
+     "identity.entrypoint": "not_recorded",
+     "identity.subagent": "not_recorded",
+     "identity.version": "not_recorded",
+     "response.usage.cache_write": "not_recorded",
+     "response.usage.thinking": "not_recorded",
+     "turn_end": "no_turn_end_records"
+    },
+    "applied": {
+     "fork_origin": [
+      "verified"
+     ],
+     "usage": [
+      "input",
+      "cacheRead",
+      "cacheWrite",
+      "output",
+      "reasoning",
+      "totalTokens"
+     ]
+    },
+    "common_reads": [
+     "type",
+     "timestamp",
+     "id",
+     "parentId"
+    ],
+    "features": {
+     "native_skill_events": false,
+     "question_option_labels": false
+    },
+    "known_kinds": [
+     "branch_summary",
+     "compaction",
+     "context_edit",
+     "custom",
+     "custom_message",
+     "label",
+     "message",
+     "model_change",
+     "session",
+     "session_info",
+     "thinking_level_change",
+     "usage"
+    ],
+    "mode": "incremental",
+    "profile": "index",
+    "resume": true,
+    "tool_kinds": {},
+    "unwatched": {},
+    "watched": {
+     "branch_summary": {
+      "inputs": {},
+      "sources": [
+       "usage"
+      ]
+     },
+     "compaction": {
+      "inputs": {},
+      "sources": [
+       "usage"
+      ]
+     },
+     "message": {
+      "inputs": {},
+      "sources": [
+       "message.role",
+       "message.model",
+       "message.responseModel",
+       "message.content",
+       "message.thinkingLevel",
+       "message.providerThinkingLevel",
+       "message.usage",
+       "message.stopReason"
+      ]
+     },
+     "model_change": {
+      "inputs": {
+       "model": [
+        "modelId"
+       ]
+      },
+      "sources": [
+       "modelId"
+      ]
+     },
+     "session": {
+      "inputs": {},
+      "sources": [
+       "version",
+       "cwd",
+       "parentSession"
+      ]
+     },
+     "thinking_level_change": {
+      "inputs": {
+       "effort": [
+        "thinkingLevel"
+       ]
+      },
+      "sources": [
+       "thinkingLevel"
+      ]
+     },
+     "usage": {
+      "inputs": {},
+      "sources": [
+       "usage"
+      ]
+     }
+    }
+   },
+   "labels": {},
+   "record_kinds": [],
+   "side_inputs": {
+    "pi_parent_sessions": {
+     "fingerprint": "sha256 of the complete-line ancestor snapshots and resolution status",
+     "path": "parentSession",
+     "relative_to": "session store"
+    }
+   },
+   "versions": {
+    "1.1.0": {
+     "fields_seen": {
+      "observed": [],
+      "synthetic": [
+       "at_ms",
+       "compaction",
+       "eligible",
+       "flush_response",
+       "identity.cwd",
+       "identity.index_session",
+       "identity.session",
+       "interruption",
+       "message.assistant_output_bytes",
+       "message.blocks",
+       "message.channel",
+       "message.joined_bytes",
+       "message.joined_nonempty",
+       "message.origin",
+       "message.text",
+       "native_kind",
+       "response.effort",
+       "response.id",
+       "response.model",
+       "response.native",
+       "response.usage.cache_read",
+       "response.usage.context_total",
+       "response.usage.input_uncached",
+       "response.usage.output",
+       "response.usage.uncached_total",
+       "response.usage_present.output"
+      ]
+     },
+     "observed": [],
+     "synthetic": [
+      "pi/fork.jsonl",
+      "pi/session.jsonl"
+     ]
+    },
+    "unknown": {
+     "fields_seen": {
+      "observed": [
+       "at_ms",
+       "eligible",
+       "flush_response",
+       "identity.cwd",
+       "identity.index_session",
+       "identity.session",
+       "message.assistant_output_bytes",
+       "message.channel",
+       "message.joined_bytes",
+       "message.joined_nonempty",
+       "message.origin",
+       "message.text",
+       "native_kind",
+       "response.id",
+       "response.native",
+       "response.usage.context_total",
+       "response.usage.input_uncached",
+       "response.usage.output",
+       "response.usage.uncached_total",
+       "response.usage_present.output"
+      ],
+      "synthetic": []
+     },
+     "observed": [
+      "pi/sanitized-observed.jsonl"
+     ],
+     "synthetic": [
+      "consumer:consumer-pi.jsonl"
+     ]
+    }
+   }
+  }
+ },
+ "schema": "harness-evidence/1"
+}

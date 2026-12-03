@@ -1,0 +1,441 @@
+[
+  {
+    "id": "codex-bound",
+    "reader": "codex-model",
+    "path": "exception-codex-model.jsonl",
+    "input": {
+      "thread": "01a1494c-eaa0-7abc-8def-0123456789ab",
+      "lo": 1792231205000,
+      "hi": 1792231205000
+    },
+    "expected": {
+      "verified": true,
+      "reason": null,
+      "model": "gpt-6-astra",
+      "effort": "high",
+      "recordModel": "gpt-6-astra",
+      "recordEffort": "high",
+      "at": 1792231200000
+    },
+    "source": "relay af6c029 test/codex-model.test.js and test/helpers/codex-store.js",
+    "version": "unknown",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "codex-earlier",
+    "reader": "codex-model",
+    "path": "exception-codex-model.jsonl",
+    "input": {
+      "thread": "01a1494c-eaa0-7abc-8def-0123456789ab",
+      "lo": 1792231197000,
+      "hi": 1792231198000
+    },
+    "expected": {
+      "verified": false,
+      "reason": "earlier-turn",
+      "model": null,
+      "effort": null,
+      "recordModel": "gpt-6-astra",
+      "recordEffort": "high",
+      "at": 1792231200000
+    },
+    "source": "relay af6c029 test/codex-model.test.js and test/helpers/codex-store.js",
+    "version": "unknown",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "codex-boundary",
+    "reader": "codex-model",
+    "path": "exception-codex-model.jsonl",
+    "input": {
+      "thread": "01a1494c-eaa0-7abc-8def-0123456789ab",
+      "lo": 1792231199500,
+      "hi": 1792231199600
+    },
+    "expected": {
+      "verified": false,
+      "reason": "turn-boundary",
+      "model": null,
+      "effort": null,
+      "recordModel": "gpt-6-astra",
+      "recordEffort": "high",
+      "at": 1792231200000
+    },
+    "source": "relay af6c029 test/codex-model.test.js and test/helpers/codex-store.js",
+    "version": "unknown",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "agy-bound",
+    "reader": "agy-model",
+    "path": "agy-root.db",
+    "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab",
+      "step": 3,
+      "trajectory": "trajectory"
+    },
+    "expected": {
+      "step": 3,
+      "generation": 0,
+      "verified": true,
+      "model": "gemini-4-argon",
+      "effort": "high",
+      "reason": null
+    },
+    "source": "relay af6c029 test/agy-model.test.js and test/helpers/agy-store.js",
+    "version": "unknown",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "agy-no-effort",
+    "reader": "agy-model",
+    "path": "agy-root.db",
+    "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab",
+      "step": 5,
+      "trajectory": "trajectory"
+    },
+    "expected": {
+      "step": 5,
+      "generation": 1,
+      "verified": true,
+      "model": "gemini-3.8-flash-tiered",
+      "effort": null,
+      "reason": null
+    },
+    "source": "relay af6c029 test/agy-model.test.js and test/helpers/agy-store.js",
+    "version": "unknown",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "agy-no-generation",
+    "reader": "agy-model",
+    "path": "agy-root.db",
+    "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab",
+      "step": 1,
+      "trajectory": "trajectory"
+    },
+    "expected": {
+      "step": 1,
+      "generation": null,
+      "verified": false,
+      "model": null,
+      "effort": null,
+      "reason": "no-generation"
+    },
+    "source": "relay af6c029 test/agy-model.test.js and test/helpers/agy-store.js",
+    "version": "unknown",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "agy-unbound",
+    "reader": "agy-model",
+    "path": "agy-root.db",
+    "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab",
+      "step": 3,
+      "trajectory": "another"
+    },
+    "expected": {
+      "step": 3,
+      "generation": 0,
+      "verified": false,
+      "model": null,
+      "effort": null,
+      "reason": "trajectory-mismatch"
+    },
+    "source": "relay af6c029 test/agy-model.test.js and test/helpers/agy-store.js",
+    "version": "unknown",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "agy-role-root",
+    "reader": "agy-classification",
+    "path": "agy-root.db",
+    "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab"
+    },
+    "expected": {
+      "kind": "root",
+      "rootConversationId": "45d5430e-0906-4123-8123-0123456789ab"
+    },
+    "source": "relay af6c029 test/agy-conversation.test.js and test/helpers/agy-store.js",
+    "version": "unknown",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "agy-role-child",
+    "reader": "agy-classification",
+    "path": "agy-child.db",
+    "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab"
+    },
+    "expected": {
+      "kind": "subagent",
+      "rootConversationId": "11111111-2222-4333-8444-555555555555"
+    },
+    "source": "relay af6c029 test/agy-conversation.test.js and test/helpers/agy-store.js",
+    "version": "unknown",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "agy-role-unknown",
+    "reader": "agy-classification",
+    "path": "agy-unknown.db",
+    "input": {
+      "conversation": "45d5430e-0906-4123-8123-0123456789ab"
+    },
+    "expected": {
+      "kind": "unknown",
+      "rootConversationId": null
+    },
+    "source": "relay af6c029 test/agy-conversation.test.js and test/helpers/agy-store.js",
+    "version": "unknown",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "question-pilot",
+    "reader": "codex-question",
+    "path": "question-pilot.jsonl",
+    "input": {
+      "item": "call_pilot_1",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e",
+      "answer": {
+        "answers": {
+          "q_color": {
+            "answers": [
+              "Blue"
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "call": "call_pilot_1",
+      "outputCall": "call_pilot_1",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e",
+      "answer": {
+        "answers": {
+          "q_color": {
+            "answers": [
+              "Blue"
+            ]
+          }
+        }
+      },
+      "provenance": "built-in",
+      "receipt": "consumed"
+    },
+    "source": "relay af6c029 test/codex-record.test.js and test/fixtures/codex/rollout-captured-pilot.jsonl",
+    "version": "0.166.0",
+    "provenance": "observed"
+  },
+  {
+    "id": "question-mismatch",
+    "reader": "codex-question",
+    "path": "question-pilot.jsonl",
+    "input": {
+      "item": "call_pilot_1",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e",
+      "answer": {
+        "answers": {
+          "q_color": {
+            "answers": [
+              "Red"
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "call": "call_pilot_1",
+      "outputCall": "call_pilot_1",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e",
+      "answer": {
+        "answers": {
+          "q_color": {
+            "answers": [
+              "Blue"
+            ]
+          }
+        }
+      },
+      "provenance": "built-in",
+      "receipt": "mismatch"
+    },
+    "source": "relay af6c029 test/codex-record.test.js and test/fixtures/codex/rollout-captured-pilot.jsonl",
+    "version": "0.166.0",
+    "provenance": "observed"
+  },
+  {
+    "id": "question-absent",
+    "reader": "codex-question",
+    "path": "question-pilot.jsonl",
+    "input": {
+      "item": "missing",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e",
+      "answer": {
+        "answers": {
+          "q_color": {
+            "answers": [
+              "Blue"
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "call": "call_pilot_1",
+      "outputCall": "call_pilot_1",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e",
+      "answer": {
+        "answers": {
+          "q_color": {
+            "answers": [
+              "Blue"
+            ]
+          }
+        }
+      },
+      "provenance": "unidentified",
+      "receipt": "absent"
+    },
+    "source": "relay af6c029 test/codex-record.test.js and test/fixtures/codex/rollout-captured-pilot.jsonl",
+    "version": "0.166.0",
+    "provenance": "observed"
+  },
+  {
+    "id": "question-version-pinned",
+    "reader": "codex-initialize",
+    "path": "question-initialize.json",
+    "input": {
+      "index": 0,
+      "home": "/private/home"
+    },
+    "expected": {
+      "accepted": true
+    },
+    "source": "relay af6c029 test/codex-evidence.test.js and docs/evidence/codex-question-0.166.0.json",
+    "version": "0.166.0",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "question-version-changed",
+    "reader": "codex-initialize",
+    "path": "question-initialize.json",
+    "input": {
+      "index": 1,
+      "home": "/private/home"
+    },
+    "expected": {
+      "accepted": false
+    },
+    "source": "relay af6c029 test/codex-evidence.test.js and docs/evidence/codex-question-0.166.0.json",
+    "version": "0.167.0",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "question-version-unknown",
+    "reader": "codex-initialize",
+    "path": "question-initialize.json",
+    "input": {
+      "index": 2,
+      "home": "/private/home"
+    },
+    "expected": {
+      "accepted": false
+    },
+    "source": "relay af6c029 test/codex-evidence.test.js and docs/evidence/codex-question-0.166.0.json",
+    "version": "unknown",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "question-namespaced",
+    "reader": "codex-question",
+    "path": "question-namespaced.jsonl",
+    "input": {
+      "item": "call_pilot_1",
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e",
+      "answer": {
+        "answers": {
+          "q_color": {
+            "answers": [
+              "Blue"
+            ]
+          }
+        }
+      }
+    },
+    "expected": {
+      "call": "call_pilot_1",
+      "outputCall": null,
+      "turn": "01a18bd1-616e-7343-ad3b-b21336aa074e",
+      "answer": null,
+      "provenance": "other",
+      "receipt": "absent"
+    },
+    "source": "relay af6c029 test/codex-record.test.js namespaced rejection applied to the captured pilot",
+    "version": "0.166.0",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "question-route-mapped",
+    "reader": "codex-route",
+    "path": "question-route.json",
+    "input": {
+      "index": 0,
+      "option": 0
+    },
+    "expected": {
+      "accepted": true,
+      "callId": "[\"thread\",\"turn\",\"call\"]",
+      "answer": {
+        "answers": {
+          "color-id": {
+            "answers": [
+              "Blue"
+            ]
+          }
+        }
+      }
+    },
+    "source": "relay af6c029 test/routes-codex.test.js and test/helpers/codex-question.js",
+    "version": "0.166.0",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "question-route-nonblocking",
+    "reader": "codex-route",
+    "path": "question-route.json",
+    "input": {
+      "index": 1,
+      "option": 0
+    },
+    "expected": {
+      "accepted": false,
+      "callId": null,
+      "answer": null
+    },
+    "source": "relay af6c029 test/routes-codex.test.js and test/helpers/codex-question.js",
+    "version": "0.166.0",
+    "provenance": "synthetic"
+  },
+  {
+    "id": "question-route-secret",
+    "reader": "codex-route",
+    "path": "question-route.json",
+    "input": {
+      "index": 2,
+      "option": 0
+    },
+    "expected": {
+      "accepted": false,
+      "callId": null,
+      "answer": null
+    },
+    "source": "relay af6c029 test/routes-codex.test.js and test/helpers/codex-question.js",
+    "version": "0.166.0",
+    "provenance": "synthetic"
+  }
+]

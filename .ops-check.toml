@@ -1,0 +1,5 @@
+layout_allowed = [
+  # A frozen operator route composition used as test data: its native commands and
+  # subscriber argv name owner checkouts in the layout hook_routes.rules reads.
+  "tools/fixtures/hook-routes/harnesses/hook-routes.toml",
+]

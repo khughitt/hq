@@ -1,0 +1,6 @@
+# Current per-turn limits and lifecycle contract: docs/turn-pause.md.
+# Live activation requires separate user approval.
+active_seconds = 57600
+calls = 2000
+spawns = 60
+compactions = 2

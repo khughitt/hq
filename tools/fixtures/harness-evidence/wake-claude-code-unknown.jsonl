@@ -1,0 +1,7 @@
+{"type": "user", "message": {"role": "user", "content": "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_01A", "name": "Agent", "input": {}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_01A", "content": "Async agent launched. agentId: a1b2c3d4"}]}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "WAITING"}]}}
+{"type": "user", "message": {"role": "user", "content": "<task-notification><task-id>a1b2c3d4</task-id><result>5f1c0ffee0dd1234</result></task-notification>"}}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "5f1c0ffee0dd1234"}]}}
+{"type": "mystery-record"}

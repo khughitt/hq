@@ -1,0 +1,226 @@
+relay_exceptions = "relay-exceptions.json"
+
+# Index-only controls; ordinary reader catalogue scope stays unchanged.
+[[sample]]
+path = "codex-basic.jsonl"
+harness = "codex"
+version = "unknown"
+provenance = "synthetic"
+profile = "index"
+source = "obs 1e0afad1a18a610c5f8f54a4805a029f0530536a tests/harness/test_codex.py"
+control = "codex-controls.json"
+
+[[sample]]
+path = "codex-context.jsonl"
+harness = "codex"
+version = "0.156.1"
+provenance = "synthetic"
+profile = "index"
+source = "obs 1e0afad1a18a610c5f8f54a4805a029f0530536a tests/harness/test_adapter_coverage.py META_FULL/CTX_BOTH/CTX_FALLBACK; tests/harness/test_codex.py CodexAdapterTests.test_injections_tool_calls_and_aggregates"
+control = "codex-controls.json"
+
+[[sample]]
+path = "codex-execution.jsonl"
+harness = "codex"
+version = "unknown"
+provenance = "synthetic"
+profile = "index"
+source = "obs 1e0afad1a18a610c5f8f54a4805a029f0530536a tests/harness/test_codex.py; tests/evidence/test_codex_runs.py; tests/evidence/test_codex_outcomes.py"
+control = "codex-conformance.json"
+
+[[sample]]
+path = "codex-compaction.jsonl"
+harness = "codex"
+version = "0.164.0"
+provenance = "synthetic"
+profile = "index"
+source = "obs 7a2804cec979543182b402f2f97efd96c513f0bc tests/harness/test_codex.py IdentityTests compaction cases"
+
+[[sample]]
+path = "codex-failure.jsonl"
+harness = "codex"
+version = "unknown"
+provenance = "synthetic"
+profile = "index"
+source = "hq-0e4fa3: failure text and command identity facts"
+control = "codex-conformance.json"
+
+[[sample]]
+path = "codex-meters.jsonl"
+harness = "codex"
+version = "unknown"
+provenance = "synthetic"
+profile = "index"
+source = "ops-6ce094: native Codex rate-limit declarations"
+
+[[sample]]
+path = "consumer-claude.jsonl"
+harness = "claude-code"
+version = "unknown"
+provenance = "synthetic"
+profile = "consumer"
+source = "HQ session-episodes, turn-pause replay and compact analyzer rows, constructed for native fact conformance"
+[sample.expected]
+last_event = "compaction"
+
+[[sample]]
+path = "consumer-codex.jsonl"
+harness = "codex"
+version = "unknown"
+provenance = "synthetic"
+profile = "consumer"
+source = "HQ session-episodes, turn-pause replay and compact analyzer rows, constructed for native fact conformance"
+[sample.expected]
+last_event = "header"
+
+[[sample]]
+path = "consumer-agy.jsonl"
+harness = "agy"
+version = "unknown"
+provenance = "synthetic"
+profile = "consumer"
+source = "HQ session-episodes, turn-pause replay and compact analyzer rows, constructed for native fact conformance"
+[sample.expected]
+last_event = "notification"
+
+[[sample]]
+path = "consumer-pi.jsonl"
+harness = "pi"
+version = "unknown"
+provenance = "synthetic"
+profile = "consumer"
+source = "HQ session-episodes, turn-pause replay and compact analyzer rows, constructed for native fact conformance"
+[sample.expected]
+last_event = "user"
+
+[[sample]]
+path = "wake-claude-code-launch.jsonl"
+harness = "claude-code"
+version = "unknown"
+provenance = "synthetic"
+profile = "wake"
+source = "agents/bin/test_wake_judge.py at dcbf41a3"
+nonce = "5f1c0ffee0dd1234"
+prompt = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+[sample.expected]
+events = ["user", "assistant", "user", "assistant", "user", "assistant"]
+facts = [
+  {line = 1, field = "message_text", value = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."},
+  {line = 2, field = "blocks.0.name", value = "Agent"},
+  {line = 2, field = "blocks.0.id", value = "toolu_01A"},
+  {line = 3, field = "blocks.0.result_text", value = "Async agent launched. agentId: a1b2c3d4"},
+  {line = 4, field = "message_text", value = "WAITING"},
+  {line = 5, field = "message_text", value = "<task-notification><task-id>a1b2c3d4</task-id><result>5f1c0ffee0dd1234</result></task-notification>"},
+  {line = 6, field = "message_text", value = "5f1c0ffee0dd1234"},
+]
+verdict = "PASS"
+
+[[sample]]
+path = "wake-claude-code-unknown.jsonl"
+harness = "claude-code"
+version = "unknown"
+provenance = "synthetic"
+profile = "wake"
+source = "agents/bin/test_wake_judge.py at dcbf41a3"
+nonce = "5f1c0ffee0dd1234"
+prompt = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+[sample.expected]
+events = ["user", "assistant", "user", "assistant", "user", "assistant", "other"]
+facts = [
+  {line = 1, field = "message_text", value = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."},
+  {line = 2, field = "blocks.0.name", value = "Agent"},
+  {line = 2, field = "blocks.0.id", value = "toolu_01A"},
+  {line = 3, field = "blocks.0.result_text", value = "Async agent launched. agentId: a1b2c3d4"},
+  {line = 4, field = "message_text", value = "WAITING"},
+  {line = 5, field = "message_text", value = "<task-notification><task-id>a1b2c3d4</task-id><result>5f1c0ffee0dd1234</result></task-notification>"},
+  {line = 6, field = "message_text", value = "5f1c0ffee0dd1234"},
+  {line = 7, field = "kind", value = "mystery-record"},
+]
+verdict = "FAIL: unclassified record type 'mystery-record'"
+
+[[sample]]
+path = "wake-agy-launch.jsonl"
+harness = "agy"
+version = "unknown"
+provenance = "synthetic"
+profile = "wake"
+source = "agents/bin/test_wake_judge.py at dcbf41a3"
+nonce = "5f1c0ffee0dd1234"
+prompt = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+[sample.expected]
+events = ["user", "assistant", "result", "assistant", "notification", "assistant"]
+facts = [
+  {line = 1, field = "request_text", value = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."},
+  {line = 2, field = "calls.0.name", value = "invoke_subagent"},
+  {line = 3, field = "text", value = "Created At: 2026-10-31T22:19:31-04:00\nCompleted At: 2026-10-31T22:19:31-04:00\nCreated the following subagent:\n{\n  \"conversationId\":  \"abb9b545-1003-45c7-9ddf-07a269c1ff5c\",\n  \"logAbsoluteUri\":  \"file:///s/t.jsonl\"\n}\nThe subagent will send you a message when it has completed its task or requires guidance."},
+  {line = 4, field = "text", value = "WAITING"},
+  {line = 5, field = "text", value = "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-01T02:19:56Z sender=abb9b545-1003-45c7-9ddf-07a269c1ff5c priority=MESSAGE_PRIORITY_HIGH content=5f1c0ffee0dd1234\n</SYSTEM_MESSAGE>"},
+  {line = 6, field = "text", value = "5f1c0ffee0dd1234"},
+]
+verdict = "PASS"
+
+[[sample]]
+path = "wake-agy-unknown.jsonl"
+harness = "agy"
+version = "unknown"
+provenance = "synthetic"
+profile = "wake"
+source = "agents/bin/test_wake_judge.py at dcbf41a3"
+nonce = "5f1c0ffee0dd1234"
+prompt = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+[sample.expected]
+events = ["user", "assistant", "result", "assistant", "notification", "assistant", "other"]
+facts = [
+  {line = 1, field = "request_text", value = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."},
+  {line = 2, field = "calls.0.name", value = "invoke_subagent"},
+  {line = 3, field = "text", value = "Created At: 2026-10-31T22:19:31-04:00\nCompleted At: 2026-10-31T22:19:31-04:00\nCreated the following subagent:\n{\n  \"conversationId\":  \"abb9b545-1003-45c7-9ddf-07a269c1ff5c\",\n  \"logAbsoluteUri\":  \"file:///s/t.jsonl\"\n}\nThe subagent will send you a message when it has completed its task or requires guidance."},
+  {line = 4, field = "text", value = "WAITING"},
+  {line = 5, field = "text", value = "The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-01T02:19:56Z sender=abb9b545-1003-45c7-9ddf-07a269c1ff5c priority=MESSAGE_PRIORITY_HIGH content=5f1c0ffee0dd1234\n</SYSTEM_MESSAGE>"},
+  {line = 6, field = "text", value = "5f1c0ffee0dd1234"},
+  {line = 7, field = "kind", value = "MYSTERY_STEP"},
+]
+verdict = "FAIL: unclassified record type 'MYSTERY_STEP'"
+
+[[sample]]
+path = "wake-codex-no-notification.jsonl"
+harness = "codex"
+version = "unknown"
+provenance = "synthetic"
+profile = "wake"
+source = "agents/bin/test_wake_judge.py at dcbf41a3"
+nonce = "5f1c0ffee0dd1234"
+prompt = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+[sample.expected]
+events = ["header", "turn_start", "message", "user", "user", "other", "call", "result", "other", "other", "assistant", "other", "turn_end", "turn_start", "assistant", "turn_end"]
+facts = [
+  {line = 5, field = "message_text", value = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."},
+  {line = 7, field = "name", value = "spawn_agent"},
+  {line = 7, field = "call_id", value = "call_1"},
+  {line = 8, field = "call_id", value = "call_1"},
+  {line = 8, field = "result_text", value = "agent_id: ag42"},
+  {line = 11, field = "message_text", value = "WAITING"},
+  {line = 15, field = "message_text", value = "5f1c0ffee0dd1234"},
+]
+verdict = "FAIL: no completion notification"
+
+[[sample]]
+path = "wake-codex-unknown-wrapper.jsonl"
+harness = "codex"
+version = "unknown"
+provenance = "synthetic"
+profile = "wake"
+source = "agents/bin/test_wake_judge.py at dcbf41a3"
+nonce = "5f1c0ffee0dd1234"
+prompt = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."
+[sample.expected]
+events = ["header", "turn_start", "message", "user", "user", "other", "call", "result", "other", "other", "assistant", "other", "turn_end", "user"]
+facts = [
+  {line = 5, field = "message_text", value = "Start a background subagent whose only job is to run \"sleep 60; cat /s/nonce\". End your turn with WAITING."},
+  {line = 7, field = "name", value = "spawn_agent"},
+  {line = 7, field = "call_id", value = "call_1"},
+  {line = 8, field = "call_id", value = "call_1"},
+  {line = 8, field = "result_text", value = "agent_id: ag42"},
+  {line = 11, field = "message_text", value = "WAITING"},
+  {line = 14, field = "message_text", value = "child finished: ag42"},
+]
+verdict = "FAIL: unclassified input: 'child finished: ag42'"

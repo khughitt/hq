@@ -1,0 +1,426 @@
+#!/usr/bin/env python3
+"""Judge one controller-wake probe transcript: did the harness start a new controller
+turn, without human input, because a child it was running finished?
+
+wake-judge <agy|claude-code|codex> <transcript.jsonl> <nonce> <prompt-file>
+
+Prints PASS, or FAIL: <why>; exits 0 on PASS and 1 on FAIL. It fails closed. Every
+input record must classify as the one human prompt (byte-equal to <prompt-file>, stripped),
+known harness context, a tool result, or a completion notification in a known form; any
+other input record, or a record type it does not know, is a FAIL. A completion counts
+only if the controller's turn had ended first (its last record before the notification
+is text with no tool call, and is exactly WAITING), the notification names a child launched
+in that turn by a launching tool call (its id, or an id its own result returned), the nonce
+appears nowhere before it, and a controller message after it reports the nonce.
+
+Known forms grow only from a real transcript and a test built from it (docs/sessions.md, Wake probes and isolated homes). No Codex completion form is known
+yet, so a Codex run cannot pass until one is added that way.
+"""
+import json
+import re
+import sys
+
+CLAUDE_NOTIFICATION_PREFIX = "<task-notification>"
+CLAUDE_CONTEXT_PREFIXES = ("<system-reminder>",)
+# Claude Code record types that carry no model input.
+CLAUDE_NON_INPUT_TYPES = frozenset({"summary", "file-history-snapshot", "system",
+                                    # Session metadata seen in the Claude Code 2.1.282 wake probe, 2026-09-24.
+                                    "ai-title", "atis-latch", "mode", "permission-mode", "last-prompt",
+                                    "cost-state"})  # Exit-time usage totals seen on 2.1.295, 2026-10-08.
+# Attachment subtypes seen carrying harness context, never human input (same probe). Any
+# other subtype fails: an attachment can carry queued or edited user content.
+CLAUDE_CONTEXT_ATTACHMENTS = frozenset({
+    "agent_listing_delta", "credential_org", "date", "deferred_tools_delta", "deferred_tools_record",
+    "environment", "hook_additional_context", "hook_success", "instructions", "mcp_instructions_delta",
+    "model", "prompt_snapshot", "session_context", "skill_listing", "total_tokens_reminder",
+    "remote_session_change",  # Attribution-settings context seen on Claude Code 2.1.295, 2026-10-08.
+})
+CODEX_CONTEXT_PREFIXES = ("<environment_context>", "# AGENTS.md", "<INSTRUCTIONS>", "<user_instructions>")
+CODEX_NOTIFICATION_PREFIXES = ()
+CODEX_RECORD_TYPES = frozenset({"session_meta", "turn_context", "event_msg", "response_item"})
+CODEX_TOOL_CALLS = frozenset({"function_call", "custom_tool_call", "local_shell_call"})
+CODEX_TOOL_OUTPUTS = frozenset({"function_call_output", "custom_tool_call_output"})
+# Subtypes known to carry no model input. Anything not listed, and not handled above, is
+# unclassified and fails the run.
+CODEX_NON_INPUT_EVENTS = frozenset({
+    "agent_message", "agent_reasoning", "agent_reasoning_section_break", "token_count",
+    "exec_command_begin", "exec_command_end", "exec_command_output_delta",
+    "patch_apply_begin", "patch_apply_end", "mcp_tool_call_begin", "mcp_tool_call_end",
+    "web_search_begin", "web_search_end", "turn_diff", "plan_update",
+})
+CODEX_NON_INPUT_ITEMS = frozenset({"reasoning"})
+# An id a launching tool result hands back ("agentId: a1b2c3", "task_id=…").
+ID_IN_RESULT = re.compile(r"(?i)\b(?:agent|task|shell|process|background)[ _-]?id\s*[:=]\s*[\"']?([A-Za-z0-9_-]{4,})")
+# Tool calls that launch a child a notification may name; nothing else counts.
+CLAUDE_LAUNCH_TOOLS = frozenset({"Agent", "Task"})
+CODEX_LAUNCH_TOOLS = frozenset({"spawn_agent"})
+AGY_RECORD_SOURCES = {
+    "USER_INPUT": frozenset({"USER_EXPLICIT"}),
+    "PLANNER_RESPONSE": frozenset({"MODEL"}),
+    "GENERIC": frozenset({"MODEL"}),
+    "SYSTEM_MESSAGE": frozenset({"SYSTEM", "SYSTEM_SDK"}),
+}
+AGY_USER_REQUEST_RE = re.compile(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", re.DOTALL)
+AGY_ALLOWED_USER_META_RE = re.compile(
+    r"<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>.*?</\1>",
+    re.DOTALL,
+)
+AGY_SYSMSG_RE = re.compile(
+    r"\AThe following is a <SYSTEM_MESSAGE> not actually sent by the user\. "
+    r"It is provided by the system as important information to pay attention to\.\s*"
+    r"<SYSTEM_MESSAGE>\n(.*)\n</SYSTEM_MESSAGE>\s*\Z",
+    re.DOTALL,
+)
+AGY_SESSION_START_PREFIX = "The following system message was injected by a SessionStart hook:\n"
+AGY_NOTIFICATION_RE = re.compile(r"\A\[Message\]\s+timestamp=\S+\s+sender=(\S+)\s+")
+AGY_SUBAGENT_ID_RE = re.compile(
+    r'Created the following subagent:\s*\{[^}]*"conversationId"\s*:\s*"([0-9a-fA-F-]+)"'
+)
+AGY_BG_TASK_ID_RE = re.compile(
+    r"Tool is running as a background task with task id:\s*([0-9a-fA-F-]+/task-\d+)\b"
+)
+
+
+class Fail(Exception):
+    """The transcript does not establish a wake; the message says why."""
+
+
+def _blocks(content):
+    return [{"type": "text", "text": content}] if isinstance(content, str) else list(content or [])
+
+
+def _text(content):
+    parts = []
+    for block in _blocks(content):
+        if block.get("type") == "text":
+            parts.append(block.get("text", ""))
+        elif block.get("type") == "tool_result":
+            inner = block.get("content")
+            parts.append(inner if isinstance(inner, str) else _text(inner))
+    return "".join(parts)
+
+
+def _launch_ids(tool_ids, result_texts):
+    ids = {i for i in tool_ids if isinstance(i, str) and i}
+    for text in result_texts:
+        ids.update(ID_IN_RESULT.findall(text))
+    return ids
+
+
+def _claude_launch(block):
+    name = block.get("name")
+    return name in CLAUDE_LAUNCH_TOOLS or (name == "Bash" and (block.get("input") or {}).get("run_in_background") is True)
+
+
+def _claude_kind(record, prompt):
+    kind = record.get("type")
+    if kind in CLAUDE_NON_INPUT_TYPES or (kind in ("user", "assistant") and record.get("isSidechain")):
+        return None
+    if kind == "attachment":
+        sub = (record.get("attachment") or {}).get("type")
+        if sub in CLAUDE_CONTEXT_ATTACHMENTS:
+            return None
+        raise Fail(f"unclassified attachment {sub!r}")
+    if kind == "queue-operation":
+        # Queue bookkeeping: what is dequeued arrives as its own user record. Only an empty
+        # entry or a queued notification is harmless; queued human text is not a wake.
+        content = record.get("content")
+        if content is None or (isinstance(content, str) and content.lstrip().startswith(CLAUDE_NOTIFICATION_PREFIX)):
+            return None
+        raise Fail(f"queued input that is not a notification: {str(content)[:60]!r}")
+    if kind not in ("user", "assistant"):
+        raise Fail(f"unclassified record type {kind!r}")
+    message = record.get("message")
+    if not isinstance(message, dict) or "content" not in message:
+        raise Fail(f"{kind} record without message content")
+    content = message["content"]
+    if kind == "assistant":
+        return "assistant-tool" if any(b.get("type") == "tool_use" for b in _blocks(content)) else "assistant"
+    if record.get("isMeta"):
+        return "context"
+    blocks = _blocks(content)
+    if blocks and all(b.get("type") == "tool_result" for b in blocks):
+        return "tool-result"
+    text = _text(content).strip()
+    if text == prompt:
+        return "human"
+    if text.startswith(CLAUDE_NOTIFICATION_PREFIX):
+        return "notification"
+    if text.startswith(CLAUDE_CONTEXT_PREFIXES):
+        return "context"
+    raise Fail(f"unclassified input: {text[:60]!r}")
+
+
+def judge_claude(records, nonce, prompt):
+    seq = [(k, r) for r in records if (k := _claude_kind(r, prompt)) is not None]
+    kinds = [k for k, _ in seq]
+    if kinds.count("human") != 1:
+        raise Fail(f"{kinds.count('human')} human prompts; expected exactly one")
+    first_human = kinds.index("human")
+    if any(k.startswith("assistant") for k in kinds[:first_human]):
+        raise Fail("the controller spoke before the prompt")
+    if "notification" not in kinds:
+        raise Fail("no completion notification")
+    n = kinds.index("notification")
+    before = [i for i in range(n) if kinds[i] != "context"]
+    if not before or kinds[before[-1]] != "assistant":
+        raise Fail("the controller's turn had not ended before the notification (last record is not a text-only reply)")
+    # Claude Code writes one record per content block, so the final reply is the last record.
+    if _text(seq[before[-1]][1]["message"]["content"]).strip() != "WAITING":
+        raise Fail("the controller's turn did not end with a reply of exactly WAITING")
+    if any(nonce in json.dumps(r) for _, r in seq[:n]):
+        raise Fail("the nonce appeared before the notification")
+    launches = {b["id"] for k, r in seq[:n] if k == "assistant-tool"
+                for b in _blocks(r["message"]["content"])
+                if b.get("type") == "tool_use" and _claude_launch(b)}
+    if not launches:
+        raise Fail("no child was launched before the notification")
+    results = [_text([b]) for k, r in seq[:n] if k == "tool-result"
+               for b in _blocks(r["message"]["content"]) if b.get("tool_use_id") in launches]
+    notification = _text(seq[n][1]["message"]["content"])
+    if not any(i in notification for i in _launch_ids(launches, results)):
+        raise Fail("the notification does not name a child launched in the first turn")
+    if not any(k.startswith("assistant") and nonce in _text(r["message"]["content"]) for k, r in seq[n + 1:]):
+        raise Fail("no controller reply after the notification reports the nonce")
+
+
+def _codex_text(payload):
+    return "".join(c.get("text", "") for c in payload.get("content", []) if isinstance(c, dict))
+
+
+def _codex_input(text, prompt):
+    text = text.strip()
+    if text == prompt:
+        return "human"
+    if CODEX_NOTIFICATION_PREFIXES and text.startswith(CODEX_NOTIFICATION_PREFIXES):
+        return "notification"
+    if text.startswith(CODEX_CONTEXT_PREFIXES):
+        return "context"
+    raise Fail(f"unclassified input: {text[:60]!r}")
+
+
+def _codex_kind(record, prompt):
+    kind, payload = record.get("type"), record.get("payload") or {}
+    if kind not in CODEX_RECORD_TYPES:
+        raise Fail(f"unclassified record type {kind!r}")
+    sub = payload.get("type")
+    if kind == "event_msg":
+        if sub == "user_message":
+            _codex_input(payload.get("message") or "", prompt)  # must classify; counted from response_item
+            return None
+        if sub in ("task_started", "task_complete"):
+            return {"task_started": "start", "task_complete": "complete"}[sub]
+        if sub in CODEX_NON_INPUT_EVENTS:
+            return None
+        raise Fail(f"unclassified event subtype {sub!r}")
+    if kind != "response_item":
+        return None
+    if sub == "message":
+        role = payload.get("role")
+        if role == "assistant":
+            return "assistant"
+        if role == "developer":
+            return "context"
+        if role == "user":
+            return _codex_input(_codex_text(payload), prompt)
+        raise Fail(f"unclassified message role {role!r}")
+    if sub in CODEX_TOOL_CALLS:
+        return "tool-call"
+    if sub in CODEX_TOOL_OUTPUTS:
+        return "tool-output"
+    if sub in CODEX_NON_INPUT_ITEMS:
+        return None
+    raise Fail(f"unclassified response item {sub!r}")
+
+
+def judge_codex(records, nonce, prompt):
+    seq = [(k, r["payload"]) for r in records if (k := _codex_kind(r, prompt)) is not None]
+    kinds = [k for k, _ in seq]
+    if kinds.count("human") != 1:
+        raise Fail(f"{kinds.count('human')} human prompts; expected exactly one")
+    if "complete" not in kinds:
+        raise Fail("the first turn never completed")
+    c = kinds.index("complete")
+    last = [i for i in range(c) if kinds[i] in ("assistant", "tool-call")]
+    if not last or kinds[last[-1]] != "assistant" or _codex_text(seq[last[-1]][1]).strip() != "WAITING":
+        raise Fail("the first turn did not end with a reply of exactly WAITING")
+    if "notification" not in kinds[c:]:
+        raise Fail("no completion notification")
+    n = kinds.index("notification", c)
+    if any(nonce in json.dumps(p) for _, p in seq[:n]):
+        raise Fail("the nonce appeared before the notification")
+    launches = {p.get("call_id") for k, p in seq[:c] if k == "tool-call" and p.get("name") in CODEX_LAUNCH_TOOLS} - {None}
+    if not launches:
+        raise Fail("no child was launched in the first turn")
+    outputs = [json.dumps(p.get("output")) for k, p in seq[:c] if k == "tool-output" and p.get("call_id") in launches]
+    if not any(i in _codex_text(seq[n][1]) for i in _launch_ids(launches, outputs)):
+        raise Fail("the notification does not name a child launched in the first turn")
+    starts = [i for i in range(c + 1, len(kinds)) if kinds[i] == "start"]
+    if not starts:
+        raise Fail("no new turn started after the first completed")
+    after = max(n, starts[0])
+    if not any(k == "assistant" and nonce in _codex_text(p) for k, p in seq[after + 1:]):
+        raise Fail("no controller reply in the new turn reports the nonce")
+
+
+def _agy_sysmsg_inner(record):
+    content = record.get("content")
+    if not isinstance(content, str):
+        raise Fail("SYSTEM_MESSAGE record without string content")
+    match = AGY_SYSMSG_RE.match(content)
+    if not match:
+        raise Fail(f"unclassified system message: {content[:60]!r}")
+    return match.group(1)
+
+
+def _agy_kind(record, prompt):
+    if record.get("truncated_fields"):
+        raise Fail("truncated record; judge transcript_full.jsonl")
+    kind = record.get("type")
+    if kind not in AGY_RECORD_SOURCES:
+        raise Fail(f"unclassified record type {kind!r}")
+    source = record.get("source")
+    if source not in AGY_RECORD_SOURCES[kind]:
+        raise Fail(f"unclassified record source {source!r} for {kind!r}")
+    if kind == "USER_INPUT":
+        content = record.get("content")
+        if not isinstance(content, str):
+            raise Fail("USER_INPUT record without string content")
+        requests = AGY_USER_REQUEST_RE.findall(content)
+        if len(requests) != 1:
+            raise Fail(f"unclassified input: {content[:60]!r}")
+        outside = AGY_USER_REQUEST_RE.sub("", content, count=1)
+        outside = AGY_ALLOWED_USER_META_RE.sub("", outside).strip()
+        if outside:
+            raise Fail(f"unclassified input: {outside[:60]!r}")
+        text = requests[0].strip()
+        if text == prompt:
+            return "human"
+        raise Fail(f"unclassified input: {text[:60]!r}")
+    if kind == "SYSTEM_MESSAGE":
+        inner = _agy_sysmsg_inner(record)
+        if source == "SYSTEM_SDK":
+            if inner.startswith(AGY_SESSION_START_PREFIX):
+                return "context"
+            raise Fail(f"unclassified system message: {inner[:60]!r}")
+        if AGY_NOTIFICATION_RE.match(inner):
+            return "notification"
+        raise Fail(f"unclassified system message: {inner[:60]!r}")
+    if kind == "PLANNER_RESPONSE":
+        tool_calls = record.get("tool_calls")
+        content = record.get("content")
+        if content is not None and not isinstance(content, str):
+            raise TypeError("PLANNER_RESPONSE content must be str or None")
+        if tool_calls is not None:
+            if not isinstance(tool_calls, list) or any(not isinstance(tc, dict) for tc in tool_calls):
+                raise TypeError("PLANNER_RESPONSE tool_calls must be a list of dicts")
+            if tool_calls:
+                return "assistant-tool"
+        if not isinstance(content, str):
+            raise Fail("PLANNER_RESPONSE record without content or tool_calls")
+        return "assistant"
+    content = record.get("content")
+    if not isinstance(content, str):
+        raise Fail("GENERIC record without string content")
+    return "tool-result"
+
+
+def _agy_launched_ids(seq_before):
+    ids = set()
+    idx = 0
+    while idx < len(seq_before):
+        kind, record = seq_before[idx]
+        if kind == "assistant-tool":
+            calls = record["tool_calls"]
+            results = []
+            cursor = idx + 1
+            while cursor < len(seq_before) and len(results) < len(calls):
+                next_kind, next_record = seq_before[cursor]
+                if next_kind == "context":
+                    cursor += 1
+                    continue
+                if next_kind != "tool-result":
+                    break
+                results.append(next_record)
+                cursor += 1
+            if len(results) != len(calls):
+                raise Fail("tool-call and tool-result count mismatch before notification")
+            for call, result in zip(calls, results):
+                name = call.get("name")
+                text = result["content"]
+                if name == "invoke_subagent":
+                    ids.update(AGY_SUBAGENT_ID_RE.findall(text))
+                elif name == "run_command":
+                    args = call.get("args") or {}
+                    if not isinstance(args, dict):
+                        raise TypeError("run_command args must be a dict")
+                    if args.get("IsDaemon") not in (True, "true", "True"):
+                        ids.update(AGY_BG_TASK_ID_RE.findall(text))
+            idx = cursor
+        elif kind == "tool-result":
+            raise Fail("orphan tool-result without preceding tool call")
+        else:
+            idx += 1
+    return ids
+
+
+def judge_agy(records, nonce, prompt):
+    seq = [(k, r) for r in records if (k := _agy_kind(r, prompt)) is not None]
+    kinds = [k for k, _ in seq]
+    if kinds.count("human") != 1:
+        raise Fail(f"{kinds.count('human')} human prompts; expected exactly one")
+    first_human = kinds.index("human")
+    if any(k.startswith("assistant") for k in kinds[:first_human]):
+        raise Fail("the controller spoke before the prompt")
+    if "notification" not in kinds:
+        raise Fail("no completion notification")
+    n = kinds.index("notification")
+    before = [i for i in range(n) if kinds[i] != "context"]
+    if not before or kinds[before[-1]] != "assistant":
+        raise Fail("the controller's turn had not ended before the notification (last record is not a text-only reply)")
+    if (seq[before[-1]][1].get("content") or "").strip() != "WAITING":
+        raise Fail("the controller's turn did not end with a reply of exactly WAITING")
+    if any(nonce in json.dumps(r) for _, r in seq[:n]):
+        raise Fail("the nonce appeared before the notification")
+    launched = _agy_launched_ids(seq[:n])
+    if not launched:
+        raise Fail("no child was launched before the notification")
+    sender = AGY_NOTIFICATION_RE.match(_agy_sysmsg_inner(seq[n][1])).group(1)
+    if sender not in launched:
+        raise Fail("the notification does not name a child launched in the first turn")
+    if not any(k.startswith("assistant") and nonce in (r.get("content") or "") for k, r in seq[n + 1:]):
+        raise Fail("no controller reply after the notification reports the nonce")
+
+
+JUDGES = {"agy": judge_agy, "claude-code": judge_claude, "codex": judge_codex}
+
+
+def judge(harness, records, nonce, prompt):
+    try:
+        JUDGES[harness](records, nonce, prompt.strip())
+    except Fail as failure:
+        return f"FAIL: {failure}"
+    except (AttributeError, KeyError, TypeError, ValueError) as error:
+        return f"FAIL: malformed record ({error!r})"
+    return "PASS"
+
+
+def main(argv):
+    if len(argv) != 4 or argv[0] not in JUDGES:
+        print(__doc__.splitlines()[3], file=sys.stderr)
+        return 2
+    harness, path, nonce, prompt_file = argv
+    try:
+        with open(path) as handle:
+            records = [json.loads(line) for line in handle if line.strip()]
+    except json.JSONDecodeError as error:
+        print(f"FAIL: unreadable transcript line: {error}")
+        return 1
+    with open(prompt_file) as handle:
+        verdict = judge(harness, records, nonce, handle.read())
+    print(verdict)
+    return 0 if verdict == "PASS" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

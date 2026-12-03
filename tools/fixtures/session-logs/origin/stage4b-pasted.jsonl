@@ -1,0 +1,1 @@
+{"type": "user", "timestamp": "2026-01-01T00:00:03Z", "sessionId": "session-a", "origin": {"kind": "human"}, "message": {"content": [{"type": "text", "text": "<pasted_content>\nfixture\n</pasted_content>"}]}}

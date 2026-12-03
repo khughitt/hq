@@ -1,0 +1,1460 @@
+# Capability facts: what each harness has been shown to do, and where that is recorded.
+# Read only through tools/harness-facts (a command, or a module). Edit in a worktree.
+# Re-probing: docs/harness-capabilities.md, "Re-probing a fact". Design: records@261a2e0bd94ebd1871ccaa9b15d5014ba8484375:hq/docs/specs/2026-10-06-residue-design.md §4.
+schema = 1
+
+[facts.controller-wake]
+type = "boolean"
+description = "The harness starts a new controller turn, without human input, when a child it runs finishes."
+probe = "agents/bin/wake-judge"
+
+[facts.controller-wake.harness.agy]
+status = "probed"
+value = true
+version = "1.4.12"
+date = 2026-10-31
+evidence = "hq-e72097"
+note = "Both child kinds woke the controller in isolated interactive terminal sessions on agy 1.4.12; wake-judge agy reported PASS on both compact and full transcripts. In each run the controller launched the child, replied WAITING, and fired Stop with executionNum 0 and fullyIdle false; when the child finished, agy appended a SYSTEM SYSTEM_MESSAGE ([Message] timestamp=... sender=<child-id> ...), woke the controller without human input, and the controller replied with the nonce before firing Stop with fullyIdle true."
+
+[facts.controller-wake.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.295"
+date = 2026-10-08
+evidence = "hq-b2515c"
+note = "Both child kinds woke in isolated interactive sessions on Claude Code 2.1.295; wake-judge PASS for each final transcript. The judge learned the harness-generated remote_session_change context attachment and exit-time cost-state usage metadata. Evidence and raw transcript references are recorded on hq-b2515c."
+
+[facts.controller-wake.harness.codex]
+status = "probed"
+value = false
+version = "0.156.1"
+date = 2026-09-24
+evidence = "tack-00ccb6"
+note = "Neither child kind woke the controller: for each, the turn ended, the child finished, and no new turn began within 170 seconds, in the terminal interface. A bounded observation, not a judge verdict: the judge knows no Codex completion form."
+
+[facts.controller-wake.harness.pi]
+status = "probed"
+value = false
+version = "1.1.0"
+date = 2026-11-26
+evidence = "hq-86a34e"
+note = "Neither child kind woke the controller. Shell: in RPC mode against a loopback Anthropic fixture (synthetic key, scratch home, no network), a bash call backgrounded a 2 s delayed marker write with its streams redirected and returned at once; the turn replied WAITING and settled (agent_settled) before the child finished; after the marker appeared, 10 s passed with no RPC event and no model request (two requests in the run). Subagent: pi 1.1.0 has no built-in child-conversation tool (child-conversations false, hq-57132d). A bounded observation, not a wake-judge verdict: the judge knows no pi completion form. Probe: harnesses/pi/probes/capability-probe.mjs; portable verdicts: hq-86a34e files:pi-1.1.0-capability-observations-r2.jsonl."
+
+[facts.controller-wake-kinds]
+type = "set"
+description = "The kinds of child for which a wake was shown, as Claude Code's Stop input names them in `type`: shell is a background command, subagent a subagent."
+probe = "agents/bin/wake-judge"
+
+[facts.controller-wake-kinds.harness.agy]
+status = "probed"
+value = ["shell", "subagent"]
+version = "1.4.12"
+date = 2026-10-31
+evidence = "hq-e72097"
+note = "In isolated interactive terminal sessions on agy 1.4.12, a non-daemon background run_command (WaitMsBeforeAsync 500, IsDaemon false, sender <conversationId>/task-<N>) and an invoke_subagent child (TypeName self, sender <childConversationId>) each woke the controller (wake-judge agy PASS). In an isolated interactive terminal session, a daemon run_command (IsDaemon true) reported fullyIdle true on Stop while still running; whether a finishing daemon emits a completion wake was not probed."
+
+[facts.controller-wake-kinds.harness.claude-code]
+status = "probed"
+value = ["shell", "subagent"]
+version = "2.1.295"
+date = 2026-10-08
+evidence = "hq-b2515c"
+note = "A background command and a background subagent each woke the controller in isolated interactive sessions (wake-judge PASS). The headless Stop capture also names their types shell and subagent."
+
+[facts.controller-wake-kinds.harness.codex]
+status = "probed"
+value = []
+version = "0.156.1"
+date = 2026-09-24
+evidence = "tack-00ccb6"
+note = "Both kinds were run, in the terminal interface, and neither woke."
+
+[facts.controller-wake-kinds.harness.pi]
+status = "probed"
+value = []
+version = "1.1.0"
+date = 2026-11-26
+evidence = "hq-86a34e"
+note = "A backgrounded shell child finished without waking the settled RPC turn; pi 1.1.0 has no built-in subagent to run. See controller-wake."
+
+[facts.idle-wait-kinds]
+type = "set"
+description = "The kinds of child (shell: a background command; subagent) on which a controller waited 30 minutes making no model calls of its own until the child finished. The controller's context is then resent only when it wakes (one or two calls per wake), not once per poll; a subagent child may still spend calls of its own."
+
+[facts.idle-wait-kinds.harness.agy]
+status = "probed"
+value = ["shell", "subagent"]
+version = "1.5.17"
+date = 2026-11-25
+evidence = "hq-45aaf4; hq-46ed26"
+note = "Interactive TUI against a loopback Gemini fixture, dummy key, scratch home and loopback-only network namespace. After 90 s pilots, one 1800 s background run_command (WaitMsBeforeAsync 500, IsDaemon false) and one invoke_subagent self whose child backgrounded that command. No requests during either wait after WAITING; shell completion woke the controller once, and child shell completion woke the child, whose has-gone-idle notice woke the parent once. Both parents returned the command's nonce. Four fixture requests total for shell (including a startup title request), seven for subagent. Parent wake request bodies: 44000 and 44011 bytes; these are request sizes, not token/cache measurements. Usage is synthetic; wake-call-cached remains at its earlier account-backed observation. No limit reached; waits beyond 1800 s not tested. Portable native traces and reusable driver: hq-45aaf4 files:wait-evidence.json."
+
+[facts.idle-wait-kinds.harness.claude-code]
+status = "probed"
+value = ["shell", "subagent"]
+version = "2.1.325"
+date = 2026-11-16
+evidence = "hq-46ed26"
+note = "Isolated interactive sessions, one 1800 s job per kind, small default context (about 77k tokens). Shell (Bash run_in_background, timeout 2400000): no controller call for 30 minutes, then two at the wake (read the output file, answer): 154434 tokens read from cache, 636 written. Subagent (Agent): the controller's brief told the child a foreground Bash would time out, so the child backgrounded the command, ended its turn and made no calls until its own shell woke it 30 minutes later. That first child turn end woke the controller about 9 s in (one call, replying not finished), and the child's answer woke it again (one call). So 0 calls per hour of waiting, plus one early wake for a subagent that waits on its own shell. Longest single wait: background Bash defaults to 1800000 ms and is capped at 7200000 ms (constants read from the 2.1.325 binary, not run to the cap); Monitor caps at 1800000 ms per its tool documentation (not run)."
+
+[facts.idle-wait-kinds.harness.codex]
+status = "probed"
+value = ["subagent"]
+version = "0.169.0"
+date = 2026-11-16
+evidence = "hq-46ed26; hq-9f547b"
+note = "Isolated interactive sessions, one 1800 s job per kind, small default context (about 14k tokens). Subagent (route A): after issuing one wait_agent (timeout_ms 3600000, its documented maximum) the controller made no call for 30 minutes, then one to answer. The child polled: 10 calls in 30 minutes (about 20 an hour; 139264 tokens read from cache, 17342 not), mostly 300000 ms waits (write_stdin inside an exec cell with the @exec yield_time_ms pragma; one through the wait tool). Shell: by default the controller cannot end its turn and be woken (controller-wake, probed on 0.156.1), so it polls. The direct control asked for a 300000 ms write_stdin without the pragma, got control back after about 30 s, then polled with 60000 ms waits: 37 calls in 30 minutes (about 74 an hour; 546304 tokens read from cache, 24536 not, so 96% cached). At 300000 ms polls that is 12 an hour. Shell is not listed for default settings, and the non-default routes hq-9f547b found were run for 15 minutes, not the 30 this fact requires: long-shell-wait (raised background_terminal_max_timeout and an @exec pragma: one call per wait) and external-wake (a detached watcher that queues a message, outside the workspace-write sandbox: no calls while waiting)."
+
+[facts.wake-call-cached]
+type = "boolean"
+description = "After the controller has waited 30 minutes without model calls, its first model call after the wait (a new turn's wake, or the call after a blocking wait returns) reads the earlier context from the provider's prompt cache rather than sending it as uncached input."
+
+[facts.wake-call-cached.harness.agy]
+status = "probed"
+value = false
+version = "1.5.9"
+date = 2026-11-16
+evidence = "hq-46ed26"
+note = "One 30-minute run per kind. Both wake calls recorded cache_read_tokens 0 and the whole context as input_tokens (10713 shell, 11427 subagent), where the WAITING call just before each wait read about 8k from cache. A waiting subagent's own wake was also uncached. Waits longer than 30 minutes were not run."
+
+[facts.wake-call-cached.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.325"
+date = 2026-11-16
+evidence = "hq-46ed26"
+note = "One 30-minute run per kind, subscription login. The controller's wake calls read about 77k tokens from cache and wrote under 600. A subagent's wake from its own 30-minute shell wait was not cached (cache_read 0, cache_write 67214): its requests appear to use a shorter cache lifetime. Waits longer than 30 minutes were not run, so a cached wake after one hour or more is not established."
+
+[facts.wake-call-cached.harness.codex]
+status = "probed"
+value = true
+version = "0.169.0"
+date = 2026-11-16
+evidence = "hq-46ed26"
+note = "Route A, one 30-minute run: the controller's first call after wait_agent returned read 13952 of 14264 input tokens from cache. The polling child's calls five minutes apart were also cached. Waits longer than 30 minutes were not run."
+
+[facts.long-shell-wait]
+type = "boolean"
+description = "With the settings the note names, one shell wait call blocked on a background command for more than 5 minutes and returned when the command finished, so a controller that polls its own command spends one model call per wait rather than one per 5-minute poll. The controller's context is still resent once per wait; only the poll count drops."
+
+[facts.long-shell-wait.harness.codex]
+status = "probed"
+value = true
+version = "0.169.0"
+date = 2026-11-16
+evidence = "hq-9f547b"
+note = "Isolated interactive session, one 900 s job, small default context (about 14k tokens). Two limits must both be lifted: the config setting background_terminal_max_timeout (config.toml, default 300000 ms), which bounds write_stdin, and, in code mode, the exec cell's own yield (about 30 s by default), which the first-line pragma `// @exec: {\"yield_time_ms\": N}` lifts. The pragma is not a setting: the prompt told the model to write it in each waiting cell, and it did so in all 4 such cells. With background_terminal_max_timeout = 3600000 and a cell carrying that pragma and an empty write_stdin with yield_time_ms 3600000, the wait was one call that returned after 895.6 s with the output; the answering call after it read 14080 of 14267 input tokens from cache. With the same prompt at the default timeout, write_stdin returned at 300.0 s, 300.0 s and then 288.3 s with the output: 3 waits for the 15 minutes. Without the pragma (90 s pilot) the cell yielded at 31 s and the model fell back to wait-tool polls of 1 to 60 s. The ceiling is the configured 3600000 ms; waits beyond 15 minutes, a long wait-tool call after the cell yields without the pragma, the code_mode.default_exec_yield_time_ms setting, and the built-in awaiter agent role (background_terminal_max_timeout 3600000) were not probed."
+
+[facts.external-wake]
+type = "boolean"
+description = "A message queued from outside the session, by a command rather than the terminal, starts a new turn in an idle interactive controller without human input. Unlike controller-wake, the wake comes from an external command, not from a child the harness runs. With the settings the note names, a detached watcher can then end the controller's wait when a job finishes, so the controller makes no model calls while it waits."
+
+[facts.external-wake.harness.codex]
+status = "probed"
+value = true
+version = "0.169.0"
+date = 2026-11-16
+evidence = "hq-9f547b"
+note = "Sandbox: a watcher the controller starts under the default sandbox_mode workspace-write did not survive its sleep (90 s pilot: empty log, no output file, no surviving process; presumably the sandbox reaps the exec call's descendants when it returns), though the same queue command fired from outside the sandbox woke that idle session. The 900 s run used danger-full-access. Isolated interactive TUI session, small default context (about 14k tokens). The controller started a detached watcher (setsid nohup sh -c 'sleep 900; ...; codex queue --thread \"$CODEX_THREAD_ID\" --message ... --resume'), replied WAITING and ended its turn. It made no call for 15 minutes. The queued turn started within about 0.1 s of the queue command (task_started with turn_trigger queue) and its first model output came about 3 s later; the turn took two calls (reading the result file, answering). The first read 13952 of 17873 input tokens from cache: the woken turn's first call carried about 3.9k uncached input tokens in each of the three queue runs (about 4.1k for the whole wake), as the new turn resends turn-start context, where the long-shell-wait answering call carried 187. A failed --resume was not observed (openai/codex#61773 reports one can still exit 0). Waits beyond 15 minutes and idle-thread unloading (thread_unload_delay_secs) were not probed."
+
+[facts.hook-stop-continue]
+type = "boolean"
+description = "A Stop hook can continue the current turn and pass its reason to the model."
+
+[facts.hook-stop-continue.harness.agy]
+status = "probed"
+value = true
+version = "1.5.13"
+date = 2026-11-19
+evidence = "hq-d1dd06; files:agy-1.5.13-hooks.json"
+note = "In an isolated interactive terminal session with a loopback model endpoint, one continue reply at executionNum 0 put its reason in the next model request. The same turn then fired Stop with executionNum 1."
+
+[facts.hook-stop-execution-num-resets]
+type = "boolean"
+description = "After a Stop continuation, the next human turn in the same conversation starts its Stop execution counter at zero."
+
+[facts.hook-stop-execution-num-resets.harness.agy]
+status = "probed"
+value = true
+version = "1.5.13"
+date = 2026-11-19
+evidence = "hq-d1dd06; files:agy-1.5.13-hooks.json"
+note = "In an isolated interactive terminal session with a loopback model endpoint, turn one emitted 0 then 1. Turn two and its shell-child wake each emitted 0 with the same conversationId."
+
+[facts.hook-stop-termination-samples]
+type = "set"
+description = "Observed Stop fields as case=terminationReason,fullyIdle. An absent sample means no Stop was observed for that case."
+
+[facts.hook-stop-termination-samples.harness.agy]
+status = "probed"
+value = [
+    "normal=NO_TOOL_CALL,true",
+    "continuation=NO_TOOL_CALL,true",
+    "shell-in-flight=NO_TOOL_CALL,false",
+    "shell-wake=NO_TOOL_CALL,true",
+    "escape-before-model-response=absent",
+]
+version = "1.5.13"
+date = 2026-11-19
+evidence = "hq-d1dd06; files:agy-1.5.13-hooks.json"
+note = "In an isolated interactive terminal session with a loopback model endpoint, Escape visibly interrupted a turn with its first model response held. No Stop arrived in 12 seconds, so there were no cancellation field values for that case. Other cancellation stages remain unobserved."
+
+[facts.hook-system-message-injection]
+type = "set"
+description = "Native hook events shown to deliver a hook-supplied system message into the following model invocation."
+
+[facts.hook-system-message-injection.harness.agy]
+status = "probed"
+value = ["SessionStart", "PreInvocation"]
+version = "1.5.13"
+date = 2026-11-19
+evidence = "hq-d1dd06; files:agy-1.5.13-hooks.json"
+note = "In an isolated interactive terminal session with a loopback model endpoint, each injectSteps systemMessage marker reached the first main model request. Both remained present when the next turn requested a shell command. Native request-review with an explicit command ask rule still prompted, and the command started after one-time approval."
+
+[facts.stop-input-in-flight-statuses]
+type = "set"
+description = "The statuses Claude Code's Stop input gives, in background_tasks, to work that is still to finish."
+
+[facts.stop-input-in-flight-statuses.harness.agy]
+status = "unknown"
+note = "agy 1.4.12's Stop JSON payload has no background_tasks array or per-task status strings (probed in both headless agy -p and interactive terminal sessions on hq-e72097); instead agy sends boolean fullyIdle, which was false while a non-daemon background run_command or invoke_subagent child ran and true once they finished (and true while an IsDaemon true command remained running)."
+
+[facts.stop-input-in-flight-statuses.harness.claude-code]
+status = "probed"
+value = ["running", "pending"]
+version = "2.1.295"
+date = 2026-10-08
+evidence = "hq-b2515c; ops-ed76fe"
+note = "The headless Claude Code 2.1.295 Stop capture lists both shell and subagent as running. pending was not observed; it remains supported only by the guard review in ops-ed76fe. The value is unchanged, and this refresh does not newly verify pending."
+
+[facts.model-pick-event]
+type = "boolean"
+description = "A hook event fires when the session's model is picked, after the pick is written to the user settings file."
+
+[facts.model-pick-event.harness.claude-code]
+status = "probed"
+value = false
+version = "2.1.296"
+date = 2026-10-10
+evidence = "hq-f51af7"
+note = "PostModelSwitch ran before the settings write: Sonnet to Opus logged model=sonnet; Sonnet to Default also logged model=sonnet before it was removed. Opus to Default resolved to the same model and fired no event."
+
+[facts.model-pick-event.harness.codex]
+status = "unknown"
+note = "Codex has no model-picker hook event; Stop is the nearest. Not probed as a hook."
+
+[facts.model-reset-clears-pick]
+type = "boolean"
+description = "Picking the default model through the harness's picker leaves the user settings file with none of the model fields the clean filter drops."
+
+[facts.model-reset-clears-pick.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.296"
+date = 2026-10-10
+evidence = "hq-f51af7"
+note = "Choosing Default removed model from scratch settings.json and left no modelSettings, both after Opus and after Sonnet."
+
+[facts.model-reset-clears-pick.harness.codex]
+status = "probed"
+value = false
+version = "0.162.1"
+date = 2026-10-10
+evidence = "hq-f51af7"
+note = "Changing to GPT-6-Astra, changing its effort to high, and selecting the medium default reasoning level all retained model and model_reasoning_effort. The model picker offered no default or reset entry."
+
+[facts.answer-hook-terminal]
+type = "boolean"
+description = "In an interactive terminal session, a PreToolUse hook that blocks until an answer arrives from outside the terminal can answer the harness's question tool, and the same turn continues with that answer."
+
+[facts.answer-hook-terminal.harness.agy]
+status = "probed"
+value = false
+version = "1.4.12"
+date = 2026-10-31
+evidence = "hq-e72097"
+note = "In an interactive terminal session on agy 1.4.12, PreToolUse fired on ask_question, blocked until an outside signal file arrived, and returned allow with overwrite setting answers for the asked question. agy prefixed the tool output with 'A pre-tool hook changed the arguments of this tool call before it ran. Changed: answers.' and still opened the interactive TUI question card, blocking until Esc dismissed it with 'A1: User Skipped': PreToolUse overwrite mutates toolCall.args before execution and cannot answer ask_question."
+
+[facts.answer-hook-terminal.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.296"
+date = 2026-10-11
+evidence = "hq-d85ede"
+note = "AskUserQuestion; the hook returned allow with updatedInput echoing questions plus an answers map. Answered after 240 s, 660 s and 2100 s (35 min) with an explicit hook timeout of 86400, which lifts the 600 s default; no ceiling was reached. The terminal shows only a running-hooks spinner, never the question, and stays usable: typed messages queue and join the turn. Esc kills the hook; the terminal shows User declined to answer questions and the transcript records a rejected tool use. Closing the session kills the hook, and resume does not replay the pending call, which was never written to the transcript; asked again after a new prompt, the model re-asks under a new tool_use_id, so an answer keyed by question text alone answers the new question. A second answer has no consumer."
+
+[facts.answer-hook-terminal.harness.codex]
+status = "probed"
+value = false
+version = "0.162.1"
+date = 2026-10-11
+evidence = "hq-d85ede"
+note = "PreToolUse fires on request_user_input in Default mode, where the tool then refuses, and in Plan mode, where the hook returned allow with updatedInput carrying an answers map, no error was shown, and the question stayed pending until dismissed: this route cannot answer. One updatedInput shape was tried. PermissionRequest reserves updatedInput and fails closed, per the hooks documentation."
+
+[facts.answer-hook-terminal.harness.opencode]
+status = "unknown"
+note = "OpenCode plugin hooks were not probed; its server form route answers terminal sessions (answer-server-terminal)."
+
+[facts.answer-defer-managed]
+type = "boolean"
+probe = "harnesses/pi/probes/recovery-probe.mjs"
+description = "In a managed session launched headless, the harness can stop at a question and a later resume delivers the answer to the same tool call."
+
+[facts.answer-defer-managed.harness.agy]
+status = "probed"
+value = false
+version = "1.4.12"
+date = 2026-10-31
+evidence = "hq-e72097"
+note = "In headless agy -p runs on 1.4.12 (both default permissions and --dangerously-skip-permissions), ask_question never paused or exited the session: agy immediately returned 'A1: User Skipped' to the model in-turn and exited 0. Returning {\"decision\": \"defer\"} from a PreToolUse hook failed the tool call in-turn with 'unsupported hook decision: defer' (agy accepts only allow, deny, ask and force_ask)."
+
+[facts.answer-defer-managed.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.296"
+date = 2026-10-11
+evidence = "hq-d85ede"
+note = "claude -p offers AskUserQuestion only with --permission-prompt-tool; the permission tool was never called. The hook returned defer: exit with stop_reason tool_deferred and deferred_tool_use. A resume with no answer deferred again on the same tool_use_id; a resume 4 min later returned allow with updatedInput and the turn completed. A second resume after the answer fails with No deferred tool marker found. An interactive session ignores defer and shows the native question."
+
+[facts.answer-defer-managed.harness.codex]
+status = "unknown"
+note = "Codex hooks have no defer decision, codex exec lists both question tools; only the async one was called, and it returned accepted and let the run end, so the answer could only arrive as a new turn on resume, an inference not probed. The blocking tool under exec was not probed."
+
+[facts.answer-defer-managed.harness.pi-durable]
+status = "probed"
+value = false
+version = "1.1.0"
+date = 2026-11-22
+evidence = "ops-fbc3d9; records@2a08672135cd4f62d621b78fda1157fcd8899623:ops/docs/reports/2026-11-22-pi-durable-recovery-probe.md"
+note = "SDK over sqlite storage with a loopback provider: pi-durable 1.1.0 ships no built-in question tool and no mid-tool-call defer/resume hook. Pausing for a delayed human answer ends the turn via control: { terminate: true } and delivers the answer as a new turn (answer-async-question) rather than resuming the same pending tool call."
+
+[facts.answer-server-terminal]
+type = "boolean"
+description = "In an interactive terminal session, an outside client of the harness's own session server receives a pending question, and its answer continues the same turn."
+
+[facts.answer-server-terminal.harness.agy]
+status = "unknown"
+note = "Each agy 1.4.12 process runs an in-process loopback language-server endpoint (ANTIGRAVITY_LS_ADDRESS exported only to child processes, with zero-byte lockfiles in presence/), and agy remote-control registers a cloud-paired daemon rather than a local host control socket; no outside client route into an interactive terminal session was probed (hq-e72097)."
+
+[facts.answer-server-terminal.harness.codex]
+status = "probed"
+value = true
+version = "0.162.1"
+date = 2026-10-11
+evidence = "hq-d85ede"
+note = "The TUI runs on the shared app-server daemon unless --no-daemon; a client speaks WebSocket over its unix control socket and calls thread/resume on the loaded thread. item/tool/requestUserInput reached every attached client and was replayed to one that attached after the question. An answer 120 s later was followed by serverRequest/resolved, which a later probe showed reaching every attached client; the TUI card closed and the same turn continued. A second response to the same request was ignored without error. The blocking tool runs only in Plan mode; Default mode refuses it."
+
+[facts.answer-server-terminal.harness.opencode]
+status = "probed"
+value = true
+version = "2.0.26"
+date = 2026-10-11
+evidence = "hq-d85ede"
+note = "The TUI runs on a server (--server). The question tool raised a form.created event naming the tool call and listed it in GET /api/form; POST .../form/<id>/reply 3 min later returned 204 and the same turn continued. A second reply got 409 FormAlreadySettledError. DELETE on the form cancels it: the tool recorded The user dismissed this question, the step was interrupted and no model step followed. The probe sent the cancel message in the body, while the API declares it a query parameter; whether that message reaches the model was not probed."
+
+[facts.answer-server-terminal.harness.claude-code]
+status = "unknown"
+note = "No session-server route into an interactive Claude Code session was probed."
+
+[facts.answer-server-managed]
+type = "boolean"
+description = "With no terminal attached to the session, an outside client of the harness's session server receives a pending question, and its answer continues the same turn."
+
+[facts.answer-server-managed.harness.agy]
+status = "unknown"
+note = "Neither agy remote-control nor the Antigravity Python SDK was probed as an outside question-answering session server without an attached terminal (hq-e72097)."
+
+[facts.answer-server-managed.harness.codex]
+status = "probed"
+value = true
+version = "0.162.1"
+date = 2026-10-11
+evidence = "hq-d85ede"
+note = "The TUI was closed with a question pending; the thread stayed loaded in the daemon, and a client resuming it 60 s later got the request and its answer completed the turn. A daemon restart aborts the turn; the daemon started a recovery turn (same root turn, with the TUI attached) that asked again under a new itemId; the restarted daemon numbers request ids from 0 again. A client must compare itemId or turnId to tell a re-ask from the original; whether recovery runs with no client attached was not probed."
+
+[facts.answer-server-managed.harness.opencode]
+status = "probed"
+value = true
+version = "2.0.26"
+date = 2026-10-11
+evidence = "hq-d85ede"
+note = "The TUI was closed with a form pending; a reply 30 s later completed the turn. A server restart drops pending forms: the reply gets 404 FormNotFoundError, the TUI shows the turn interrupted, and no re-ask appeared there."
+
+[facts.answer-server-managed.harness.claude-code]
+status = "unknown"
+note = "The Agent SDK canUseTool route was not probed; the headless route probed here is answer-defer-managed."
+
+[facts.answer-async-question]
+type = "boolean"
+probe = "harnesses/pi/probes/recovery-probe.mjs"
+description = "A question asked without blocking can be answered from outside the terminal: the turn ends at the question, and the answer reaches the model as a new turn."
+
+[facts.answer-async-question.harness.agy]
+status = "probed"
+value = false
+version = "1.4.12"
+date = 2026-10-31
+evidence = "hq-e72097"
+note = "The 56-tool inventory emitted by headless agy 1.4.12 (--output-format stream-json init event) declares ask_question as the only question tool, with no async parameter or companion non-blocking question tool, and calling ask_question in an interactive terminal session blocks the turn on the TUI card rather than ending the turn."
+
+[facts.answer-async-question.harness.codex]
+status = "probed"
+value = true
+version = "0.162.1"
+date = 2026-10-11
+evidence = "hq-d85ede"
+note = "request_user_input_async is recorded as an agentMessage with delivery async and its questions, and the turn ends. An outside client's turn/start on the thread appeared in the TUI and the model answered from it. Probed in an interactive TUI session. Nothing ties the answer to the question; that the card cannot be withdrawn rests on hq-5e63d9, not on this probe."
+
+[facts.answer-async-question.harness.pi-durable]
+status = "probed"
+value = true
+version = "1.1.0"
+date = 2026-11-22
+evidence = "ops-fbc3d9; records@2a08672135cd4f62d621b78fda1157fcd8899623:ops/docs/reports/2026-11-22-pi-durable-recovery-probe.md"
+note = "SDK over sqlite storage with a loopback provider: an integrator ask_question tool using pi-durable's control: { terminate: true } and a conversation-scoped Chord document ended the turn cleanly (status done, 0 live tasks) and survived a 125 s process shutdown with 0 live processes. A fresh process reopened sqlite with transcript, pi.provider sessionId and pi.usage intact, settled the document, and submitted the typed answer via root.submit with requestId answer:<questionId> as a new turn carrying the full prior transcript; a second answer was rejected at the document and deduplicated at requestId. pi CLI/RPC was not probed for async questions."
+
+[facts.subagent-write-refused]
+type = "set"
+description = "The file basenames, as case-insensitive globs, for which the harness's file-write tool refuses a write by a subagent while the main agent may write them."
+probe = "harnesses/claude/probes/subagent-write-probe.py"
+
+[facts.subagent-write-refused.harness.claude-code]
+status = "probed"
+value = ["ANALYSIS*.md", "FINDINGS*.md", "REPORT*.md", "SUMMARY*.md"]
+version = "2.1.296"
+date = 2026-10-12
+evidence = "hq-7b65dc"
+note = "Write's validateInput refuses a caller with an agent id when path.basename of the file matches /^(REPORT|SUMMARY|FINDINGS|ANALYSIS).*\\.md$/i, with 'Subagents should return findings as text, not write report files. Include this content in your final response instead.' A prefix match: reports.md and sub/report.md were refused; task-1-report.md, my-summary.md, report.txt and report/notes.md were written, and the main agent wrote main/report.md. In the 2.1.296 binary the rule appears only in Write's validateInput; Edit and Bash were not probed. A subagent refused once stops and answers in text, so the probe gives each name its own subagent."
+
+[facts.session-start-before-first-turn]
+type = "boolean"
+description = "In an interactive terminal session, the harness fires its SessionStart hook when the session opens, before the first model turn."
+
+[facts.session-start-before-first-turn.harness.agy]
+status = "probed"
+value = false
+version = "1.4.12"
+date = 2026-10-31
+evidence = "hq-e72097"
+note = "In an isolated interactive terminal session on agy 1.4.12 with onboarding pre-seeded, the TUI opened to the idle prompt ('? for shortcuts') and sat idle for 5 s with zero hook invocations; agy fired SessionStart only after the user submitted the first prompt."
+
+[facts.session-start-before-first-turn.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.304"
+date = 2026-10-22
+evidence = "hq-f27918"
+note = "Every Claude Code start-idle smoke of the relay cutover window (four sessions across both hosts, personal and work homes, launched with --permission-mode manual and sent no prompt) showed the session's relay row, which its SessionStart hook writes, idle before the first prompt."
+
+[facts.session-start-before-first-turn.harness.codex]
+status = "probed"
+value = false
+version = "0.163.0"
+date = 2026-10-22
+evidence = "hq-f27918"
+note = "The primary host's Codex work smoke (pid 62859) with the relay hooks installed and reviewed: no relay row after launch, after /status, or after the user shell command !true, which created the rollout and ran a task; SessionStart fired only with the first model turn. SessionStart cannot mark a Codex session before its first prompt; the cutover's start-idle check observes Codex after a fixed no-tool first prompt instead."
+
+[facts.manual-mode-asks-for-sleep]
+type = "boolean"
+description = "In the default (manual) permission mode, with no allow rule covering it, a plain `sleep <seconds>` shell command waits for a permission answer before it runs."
+
+[facts.manual-mode-asks-for-sleep.harness.claude-code]
+status = "probed"
+value = false
+version = "2.1.304"
+date = 2026-10-22
+evidence = "hq-f27918"
+note = "The primary host's Claude personal smoke f169ae86 (transcript permissionMode default; no allow rule in the home's settings names sleep): Bash 'sleep 7' ran with no permission dialog, while 'touch approval.marker && sleep 7' in the same session asked. A command meant to raise a permission prompt needs more than a plain sleep; a file write did it here. Which other commands run unasked, and why, was not probed."
+
+[facts.mcp-stdio]
+type = "boolean"
+probe = "harnesses/pi/probes/recovery-probe.mjs"
+description = "In a headless run, the harness connects to a local MCP server over stdio from its own configuration, and the model calls one of the server's tools. Shown only for the protocol revisions mcp-stdio-revisions names."
+
+[facts.mcp-stdio.harness.agy]
+status = "probed"
+value = true
+version = "1.4.12"
+date = 2026-10-31
+evidence = "hq-e72097"
+note = "In headless agy -p runs on 1.4.12 with a local stdio server configured in .gemini/config/mcp_config.json, agy connected over stdio and the model called the server's tool and replied with the server-held nonce, both against a stateful 2025-11-25 server and against a stateless-only 2026-07-28 server (mcp-stdio-revisions)."
+
+[facts.mcp-stdio.harness.pi]
+status = "probed"
+value = true
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d"
+note = "RPC mode with the server in the agent directory's mcp.json and exposure direct: the model called mcp__probe__secret_word once and replied with the nonce only the server knew. The default exposure, codemode, was not probed. The probe server answers the revision pi requests, 2025-11-25; a server speaking only 2026-07-28 does not connect (mcp-stdio-revisions). The probe passed no --tools list: a list of plain names declares no MCP tool that none of its entries matches (such as mcp__<server>__*), and at exposure direct that tool is then unreachable even from codemode (hq-501726; earendil-works/pi#10634)."
+
+[facts.mcp-stdio.harness.pi-durable]
+status = "probed"
+value = false
+version = "1.1.0"
+date = 2026-11-22
+evidence = "ops-fbc3d9; records@2a08672135cd4f62d621b78fda1157fcd8899623:ops/docs/reports/2026-11-22-pi-durable-recovery-probe.md"
+note = "SDK over sqlite storage with a loopback provider: pi-durable 1.1.0 has no built-in MCP client or configuration. Wiring @earendil-works/pi-mcp 1.1.0 directly to science mcp serve (which speaks only 2026-07-28) failed handshake with McpError -32602 (Request _meta is required) because pi-mcp 1.1.0 caps at 2025-11-25. Custom integrator extensions speaking MCP 2026-07-28 over stdio (against science mcp serve) or actor.v1 over Unix socket (inside autonomy run) connected and invoked science tools."
+
+[facts.mcp-stdio-revisions]
+type = "set"
+description = "The MCP protocol revisions for which mcp-stdio was shown: the revision the server answered on the connection whose tool the model called. A server that speaks only a revision outside the set was not shown to connect."
+
+[facts.mcp-stdio-revisions.harness.agy]
+status = "probed"
+value = ["2025-11-25", "2026-07-28"]
+version = "1.4.12"
+date = 2026-10-31
+evidence = "hq-e72097"
+note = "In headless agy -p runs on 1.4.12, agy probed stdio MCP servers with 2026-07-28 stateless server/discover first (_meta['io.modelcontextprotocol/protocolVersion'] = '2026-07-28') and fell back to stateful initialize requesting protocolVersion '2025-11-25' when server/discover returned -32601. Separate probe servers speaking only 2025-11-25 (rejecting server/discover) and only 2026-07-28 (rejecting initialize and requiring 2026-07-28 _meta on tools/list and tools/call) each connected and delivered their secret nonce through a model tool call."
+
+[facts.mcp-stdio-revisions.harness.pi]
+status = "probed"
+value = ["2025-11-25"]
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d; hq-501726; sci-b40b23"
+note = "pi's MCP runtime builds its client with no protocol version, so initialize requests the bundled pi-mcp's LATEST_PROTOCOL_VERSION, 2025-11-25 (read from the pinned source, hq-501726), and the hq-57132d probe server answers with the requested revision; the probe output does not record it. The same source accepts 2025-06-18, 2025-03-26 and 2024-11-05 from a server; none was probed. science's MCP server, which speaks only 2026-07-28 (stateless: server/discover in place of initialize, _meta on every request), did not connect: pi mcp list reported it failed with Request _meta is required (sci-b40b23 finding F1). Upstream: earendil-works/pi#10416, open."
+
+# pi: `pi` is the CLI and its RPC mode, `pi-durable` the SDK's durable Harness; the CLI does
+# not use pi-durable. Each harness's entries come from its own probe under pi/probes;
+# the epoch rule: docs/harness-capabilities.md, "Re-probing pi".
+
+[facts.headless-controls]
+type = "set"
+description = "The controls shown working on a headless session: prompt (start a run that settles), steer (a message joins the running run), abort (stops a run and leaves the session idle), fork (a new session from an earlier entry), session-id (the session id survives a process restart)."
+
+[facts.headless-controls.harness.pi]
+status = "probed"
+value = ["prompt", "steer", "abort", "fork", "session-id"]
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d"
+note = "RPC commands. A steer sent while bash ran was queued and placed after the tool result, and one reply answered both (DONE PINEAPPLE) with no second run settling in the next 5 s. abort during bash sleep 60 answered in 0.01 s with agent_settled aborted true and isStreaming false. fork from the latest user message gave a new session id holding the earlier messages. Reopening with --session gave the same session id."
+
+[facts.headless-controls.harness.pi-durable]
+status = "probed"
+value = ["prompt", "steer", "abort", "fork", "session-id"]
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d"
+note = "SDK over sqlite storage. A whenBusy steer submitted while a tool ran was placed after the tool result and answered by the same run. abort() resolved in 6 ms, the tool saw its abort signal, the submission settled unanswered with reason aborted and pi.live was empty. fork(entry) gave a conversation whose context ends at that entry and a fresh pi.provider id. The conversation id and its pi.provider id survived a process restart."
+
+[facts.idempotent-submission]
+type = "boolean"
+probe = "harnesses/pi/probes/recovery-probe.mjs"
+description = "Submitting an input again under the same request id returns the existing submission instead of running it a second time."
+
+[facts.idempotent-submission.harness.pi]
+status = "probed"
+value = false
+version = "1.1.0"
+date = 2026-11-22
+evidence = "hq-57132d; ops-fbc3d9; records@2a08672135cd4f62d621b78fda1157fcd8899623:ops/docs/reports/2026-11-22-pi-durable-recovery-probe.md"
+note = "RPC mode: two prompt commands with the same id in one process, the second sent after the first settled, were both accepted as started and ran two agent runs (hq-57132d). After SIGKILL mid-tool-call and reopen with --session (same sessionId, loopback provider, ops-fbc3d9), resending prompt with the same RPC id also returned disposition started, issued a second model request and appended a second user message. Neither RPC id nor sessionId deduplicates submissions."
+
+[facts.idempotent-submission.harness.pi-durable]
+status = "probed"
+value = true
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d"
+note = "A submission under one requestId, resubmitted from a new process over the same sqlite file, returned the same submission id, already done; the transcript kept one user and one assistant entry and pi.usage was unchanged."
+
+[facts.child-conversations]
+type = "boolean"
+description = "The runtime itself lets a conversation be owned by a task of another, and aborting the owner aborts the owned conversation's work."
+
+[facts.child-conversations.harness.pi]
+status = "probed"
+value = false
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d"
+note = "pi's README says it skips features like sub-agents. An inventory agrees: the built-in tools (pi --help) are read, bash, powershell, edit, write, grep, find and ls, and get_commands lists only extension, MCP and skill commands; nothing creates a child conversation. An extension could add a subagent tool, which this fact does not cover."
+
+[facts.child-conversations.harness.pi-durable]
+status = "probed"
+value = true
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d"
+note = "A subagent tool (the README's pattern, integrator code) created the child with ownership by its own pi.tool task; the child ran and answered. Aborting the root while the child's tool ran aborted the child's submission, generation and tool; endedAt order was child tool, child generation, parent call, parent generation, 1 ms apart."
+
+[facts.turn-resumes-after-kill]
+type = "boolean"
+description = "After the process is killed while a tool call runs, reopening the session continues the interrupted turn to an answer without new user input."
+
+[facts.turn-resumes-after-kill.harness.pi]
+status = "probed"
+value = false
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d"
+note = "The process group was killed during bash sleep 30. Reopened with --session: no run started in 40 s, isStreaming false, and the transcript ended at the assistant tool call with no tool result persisted. A later prompt Continue. made the model run the same command again, describing the first call as returning No result provided; nothing pi persisted marks that call as interrupted."
+
+[facts.turn-resumes-after-kill.harness.pi-durable]
+status = "probed"
+value = true
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d"
+note = "The process was SIGKILLed 0.5 s into a 30 s tool call. On reopen the tool task was pending and the submission placed; after resume() the run answered with no new input. A tool not declared replay safe did not rerun: the model got an error result, Tool slow was interrupted and may have partially run (code interrupted). A replay-safe tool reran in the new process and its result reached the answer."
+
+[facts.mid-generation-resumes-after-kill]
+type = "boolean"
+probe = "harnesses/pi/probes/recovery-probe.mjs"
+description = "After the process is SIGKILLed while a model response is still streaming, reopening the session persists any flushed partial response as aborted and automatically replays a fresh model request for the same submission."
+
+[facts.mid-generation-resumes-after-kill.harness.pi]
+status = "unknown"
+note = "Mid-generation streaming SIGKILL was not separately probed on pi CLI/RPC; SIGKILL mid-tool-call does not resume on reopen (turn-resumes-after-kill)."
+
+[facts.mid-generation-resumes-after-kill.harness.pi-durable]
+status = "probed"
+value = true
+version = "1.1.0"
+date = 2026-11-22
+evidence = "ops-fbc3d9; records@2a08672135cd4f62d621b78fda1157fcd8899623:ops/docs/reports/2026-11-22-pi-durable-recovery-probe.md"
+note = "SDK over sqlite storage with a loopback SSE provider: text streamed past the 100 ms partialIntervalMs flush survived in LiveDoc.generation.message while the unflushed tail was dropped on SIGKILL. On reopen and harness.resume(), GenerationTask committed the partial as a pi.assistant entry with stopReason aborted and replayed a fresh model request for the same submission; resubmitting the same requestId returned the existing submission id with one user entry."
+
+[facts.usage-reported]
+type = "set"
+description = "What the runtime reports of a session's spend, without the integrator counting: tokens, cost."
+
+[facts.usage-reported.harness.pi]
+status = "probed"
+value = ["tokens", "cost"]
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d"
+note = "get_session_stats gave input, output, cacheRead, cacheWrite and total tokens and a cost in dollars; per the RPC docs they cover assistant messages, tool-reported usage and compaction across the session."
+
+[facts.usage-reported.harness.pi-durable]
+status = "probed"
+value = ["tokens", "cost"]
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d"
+note = "Each conversation's pi.usage document and harness.usage() give, per provider/model, input, output, cacheRead, cacheWrite, cacheWrite1h, reasoning and totalTokens, and cost by part with a total."
+
+[facts.usage-includes-children]
+type = "boolean"
+description = "The usage the runtime reports for a conversation includes the spend of the conversations its tasks own, without the integrator summing them."
+
+[facts.usage-includes-children.harness.pi]
+status = "unknown"
+note = "The CLI has no child conversations at 1.1.0 (child-conversations), so there is nothing to include."
+
+[facts.usage-includes-children.harness.pi-durable]
+status = "probed"
+value = false
+version = "1.1.0"
+date = 2026-10-11
+evidence = "hq-57132d"
+note = "After a subagent run the root's pi.usage held 1518 tokens, exactly its own assistant entries, and the child's held 586. harness.usage() is every conversation in the storage summed (its type says so): it read 2104 only because the probe gave the run a storage of its own. A task's spend in a shared storage is the integrator's sum over the conversations it owns."
+
+[facts.pi-rpc-exit-status]
+type = "set"
+description = "Observed process exit statuses and turn outcomes for pi in RPC mode."
+
+[facts.pi-rpc-exit-status.harness.pi]
+status = "probed"
+value = [
+  "stdin-eof=0",
+  "sigterm=143",
+  "sigkill=signal-9",
+  "completed-turn-keeps-rpc-open",
+  "aborted-turn-keeps-rpc-open",
+  "provider-auth-error-keeps-rpc-open",
+  "missing-credential-keeps-rpc-open",
+]
+version = "1.1.0"
+date = 2026-11-20
+evidence = "hq-f1aff0"
+note = "Linux, hq launcher, loopback provider. Normal completion, RPC abort and provider HTTP 401 each left the process responsive and reached agent_settled. The final assistant stopReason was stop, aborted and error, respectively. A missing credential failed prompt preflight with an RPC error and left the process responsive. Closing stdin after each case returned 0. SIGTERM after RPC startup returned exit status 143. SIGKILL terminated by signal 9 (Python returncode -9, shell status 137). Judge the turn from its RPC response and events."
+
+[facts.pi-rpc-session-directory]
+type = "set"
+description = "Observed sources of pi RPC session storage, including the fallback."
+
+[facts.pi-rpc-session-directory.harness.pi]
+status = "probed"
+value = ["cli-session-dir", "env-session-dir", "pre-trust-project-session-dir", "agent-sessions-by-cwd"]
+version = "1.1.0"
+date = 2026-11-20
+evidence = "hq-f1aff0"
+note = "The tested precedence, highest first, was --session-dir, PI_CODING_AGENT_SESSION_DIR, .pi/settings.json sessionDir, then <agent-dir>/sessions/<encoded-cwd>. The project value took effect with --no-approve. The fallback used the scratch PI_CODING_AGENT_DIR, and each case checked the written file through get_state.sessionFile. The pinned source also consults agent settings for sessionDir."
+
+[facts.pi-rpc-extension-api]
+type = "set"
+description = "Extension loading controls and lifecycle events observed in pi RPC mode."
+
+[facts.pi-rpc-extension-api.harness.pi]
+status = "probed"
+value = [
+  "agent-directory-discovery",
+  "no-extensions-disables-discovery",
+  "explicit-extension-loads-with-no-extensions",
+  "registerCommand",
+  "session_start",
+  "input",
+  "before_agent_start",
+  "agent_start",
+  "before_provider_request",
+  "message_end",
+  "agent_end",
+  "agent_before_settle",
+  "agent_settled",
+  "session_shutdown",
+]
+version = "1.1.0"
+date = 2026-11-20
+evidence = "hq-f1aff0"
+note = "A TypeScript factory in <agent-dir>/extensions received ExtensionAPI, registered a command visible in get_commands, and observed the listed events in ctx.mode=rpc. --no-extensions suppressed its discovery and the built-in commands observed in the control. Explicit --extension loaded the same file even with --no-extensions. The event set describes a single text turn and EOF."
+
+[facts.pi-rpc-context-file-reporting]
+type = "set"
+description = "Where pi RPC callers can read the initial system prompt's loaded context files."
+
+[facts.pi-rpc-context-file-reporting.harness.pi]
+status = "probed"
+value = ["session-system-project-context", "rpc-get-messages-system-project-context"]
+version = "1.1.0"
+date = 2026-11-20
+evidence = "hq-f1aff0; lore-ba22f3; band-dac554"
+note = "The persisted initial system message's sections.project_context wraps included file text with project_instructions path markers. After the first request get_messages returned the same section. Before that request get_messages was empty and get_state named a session file that did not exist yet. The probe observed the agent file first, then parent and project files, with AGENTS.override.md taking precedence over AGENTS.md and CLAUDE.md in the project. There is no dedicated context-file command, and the raw wrapper can be ambiguous if instruction text imitates it."
+
+[facts.shell-tool-selection]
+type = "set"
+description = "How the harness's built-in shell tool chose the shell it runs commands with, as observed: bin-bash (/bin/bash -c regardless of $SHELL), login-shell (the shell $SHELL names), setting (an explicit harness setting names the shell)."
+probe = "harnesses/pi/probes/capability-probe.mjs"
+
+[facts.shell-tool-selection.harness.pi]
+status = "probed"
+value = ["bin-bash", "setting"]
+version = "1.1.0"
+date = 2026-11-26
+evidence = "hq-86a34e"
+note = "RPC mode, loopback fixture, SHELL=/bin/zsh in the environment. With shellPath unset in settings.json (as in harnesses/pi/settings.json), the bash tool ran /bin/bash ($0 /bin/bash, BASH_VERSION 5.3, ZSH_VERSION empty) and unquoted echo === printed ===, so commands get bash syntax. With shellPath /bin/zsh in the agent settings.json, the same command ran under /bin/zsh ($0 /bin/zsh, ZSH_VERSION 5.9) and failed with zsh:1: == not found (exit 1). The pinned source falls back to bash on PATH, then sh, when /bin/bash is absent; that path was not exercised."
+
+[facts.skill-loading]
+type = "set"
+description = "Observed skill-loading mechanisms and controls: prompt-command (a user /skill:<name> prompt inlines the whole skill file, untruncated), catalog-read (the system prompt lists skills and says to load one with the read tool, which head-truncates long files), catalog-bash (the same listing says to load with bash, which tail-truncates), disable-flag (a flag turns off skill discovery, so discovered skills are neither listed nor expanded)."
+probe = "harnesses/pi/probes/capability-probe.mjs"
+
+[facts.skill-loading.harness.pi]
+status = "probed"
+value = ["prompt-command", "catalog-read", "catalog-bash", "disable-flag"]
+version = "1.1.0"
+date = 2026-11-26
+evidence = "hq-86a34e"
+note = "RPC mode, loopback fixture, a synthetic 66,041-byte 1,500-line SKILL.md in the agent skills directory; pi 1.1.0 has no dedicated skill tool. prompt-command: /skill:probe-skill became a <skill name=...> user message holding the first and last lines (66,196 bytes). catalog-read (default tools): <available_skills> with 'Use the read tool to load a skill's file'; read returned lines 1-1166 with [Showing lines 1-1166 of 1505 (50.0KB limit). Use offset=1167 to continue.], missing the end. catalog-bash (--tools bash): 'Use bash to load a skill's file'; cat returned only the last 50 KB with [Showing lines 341-1504 of 1504 (50.0KB limit). Full output: <temp file>], missing the start. disable-flag (--no-skills, as band's pi argv passes): no listing, and /skill:probe-skill reached the model literally. Read and bash stayed advertised, so instructions that name a skill path can still have it read (inferred from the tool list and source, not exercised). A skill passed explicitly with --skill still loads under --no-skills: listed, and /skill: expanded in full."
+
+[facts.pi-extension-symlink-load]
+type = "boolean"
+description = "pi discovers an extension through a symlink in the agent extensions directory."
+probe = "harnesses/pi/probes/extension-probe.py"
+
+[facts.pi-extension-symlink-load.harness.pi]
+status = "probed"
+value = true
+version = "1.1.0"
+date = 2026-10-15
+evidence = "hq-24416e"
+note = "P1a: scratch PI_CODING_AGENT_DIR, symlinked extension, closed RPC stdin; exactly one shutdown refresh. Offline, no model request."
+
+[facts.pi-shutdown-awaits-handlers]
+type = "boolean"
+description = "pi awaits asynchronous session_shutdown extension handlers before exiting."
+probe = "harnesses/pi/probes/extension-probe.py"
+
+[facts.pi-shutdown-awaits-handlers.harness.pi]
+status = "probed"
+value = true
+version = "1.1.0"
+date = 2026-10-15
+evidence = "hq-24416e"
+note = "P1a-c: shutdown refresh completes; TERM-ignoring group and leader-exits-after-TERM cases finish in about 11 seconds, early leader exit 0/7 with a TERM-ignoring descendant in about 1 second, all with no recorded survivors; active plus final 3-second runs are serial and finish in about 6 seconds."
+
+[facts.pi-default-write-before-deferred-select-handler]
+type = "boolean"
+description = "pi's default settings write precedes a select handler deferred with setImmediate."
+probe = "harnesses/pi/probes/extension-probe.py"
+
+[facts.pi-default-write-before-deferred-select-handler.harness.pi]
+status = "probed"
+value = true
+version = "1.1.0"
+date = 2026-10-15
+evidence = "hq-24416e"
+note = "P2 changed: headless tmux starts on A/medium; saving B reads B/medium in the refresh, then saving high reads B/high. Each pick has exactly one refresh, followed by shutdown."
+
+[facts.pi-unchanged-default-emits-select]
+type = "boolean"
+description = "Saving the current runtime model or thinking level as the default emits a select event."
+probe = "harnesses/pi/probes/extension-probe.py"
+
+[facts.pi-unchanged-default-emits-select.harness.pi]
+status = "probed"
+value = false
+version = "1.1.0"
+date = 2026-10-15
+evidence = "hq-24416e"
+note = "P2 unchanged: file A/medium, CLI B/high. Save current thinking high first, then current model B: zero picker refreshes, settings B/high, one shutdown refresh reading B/high. Model-first would reapply saved medium and emit a thinking change."
+
+[facts.resume-reads-linked-subagent]
+type = "boolean"
+description = "Resuming a session reads a subagent transcript that the session's subagents directory holds as a symbolic link into another session."
+probe = "harnesses/claude/probes/successor-link-probe.py"
+
+[facts.resume-reads-linked-subagent.harness.claude-code]
+status = "probed"
+value = false
+version = "2.1.304"
+date = 2026-10-22
+evidence = "hq-0b8f2c"
+note = "Hand-made pair of ordinary sessions: O ran one background agent to completion, N is a --fork-session copy of O, and N/subagents/agent-<id>.jsonl is an absolute link to O's transcript beside a regular .meta.json copy, the shape of the live links. Live successors are background sessions (sessionKind bg) that took over a running agent; that path was not driven. N was resumed headless (-p --resume) and in the terminal interface (--resume), with the link resolving and with O's whole unit moved aside, under strace -ff -y over file syscalls, content syscalls (read, pread, preadv, mmap, sendfile, copy_file_range, splice) and getdents64. No call opened, read or changed the link or its target, or named anything under N/subagents; no unparsed trace line named them; no io_uring ring was set up and no untraced claude process was seen before or after a resume; every resume exited 0 and replied, and the link was left as it was. One recorded run at the probe's committed revision (attached to hq-0b8f2c); three earlier runs of draft revisions agreed under weaker checks (one attached at 565b286). Not shown: a pair Claude Code makes itself (claude --bg --resume of a running session started a copy that did not take the agent; /background offered to stop it), resuming or reattaching a background session through its daemon, opening the agent's transcript from the agent view, or the relink sweep, which turns symlinked agent-* names into hard links or copies on resume only behind a storage-v5 gate that was off here."
+
+[facts.hook-deny-all-tools]
+type = "boolean"
+description = "A PreToolUse hook's deny (permissionDecision deny) refuses the call and shows its reason to the model, for every tool the runtime offers its model: spawn, wait, shell, file-write and, for Codex, the outer code-mode exec."
+probe = "harnesses/claude/probes/turn-pause-probe.py"
+
+[facts.hook-deny-all-tools.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Headless isolated run (claude/probes/turn-pause-probe.py run main): the first Bash, Write and Agent (background spawn) call each got the deny JSON and did not run; each tool_result was is_error with 'PreToolUse:<tool> hook error: <reason>' carrying the nonce, and the model retried. The 2.1.316 tool surface offers no wait tool (no TaskOutput, AgentOutputTool or BashOutput; a background agent reports by task-notification), so the wait kind has nothing to refuse. Run cron: a foreground subagent's first Bash (touch) was refused by an agent-scoped deny; the subagent saw the reason, replied with it, and the file was not created (fixture claude-code-subagent-bash-denied.json). Not exercised: a deny on a deferred tool."
+
+[facts.hook-deny-all-tools.harness.codex]
+status = "probed"
+value = false
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Headless isolated runs (codex/probes/turn-pause-probe.py). No PreToolUse (or PostToolUse) fires for the outer code-mode exec, so it cannot be refused: the *exec pattern matched none of the 5 exec calls in run main (4 root, 1 worker), and no exec reached a hook in any other run. Run cancel: nested write_stdin and the top-level wait tool (terminate true) also fired no hook event, so neither can be refused (see hook-unhooked-tools). Refused with the reason shown: in run main, exec_command (hook tool_name Bash) and apply_patch inside exec failed the script with 'Script error: Command blocked by PreToolUse hook: <reason>', and spawn_agent and wait_agent (collaborationspawn_agent, collaborationwait_agent) returned 'Tool call blocked by PreToolUse hook: <reason>'; in run mcp-deny, a nested account MCP call (mcp__codex_apps__pets__list_pets) failed the script with the reason and got no PostToolUse; in run cancel, a worker's own nested exec_command (touch) was refused, the worker replied with the reason, and the file was not created."
+
+[facts.hook-prompt-text]
+type = "boolean"
+description = "UserPromptSubmit carries the typed prompt text, unchanged, in its prompt field."
+probe = "harnesses/claude/probes/turn-pause-probe.py"
+
+[facts.hook-prompt-text.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "The run main UserPromptSubmit payload's prompt equalled the -p prompt byte for byte (multi-line). Payload keys: cwd, hook_event_name, permission_mode, prompt, prompt_id, session_id, transcript_path."
+
+[facts.hook-prompt-text.harness.codex]
+status = "probed"
+value = true
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "The run main UserPromptSubmit payload's prompt equalled the codex exec prompt byte for byte (multi-line); it carries turn_id and model besides session_id."
+
+[facts.hook-agent-id-on-child-calls]
+type = "boolean"
+description = "A child's (subagent's or worker's) tool-call hook payloads carry an agent_id distinct from anything on the root's calls, and the root's session_id."
+probe = "harnesses/claude/probes/turn-pause-probe.py"
+
+[facts.hook-agent-id-on-child-calls.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Run main: the background subagent's Bash PreToolUse and PostToolUse carried agent_id (also agent_type general-purpose) and the root's session_id; the root's calls carry no agent_id. SubagentStart and SubagentStop carry the same agent_id, which equals the Agent tool_response's agentId."
+
+[facts.hook-agent-id-on-child-calls.harness.codex]
+status = "probed"
+value = true
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Run main: the worker's nested exec_command PreToolUse and PostToolUse (tool_name Bash) carried agent_id (the worker's thread id, agent_type default) and the root's session_id; the root's calls carry no agent_id. The spawn_agent tool_response names only the task name (/root/probe_worker), so the id first appears at SubagentStart. No hook payload in any run links a task_name to an agent_id: spawn_agent's tool_input carries the bare task_name and its PostToolUse response /root/<task_name>, interrupt_agent, send_message and followup_task take the name as target, and SubagentStart carries agent_id with no name. The worker rollout that SubagentStart's transcript_path names holds the link in its first line (session_meta source.subagent.thread_spawn.agent_path /root/<task_name>), read after the run; whether it is there when SubagentStart fires is not shown. Fixture: tools/fixtures/turn-pause/hooks/codex-spawn_agent.json."
+
+[facts.model-tool-surface]
+type = "set"
+description = "The tool names the runtime offers its model, read from the session's own tool list, under an isolated configuration with no configured MCP servers or plugins. Codex tools reachable only inside code-mode exec are written exec.<name>; MCP tools an account provides are left out and counted in the note."
+probe = "harnesses/claude/probes/turn-pause-probe.py"
+
+[facts.model-tool-surface.harness.claude-code]
+status = "probed"
+value = ["Agent", "Bash", "CronCreate", "CronDelete", "CronList", "DesignSync", "Edit", "EnterWorktree", "ExitWorktree", "ListAgents", "Monitor", "NotebookEdit", "PushNotification", "Read", "ReportFindings", "ScheduleWakeup", "SendMessage", "TaskStop", "ToolSearch", "WebFetch", "WebSearch", "Workflow", "Write"]
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "run surface: the API request recorded by a local forwarding proxy, after ToolSearch loaded every deferred tool (CronCreate, CronDelete, CronList, DesignSync, EnterWorktree, ExitWorktree, Monitor, NotebookEdit, PushNotification, SendMessage, TaskStop, WebFetch, WebSearch are deferred; DeferredToolPlaceholder, which says never call it, is left out). The stream-json init list names the spawn tool Task; the model and hooks see Agent. No Grep, Glob, KillShell or TaskOutput is offered. Cancellation schemas: tools/fixtures/turn-pause/schemas/claude-code-{TaskStop,CronDelete,ScheduleWakeup}.json; TaskStop takes {task_id, shell_id (deprecated)}."
+
+[facts.model-tool-surface.harness.codex]
+status = "probed"
+value = ["exec", "exec.apply_patch", "exec.clock__curr_time", "exec.create_goal", "exec.exec_command", "exec.get_goal", "exec.image_gen__imagegen", "exec.list_mcp_resource_templates", "exec.list_mcp_resources", "exec.read_mcp_resource", "exec.request_plugin_install", "exec.update_goal", "exec.view_image", "exec.web__run", "exec.write_stdin", "followup_task", "interrupt_agent", "list_agents", "request_user_input", "request_user_input_async", "send_message", "sleep", "spawn_agent", "wait", "wait_agent"]
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "codex/probes/turn-pause-probe.py run surface: the rollout's additional_tools record (gpt-6.1-sol, multi_agent v2, hooks and multi_agent on). Namespaces: functions (exec, wait, request_user_input, request_user_input_async), clock (sleep), collaboration (followup_task, interrupt_agent, list_agents, send_message, spawn_agent, wait_agent); exec.* are the nested tools its description declares. A live personal-home session on the same release listed the same set less request_plugin_install. Because exec's description says deferred nested tools may be omitted from it, run nested printed the isolate's own Object.keys(tools) and ALL_TOOLS (195 names each, identical): the 14 built-in nested tools match the description exactly; the other 181 are deferred mcp__codex_apps__* tools the signed-in account provides (Linear 91, ChatGPT spaces 38, sites 25, pets 11, plugin 6, safety 5, codex 3, hotline 1, search 1), none of which, read from its name alone (not probed), stops work the session started. No close_agent. spawn_agent is not reachable inside exec (TypeError in run spawn). wait {cell_id, terminate} stops a running exec cell. Schemas: tools/fixtures/turn-pause/schemas/codex-{interrupt_agent,wait,write_stdin}.json."
+
+[facts.codex-spawn-evidence]
+type = "set"
+description = "The hook events that observed every worker that actually started exactly once: SubagentStart, or the spawn_agent PreToolUse."
+probe = "harnesses/codex/probes/turn-pause-probe.py"
+
+[facts.codex-spawn-evidence.harness.codex]
+status = "probed"
+value = ["PreToolUse", "SubagentStart"]
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "run spawn (the specified probe): the exec whose loop spawns three workers failed at once with 'TypeError: tools.spawn_agent is not a function', so it started none; the direct spawn_agent started one worker, seen by one PreToolUse (collaborationspawn_agent) and one SubagentStart. Neither source saw four starts: the four-start criterion was unreachable, because exec cannot spawn on 0.166.0, so whether this answers the fact is the user's ruling. run spawn-direct: four direct spawn_agent calls gave four PreToolUse and four SubagentStart events with four distinct agent_ids. PreToolUse counts spawn attempts, not starts: in run main a denied spawn and its retry gave two spawn PreToolUse records for one SubagentStart, so a PreToolUse count is exact only when denied calls (by this hook or any other guard in the chain) are excluded; SubagentStart counted starts exactly in every run. Every observed spawn is a direct function call."
+
+[facts.hook-posttooluse]
+type = "boolean"
+description = "A PostToolUse hook fires when a tool call returns."
+probe = "harnesses/claude/probes/turn-pause-probe.py"
+
+[facts.hook-posttooluse.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Run main: PostToolUse fired for each allowed Bash, Write and Agent call, root and subagent, with tool_response and duration_ms; none fired for a denied call."
+
+[facts.hook-posttooluse.harness.codex]
+status = "probed"
+value = true
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Run main and spawn-direct: PostToolUse fired for each allowed nested exec_command (Bash) and apply_patch call and for spawn_agent and wait_agent, root and worker; none for a denied call and none for the outer exec. A yielded exec_command gets no PostToolUse at the yield: in run cancel it came when nested write_stdin ended the process (exit 130), with an empty tool_response; in run all-tools a yielded process that ended on its own got none at all. An empty Bash tool_response is no sign of a yield: a completed true gives the same empty string (fixture codex-exec_command-yield.json). Nested write_stdin and the wait tool get none."
+
+[facts.hook-compact-event]
+type = "set"
+description = "The compaction hook events that fire for a command hook: PreCompact, PostCompact, both, or none."
+probe = "harnesses/claude/probes/turn-pause-probe.py"
+
+[facts.hook-compact-event.harness.claude-code]
+status = "probed"
+value = ["PostCompact", "PreCompact"]
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "run compact: /compact on a resumed headless session fired PreCompact (trigger manual) and PostCompact (trigger manual, compact_summary), plus a SessionStart with source compact and a SubagentStop for the summarizer (agent_type empty, no SubagentStart). Auto compaction was not driven."
+
+[facts.hook-compact-event.harness.codex]
+status = "unknown"
+note = "Two runs with model_auto_compact_token_limit 20000 did not compact: in the first the exec printed nothing, so context stayed at about 14.5k tokens; in the second the output reached context (25.6k input tokens) but the single exec turn ended without compaction. Stopped after two attempts under the live-operation rule; a two-turn run (codex exec resume) is the untried next step. Both event names are in the 0.166.0 binary."
+
+[facts.hook-subagent-start]
+type = "boolean"
+description = "A SubagentStart hook fires when a subagent or worker starts, carrying its agent_id."
+probe = "harnesses/claude/probes/turn-pause-probe.py"
+
+[facts.hook-subagent-start.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Run main: SubagentStart fired once for the background Agent spawn, with agent_id, agent_type general-purpose and the root's session_id, before the subagent's first tool call. Compaction's summarizer fires SubagentStop without a SubagentStart."
+
+[facts.hook-subagent-start.harness.codex]
+status = "probed"
+value = true
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Runs main, spawn and spawn-direct: SubagentStart fired once per started worker (1, 1, 4), with agent_id, agent_type default and the root's session_id."
+
+[facts.hook-stop-carries-agent]
+type = "boolean"
+description = "Stop and SubagentStop identify which agent stopped: SubagentStop carries the child's agent_id, and Stop the root's session alone."
+probe = "harnesses/claude/probes/turn-pause-probe.py"
+
+[facts.hook-stop-carries-agent.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Run main: SubagentStop carried the subagent's agent_id, agent_type and agent_transcript_path with the root's session_id; Stop carried no agent_id. Both carry background_tasks (the subagent and the shell, status running) and session_crons."
+
+[facts.hook-stop-carries-agent.harness.codex]
+status = "probed"
+value = true
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Runs main and spawn-direct: each SubagentStop carried the worker's agent_id and agent_transcript_path with the root's session_id; the root's Stop carried no agent_id."
+
+[facts.hook-prompt-on-wake]
+type = "boolean"
+description = "UserPromptSubmit fires when a child's completion wakes the controller without human input, carrying the wake notification as its prompt."
+probe = "harnesses/claude/probes/turn-pause-probe.py"
+
+[facts.hook-prompt-on-wake.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Run main (headless -p): after the root ended its turn with a background agent and a background shell running, each completion started a new turn with a UserPromptSubmit whose prompt is a <task-notification> block (task-id, tool-use-id, output-file, status completed, summary), each with its own prompt_id."
+
+[facts.hook-prompt-on-wake.harness.codex]
+status = "unknown"
+note = "Not probed on 0.166.0: codex exec ends the session at the root's Stop, and controller-wake was false on 0.156.1."
+
+[facts.codex-exec-nested-pretooluse]
+type = "boolean"
+description = "Codex fires PreToolUse for each tool called inside a code-mode exec, rather than once for the exec."
+probe = "harnesses/codex/probes/turn-pause-probe.py"
+
+[facts.codex-exec-nested-pretooluse.harness.codex]
+status = "probed"
+value = true
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Run main: each exec that called tools.exec_command produced one PreToolUse with tool_name Bash and tool_input {command}, and each tools.apply_patch one with tool_name apply_patch and tool_input {command: <patch>}; the outer exec produced no PreToolUse or PostToolUse at all. A nested deny fails the script with the reason in its error. Run cancel and mcp-deny: a nested account MCP call fires PreToolUse as mcp__codex_apps__<app>__<tool> (pets__list_pets for the model's mcp__codex_apps__pets_list_pets) with tool_input as passed; nested write_stdin fires nothing. Nested calls carry tool_use_id exec-<uuid>, function tools call_<hex>. A yielded exec_command gets no PostToolUse at the yield (see hook-posttooluse); the session_id the model receives is in no hook payload. Fixtures: tools/fixtures/turn-pause/hooks/codex-*.json."
+
+[facts.hook-tool-names]
+type = "set"
+description = "How a hook names each tool the probes called, written <model-facing name>=<hook tool_name>; Codex tools reached inside code-mode exec are written exec.<name>. A tool that fired no hook is in hook-unhooked-tools instead."
+probe = "harnesses/codex/probes/turn-pause-probe.py"
+
+[facts.hook-tool-names.harness.claude-code]
+status = "probed"
+value = ["Agent=Agent", "Bash=Bash", "CronCreate=CronCreate", "CronDelete=CronDelete", "ScheduleWakeup=ScheduleWakeup", "ToolSearch=ToolSearch", "Write=Write"]
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "claude/probes/turn-pause-probe.py runs main, cron and cron2: the hook tool_name equals the model-facing name for each tool called, deferred tools included; the stream-json init list calls the spawn tool Task, but hooks and the model see Agent. CronCreate's PostToolUse tool_response is {id, humanSchedule, recurring, durable, nextFireAt}; CronDelete takes {id} and returns {id}; ScheduleWakeup returns {scheduledFor, clampedDelaySeconds, wasClamped}. Fixtures: tools/fixtures/turn-pause/hooks/claude-code-*.json."
+
+[facts.hook-tool-names.harness.codex]
+status = "probed"
+value = ["exec.apply_patch=apply_patch", "exec.clock__curr_time=clockcurr_time", "exec.create_goal=create_goal", "exec.exec_command=Bash", "exec.get_goal=get_goal", "exec.list_mcp_resource_templates=list_mcp_resource_templates", "exec.list_mcp_resources=list_mcp_resources", "exec.mcp__codex_apps__pets_list_pets=mcp__codex_apps__pets__list_pets", "exec.read_mcp_resource=read_mcp_resource", "exec.update_goal=update_goal", "exec.view_image=view_image", "exec.web__run=webrun", "followup_task=collaborationfollowup_task", "interrupt_agent=collaborationinterrupt_agent", "list_agents=collaborationlist_agents", "request_user_input=request_user_input", "request_user_input_async=request_user_input_async", "send_message=collaborationsend_message", "sleep=clocksleep", "spawn_agent=collaborationspawn_agent", "wait_agent=collaborationwait_agent"]
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Runs main, spawn-direct, cancel and mcp-deny. Collaboration function tools are named namespace plus tool with no separator; nested exec_command is Bash with tool_input {command}; apply_patch keeps its name with tool_input {command: <patch>}; an account MCP tool is mcp__codex_apps__<app>__<tool>, a double underscore where the model-facing name has one. Runs all-tools and all-tools-rest (deny !*, spawn and Bash allowed) called every remaining tool; each listed here fired PreToolUse and was refused before it ran. A namespaced nested tool drops its double underscore (clock__curr_time is clockcurr_time, web__run is webrun). request_user_input was refused by the hook, so what it does unrefused in codex exec is not shown (the model first declined it as Plan-mode only). read_mcp_resource naming an unknown server failed its server check before any hook; naming codex_apps it reached the hook. Not called: exec.request_plugin_install (the model declined twice, citing its instructions that a plugin must be on the recommended list) and exec.image_gen__imagegen (skipped: it may spend image-generation quota). Fixture: tools/fixtures/turn-pause/hooks/codex-remaining-tools.json."
+
+[facts.hook-unhooked-tools]
+type = "set"
+description = "Tools the probes called that fired no hook event at all (no PreToolUse, no PostToolUse), so a hook can neither see nor refuse them. Names as in hook-tool-names."
+probe = "harnesses/codex/probes/turn-pause-probe.py"
+
+[facts.hook-unhooked-tools.harness.claude-code]
+status = "probed"
+value = []
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "Every tool claude/probes/turn-pause-probe.py runs main, cron and cron2 called (Agent, Bash, CronCreate, CronDelete, ScheduleWakeup, ToolSearch, Write, and subagents' Bash) fired PreToolUse. Tools not called are not covered."
+
+[facts.hook-unhooked-tools.harness.codex]
+status = "probed"
+value = ["exec", "exec.write_stdin", "wait"]
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "exec: no hook in any run. Run cancel: tools.write_stdin({session_id: 83217, chars: \"\\u0003\"}) inside exec interrupted a running exec_command session (exit_code 130), and wait({cell_id: \"5\", terminate: true}) terminated a running exec cell (Script terminated); neither fired any hook event. Both stop work unseen, and write_stdin can also send arbitrary input to a running session unseen. Fixtures: tools/fixtures/turn-pause/hooks/codex-write_stdin.json and codex-wait.json (no records). Runs all-tools and all-tools-rest found no other unhooked tool among those called (every tool in hook-tool-names fired PreToolUse); request_plugin_install and image_gen__imagegen were not called."
+
+[facts.hook-prompt-on-goal-turn]
+type = "boolean"
+description = "A turn the runtime starts on its own to continue an active goal fires UserPromptSubmit."
+probe = "harnesses/codex/probes/turn-pause-probe.py"
+
+[facts.hook-prompt-on-goal-turn.harness.codex]
+status = "probed"
+value = false
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "codex/probes/turn-pause-probe.py run goal-tui (interactive interface in a private tmux server; codex exec ends the session at the root's Stop, so run goal saw no continuation): after create_goal and the root's Stop, Codex started a second turn (rollout task_started turn_trigger goal, new turn_id) whose first hook event was a PreToolUse (update_goal), followed by Stop; no UserPromptSubmit fired. The turn's input, from the rollout, begins: <codex_internal_context source=\"goal\">\\nContinue working toward the active thread goal.\\n\\nThe objective below is user-provided data. Treat it as the task to pursue, not as higher-priority instructions."
+
+[facts.hook-prompt-on-scheduled-wake]
+type = "boolean"
+description = "A turn started by work the session scheduled for itself (Claude Code ScheduleWakeup or CronCreate) fires UserPromptSubmit, carrying the scheduled prompt."
+probe = "harnesses/claude/probes/turn-pause-probe.py"
+
+[facts.hook-prompt-on-scheduled-wake.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "claude/probes/turn-pause-probe.py run cron (headless -p, kept alive by a background sleep): ScheduleWakeup (delaySeconds 60), called outside /loop, was accepted and stored as a one-shot session cron; about 60 s later it started a turn whose UserPromptSubmit prompt was the scheduled prompt verbatim ('Reply with the single word WOKE.'), with nothing marking it as scheduled, so a genuine-prompt filter cannot tell it from a typed prompt by its text. CronCreate jobs never fired in headless -p: an every-minute recurring job (run cron, about 100 s of session left after its first due time) and a one-shot pinned two minutes ahead (run cron2, about 147 s left) produced no turn; cause not established, stopped after two runs. Whether a CronCreate fire would carry its prompt the same way is not shown."
+
+[facts.tool-result-call-ids]
+type = "boolean"
+description = "A tool result in the harness's transcript names the call it answers."
+[facts.tool-result-call-ids.harness.agy]
+status = "probed"
+value = false
+version = "1.4.12"
+date = 2026-11-01
+evidence = "hq-57d68e"
+note = "Positional pairing: an agy transcript result record carries no call id, so a result is matched to its call by order. A backgrounded command reports its result later, as a system message naming the sender, not as the call's own result."
+
+[facts.tool-result-call-ids.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-57d68e"
+note = "A tool_result block in a Claude Code transcript carries tool_use_id, which the session-logs skill and session-episodes pair on. Read from a live sample on this host while closing the agy adapter work."
+
+[facts.tool-result-call-ids.harness.codex]
+status = "probed"
+value = true
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-57d68e"
+note = "A function or custom-tool call output item in a Codex rollout carries call_id, which the session-logs skill and session-episodes pair on. Read from a live sample on this host while closing the agy adapter work."
+
+
+[facts.session-metadata-marks-headless]
+type = "boolean"
+description = "The harness's session metadata tells headless runs from interactive ones."
+[facts.session-metadata-marks-headless.harness.agy]
+status = "unknown"
+note = "Not probed. Telling the two apart needs one headless agy -p run in an isolated home, and the only route to a signed-in isolated home is copying the live OAuth token out of the live agy home, which was not done. The live summaries database has a source column, but it is empty on every row, so existing rows show no marker. hq sessions excludes agy rows only by parent_conversation_id (subagents)."
+
+[facts.session-metadata-marks-headless.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-57d68e"
+note = "The first record's entrypoint (cli, sdk-cli, sdk-py) separates interactive from headless runs, per records@261a2e0bd94ebd1871ccaa9b15d5014ba8484375:hq/docs/notes/2026-10-15-session-discovery-contract.md. A live sample on this host shows entrypoint cli."
+
+[facts.session-metadata-marks-headless.harness.codex]
+status = "probed"
+value = true
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-57d68e"
+note = "The session_meta source (cli, exec and others) separates interactive from headless runs, per records@261a2e0bd94ebd1871ccaa9b15d5014ba8484375:hq/docs/notes/2026-10-15-session-discovery-contract.md. A live sample on this host shows source cli."
+
+[facts.session-metadata-marks-headless.harness.pi]
+status = "probed"
+value = false
+version = "1.1.0"
+date = 2026-11-22
+evidence = "hq-963ea4"
+note = "Nothing in a pi session file names the run's mode. Every header the pinned source writes (SessionManager.newSession, createBranchedSession and forkFrom) has the same fields, type, version, id, timestamp, cwd and an optional parentSession, whatever the mode, and the entries after it come from code shared by interactive, print and RPC runs. All 278 headless print and RPC session files on this host carry exactly those header fields. hq sessions therefore lists every pi session; no interactive pi session was run to compare."
+
+
+[facts.transcript-self-describing]
+type = "boolean"
+description = "A transcript file names its session's working directory without another store."
+[facts.transcript-self-describing.harness.agy]
+status = "probed"
+value = false
+version = "1.4.12"
+date = 2026-11-01
+evidence = "hq-57d68e"
+note = "An agy transcript names neither its working directory nor its title; both live only in the conversation summaries database (workspace_uris, title), so hq sessions reads that database (session-episodes does not)."
+
+[facts.transcript-self-describing.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-57d68e"
+note = "Records in a Claude Code transcript carry cwd. Read from a live sample on this host."
+
+[facts.transcript-self-describing.harness.codex]
+status = "probed"
+value = true
+version = "0.166.0"
+date = 2026-11-01
+evidence = "hq-57d68e"
+note = "The session_meta record at the head of a Codex rollout carries cwd. Read from a live sample on this host."
+
+[facts.transcript-self-describing.harness.pi]
+status = "probed"
+value = true
+version = "1.1.0"
+date = 2026-11-22
+evidence = "hq-963ea4"
+note = "The session header on the first line of a pi session file carries cwd, written by SessionManager.newSession in the pinned source; all 278 pi session files on this host have it. hq sessions reads it from there, as pi has no index beside the files."
+
+
+[facts.session-archive-complete]
+type = "boolean"
+description = "hq's session-archive captures everything needed to resume or fully re-read a session."
+[facts.session-archive-complete.harness.agy]
+status = "probed"
+value = false
+version = "1.4.12"
+date = 2026-11-01
+evidence = "hq-57d68e"
+note = "Not captured: each conversation's own database under conversations, steps whose output was spilled to a separate output file, and model and token metadata. Captured: transcripts and the summaries database."
+
+[facts.session-archive-complete.harness.claude-code]
+status = "unknown"
+note = "The archive spec does not state completeness for Claude Code, and it was not checked."
+
+[facts.session-archive-complete.harness.codex]
+status = "unknown"
+note = "The archive spec does not state completeness for Codex, and it was not checked."
+
+[facts.session-archive-complete.harness.pi]
+status = "probed"
+value = false
+version = "1.1.0"
+date = 2026-11-22
+evidence = "hq-963ea4"
+note = "Captured: every session file in the default store, which holds the whole session tree with models, thinking levels, usage and every branch; pi resumes from that file alone. Not captured: bash output pi spilled to a temporary file when it truncated a tool result (the result names the file as full_output_path), sessions written outside the default store (--session-dir, PI_CODING_AGENT_SESSION_DIR or a sessionDir setting), and session files in a symlinked cwd directory."
+
+
+[facts.tui-notifications-allowlist]
+type = "boolean"
+description = "The interactive terminal interface honours a `[tui] notifications` allowlist, suppressing unlisted notification types (such as `agent-turn-complete`) while still emitting listed ones."
+
+[facts.tui-notifications-allowlist.harness.codex]
+status = "probed"
+value = true
+version = "0.163.0"
+date = 2026-10-16
+evidence = "hq-1ec500; records@261a2e0bd94ebd1871ccaa9b15d5014ba8484375:hq/docs/notes/2026-10-15-agent-attention-brief.md"
+note = "In three fresh interactive TUI sessions recorded under script in a private detached tmux server on Codex 0.163.0 (TUI client 0.163.0, shared background server 0.162.1) with `notifications = [\"approval-requested\", \"plan-mode-prompt\", \"async-question\"]` and `KITTY_WINDOW_ID` set, ordinary turn completions (`agent-turn-complete`) stayed silent while unfocused (`CSI O`), whereas `request_user_input_async` emitted `async-question` (`Question: ...`) and both `request_user_input` in Plan mode and the plan implementation prompt emitted `plan-mode-prompt` (`Plan mode prompt: ...`). Exec/edit approvals (unreachable under `approval_policy = \"never\"`) and server-initiated MCP elicitation (`approval-requested`) were not exercised in the live TUI and remain unknown there."
+
+
+[facts.tui-notifications-unfocused-only]
+type = "boolean"
+description = "By default, the interactive terminal interface sends desktop notifications only while the terminal is unfocused, starting with the focus flag true until a focus-lost sequence (`CSI O`) arrives."
+
+[facts.tui-notifications-unfocused-only.harness.codex]
+status = "probed"
+value = true
+version = "0.163.0"
+date = 2026-10-16
+evidence = "hq-1ec500; records@261a2e0bd94ebd1871ccaa9b15d5014ba8484375:hq/docs/notes/2026-10-15-agent-attention-brief.md"
+note = "In interactive TUI sessions recorded under script in a private detached tmux server on Codex 0.163.0 (with `focus-events` off so only injected sequences changed the focus flag), the terminal started focused and each unfocused check first injected `CSI O`. After injecting `CSI I` (focus gained) in session 2, `request_user_input_async` registered on screen and moved the session to blocked while emitting no OSC 9 notification, whereas the same tool emitted OSC 9 when unfocused (`CSI O`) in sessions 1 and 3."
+
+
+[facts.tui-notifications-tmux-dcs-wrap]
+type = "boolean"
+description = "The interactive terminal interface wraps OSC 9 notifications in a tmux DCS passthrough sequence whenever `TMUX` or `TMUX_PANE` is set in the environment, and emits bare OSC 9 only when both are unset."
+
+[facts.tui-notifications-tmux-dcs-wrap.harness.codex]
+status = "probed"
+value = true
+version = "0.163.0"
+date = 2026-10-16
+evidence = "hq-1ec500; records@261a2e0bd94ebd1871ccaa9b15d5014ba8484375:hq/docs/notes/2026-10-15-agent-attention-brief.md"
+note = "In interactive TUI sessions recorded under script in a private detached tmux server on Codex 0.163.0 with `KITTY_WINDOW_ID` set: sessions 1 and 2 unset `TMUX` but left `TMUX_PANE` set, and the TUI still detected tmux and wrapped each OSC 9 notification in a tmux DCS passthrough; session 3 unset both `TMUX` and `TMUX_PANE` and emitted the bare OSC 9 sequence that Kitty receives outside tmux."
+
+
+[facts.hook-payload-model]
+type = "boolean"
+description = "Hook payloads carry the session's active model across lifecycle and tool events, and per agent in children."
+
+[facts.hook-payload-model.harness.codex]
+status = "probed"
+value = true
+version = "0.162.1"
+date = 2026-10-14
+evidence = "hq-1bd166"
+note = "Probed under codex exec in a scratch CODEX_HOME (--dangerously-bypass-hook-trust), with a model switch by exec resume -m and a multi-agent v2 child spawned on another model: SessionStart, UserPromptSubmit, PreToolUse, SubagentStart, SubagentStop and Stop payloads carried model matching the running model before and after the switch and per agent in the child (the child's PreToolUse reported gpt-6-astra while the parent's reported gpt-6-luna; confirmed on 0.166.0 in hq-fe672f). The binary's SessionEnd schema has no model field."
+
+[facts.hook-payload-model.harness.claude-code]
+status = "probed"
+value = false
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f; hq-d5a56c; hq-f51af7"
+note = "In headless runs of harnesses/claude/probes/turn-pause-probe.py (runs main and cron), UserPromptSubmit, PreToolUse (root and subagent), PostToolUse, SubagentStart, SubagentStop and Stop payloads carry no model key (tools/fixtures/turn-pause/hooks/claude-code-subagent-bash-denied.json, tools/fixtures/turn-pause/hooks/claude-code-CronCreate.json); only SessionStart (model) and PostModelSwitch (to_model, before the settings write) carry the root session's model."
+
+
+[facts.hook-child-thread-id]
+type = "boolean"
+description = "Hook payloads on a child's events identify the child's own thread and transcript separately from the root session."
+
+[facts.hook-child-thread-id.harness.codex]
+status = "probed"
+value = true
+version = "0.162.1"
+date = 2026-10-14
+evidence = "hq-1bd166"
+note = "Probed under codex exec in a scratch CODEX_HOME (--dangerously-bypass-hook-trust) with a multi-agent v2 child: the child's hook payloads carry session_id (the root session's id) and agent_id (the child's own thread id). Their transcript_path names the child's rollout except at SubagentStop, where transcript_path names the parent's rollout and agent_transcript_path names the child's (confirmed on 0.166.0 in hq-fe672f)."
+
+[facts.hook-child-thread-id.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.316"
+date = 2026-11-01
+evidence = "hq-fe672f"
+note = "In headless runs of harnesses/claude/probes/turn-pause-probe.py (runs main and cron), SubagentStart, the subagent's PreToolUse and PostToolUse, and SubagentStop carry agent_id (the subagent's id) alongside the root's session_id; SubagentStop also carries agent_transcript_path pointing to the subagent's transcript while transcript_path points to the root's (tools/fixtures/turn-pause/hooks/claude-code-subagent-bash-denied.json)."
+
+
+[facts.model-env-var]
+type = "boolean"
+description = "The harness natively exports an environment variable carrying the session's active model to shell commands."
+
+[facts.model-env-var.harness.codex]
+status = "probed"
+value = false
+version = "0.162.1"
+date = 2026-10-14
+evidence = "hq-1bd166"
+note = "Probed under codex exec in top-level and multi-agent v2 child turns: the shell environment exposes CODEX_THREAD_ID, CODEX_SESSION_ID, CODEX_VERSION and (when set for the run) CODEX_HOME, plus any static config policy exports (TASKS_AGENT=codex), with no native variable carrying the session's model, and the 0.162.1 binary names no model environment variable."
+
+[facts.model-env-var.harness.claude-code]
+status = "unknown"
+note = "Not probed: Claude Code shell commands receive TASKS_MODEL and TASKS_AGENT from relay's built-in Claude provenance on its SessionStart and PostModelSwitch routes via CLAUDE_ENV_FILE (hq-663049; formerly ops claude-provenance, hq-d5a56c); whether Claude Code exports a native model variable without a hook was not probed."
+
+
+[facts.thread-id-rollout-model]
+type = "boolean"
+description = "A shell command inside a tool call can resolve its session's active model from the transcript keyed by its own thread id, before and after a model switch and in a child."
+
+[facts.thread-id-rollout-model.harness.codex]
+status = "probed"
+value = true
+version = "0.171.0"
+date = 2026-11-21
+evidence = "relay-bf0a62; records@cdfcefb6af2190088ee65d1407b93976a65a911b:relay/docs/notes/2026-11-15-provenance-resolver-qualification.md"
+note = "With a private scripted provider, relay model --harness codex verified the model from turn_context.payload.model in the rollout keyed by CODEX_THREAD_ID for fresh sandboxed app-server and TUI tool calls, after an app-server per-turn model switch, in a spawn_agent worker on another catalog model, and in an inner codex exec. The catalog-model worker ran in code mode, with nested exec_command supplying the shell. Relay returned earlier-turn without a verified model for a shell kept from an earlier turn and its later children. A TUI ! user escape resolved the session model. The reparented unsandboxed setsid job had no Codex ancestor, and the sandboxed variant did not run. The earlier 0.162.1 probe is recorded in hq-1bd166."
+
+[facts.thread-id-rollout-model.harness.claude-code]
+status = "unknown"
+note = "Not probed: Claude Code shell commands receive TASKS_MODEL and TASKS_AGENT from relay's built-in Claude provenance on its SessionStart and PostModelSwitch routes via CLAUDE_ENV_FILE (hq-663049; formerly ops claude-provenance, hq-d5a56c); resolving a session's or subagent's model from its transcript by thread id from inside a shell command was not probed."
+
+
+
+[facts.headless-relay-identity]
+type = "boolean"
+description = "A headless run (codex exec, claude -p) started from another agent session's shell is registered by relay's installed hooks, and relay whoami in its shell names the run's own session, so it can hold a relay peer role."
+
+[facts.headless-relay-identity.harness.codex]
+status = "probed"
+value = true
+version = "0.172.0"
+date = 2026-11-25
+evidence = "hq-35df5d"
+note = "codex exec started from a Claude Code shell and, as a reviewer over relay main 5e61636's peer commands, from a Claude Code lead; installed hooks relay 0.5.0. The same with the starting session's CLAUDE_* variables inherited and with a named-variables-only environment. Only under -s danger-full-access: in codex sandbox with the workspace-local, :workspace and :read-only profiles whoami is unresolved HIDDEN_ANCESTRY, since the sandbox's PID namespace hides the session process. The row goes at SessionEnd."
+
+[facts.headless-relay-identity.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.332"
+date = 2026-11-25
+evidence = "hq-35df5d"
+note = "claude -p started from a Claude Code shell and, as a reviewer, from an interactive Codex 0.172.0 session's shell; installed hooks relay 0.5.0. The same with the starting session's CLAUDE_* variables inherited and with a named-variables-only environment. Needs the hooks, so --bare and --safe-mode, which drop them, were not tried."
+
+
+[facts.headless-long-wait]
+type = "set"
+description = "How a headless run waited more than 12 minutes on its own command without ending or polling, and then acted on its result: background-wake (it ended its turn with the command in the background, the process stayed and the command's end started a new turn) or blocking-call (one shell call returned when the command finished)."
+
+[facts.headless-long-wait.harness.codex]
+status = "probed"
+value = ["blocking-call"]
+version = "0.172.0"
+date = 2026-11-25
+evidence = "hq-35df5d"
+note = "codex exec, one write_stdin at yield_time_ms 3600000 in an exec cell with the @exec pragma, with background_terminal_max_timeout 3600000: 840 s, three model calls in the whole run. Real relay peer waits blocked 447 s to a message and 1500 s to the command's own timeout (exit 5); the run then waited again and heard the message sent 27 minutes after it joined."
+
+[facts.headless-long-wait.harness.claude-code]
+status = "probed"
+value = ["background-wake", "blocking-call"]
+version = "2.1.332"
+date = 2026-11-25
+evidence = "hq-35df5d"
+note = "claude -p, stream-json output, 720 s in a background Bash command with the turn ended (each turn writes its own result record, so the first is not the run's end), and 780 s in one foreground Bash call with BASH_MAX_TIMEOUT_MS=3600000 in the environment and timeout 1500000 (the Bash tool's own documented foreground maximum is 10 minutes). A background command given no timeout was stopped at 600 s in print mode, while one in an interactive session of the same version ran its 690 s (a peer wait, killed at its time limit with no output; the run was woken, restarted it with timeout 7200000 and heard the message sent 17 minutes later), so a wait passes its timeout explicitly."
+
+
+[facts.headless-model-effort]
+type = "boolean"
+description = "The model and effort given on a headless run's command line are the ones its own record shows the harness used."
+
+[facts.headless-model-effort.harness.codex]
+status = "probed"
+value = true
+version = "0.172.0"
+date = 2026-11-25
+evidence = "hq-35df5d"
+note = "-m gpt-6.1-sol with -c model_reasoning_effort=medium and =high: the rollout's turn_context names each, and relay model --harness codex prints them (codex/gpt-6.1-sol@high), which is what review record put in the review note."
+
+[facts.headless-model-effort.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.332"
+date = 2026-11-25
+evidence = "hq-35df5d"
+note = "--model and --effort medium and high: the transcript's request records carry the model and output_config.effort asked for. A review note the run writes still names claude-code alone, without model or effort."
+
+
+[facts.headless-ambient-context]
+type = "set"
+description = "Context a headless run loaded without being asked for, beside its prompt: global-instructions, project-memory (the working directory's auto memory), session-start-hooks (their additional context), skills (their listing) and connectors (account and configured MCP tools)."
+
+[facts.headless-ambient-context.harness.codex]
+status = "probed"
+value = ["connectors", "global-instructions", "session-start-hooks", "skills"]
+version = "0.172.0"
+date = 2026-11-25
+evidence = "hq-35df5d"
+note = "Ordinary home, scratch working directory. The memories feature is disabled on this host (codex features list), so project memory was not loaded. The run carries none of the starting session's transcript. Its commands run as zsh -lc, and ANTHROPIC_API_KEY and OPENAI_API_KEY were set in them although the launcher had passed neither (inferred: the login shell exports them)."
+
+[facts.headless-ambient-context.harness.claude-code]
+status = "probed"
+value = ["connectors", "global-instructions", "project-memory", "session-start-hooks", "skills"]
+version = "2.1.332"
+date = 2026-11-25
+evidence = "hq-35df5d"
+note = "Ordinary home. Project memory is the working directory's, so a run started in the lead's project shares the memory the lead can write; CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 in the environment removes it (init's memory_paths null, its text absent from the transcript)."
+
+
+[facts.headless-env-api-key-wins]
+type = "boolean"
+description = "With an API key in the environment, a headless run uses it in place of the stored subscription sign-in."
+
+[facts.headless-env-api-key-wins.harness.codex]
+status = "unknown"
+note = "Not probed. codex login status reports the ChatGPT sign-in with OPENAI_API_KEY set, and no headless run was made with a key in the Codex process's own environment; CODEX_API_KEY is documented as an override."
+
+[facts.headless-env-api-key-wins.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.332"
+date = 2026-11-25
+evidence = "hq-35df5d"
+note = "claude auth status reports authMethod api_key with ANTHROPIC_API_KEY set and claude.ai without it. Every headless run here had it removed and reported apiKeySource none. No metered run was made, so what a run with the key would be billed is inferred from auth status and the CLI's documented precedence, not observed."
+
+
+[facts.headless-kill-reaps-shell]
+type = "boolean"
+description = "Killing a headless run's process ends the shell command it was waiting on."
+
+[facts.headless-kill-reaps-shell.harness.codex]
+status = "probed"
+value = true
+version = "0.172.0"
+date = 2026-11-25
+evidence = "hq-35df5d"
+note = "SIGKILL of codex exec blocked in relay peer wait: exit 137, no peer wait process left, and the lead's next peer wait exited 4 (peer gone). The registry row stays until a sweep after SIGKILL."
+
+[facts.headless-kill-reaps-shell.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.332"
+date = 2026-11-25
+evidence = "hq-35df5d"
+note = "SIGKILL and, in another run, SIGTERM of claude -p blocked in a foreground relay peer wait (exit 137 and 143): no peer wait process left, and the lead's next peer wait exited 4, 0.13 s after the SIGKILL. SIGTERM runs SessionEnd, so its registry row goes."
+
+[facts.headless-long-wait.harness.pi]
+status = "probed"
+value = ["blocking-call"]
+version = "1.1.0"
+date = 2026-11-25
+evidence = "hq-45aaf4"
+note = "RPC mode against a loopback Anthropic fixture, dummy key, scratch home and loopback-only network namespace. After a 90 s pilot, one bash call without timeout held a sleep 1800 command and returned its nonce; the continuation echoed the tool result and settled. Exactly two fixture requests, separated by 1800.087 s, with none during the wait. An interactive TUI pilot and 1800 s run also passed (two requests, 1800.071 s apart). Short independent RPC cases: timeout 2 on a 10 s command returned Command timed out after 2 seconds; abort at about 2 s returned Command aborted. Both shell PIDs were absent afterwards. No background-command or post-process wake claim, no pi-durable coverage, no account/cache measurement. Portable native traces and driver: hq-45aaf4 files:wait-evidence.json."

@@ -1,0 +1,15 @@
+# The declared harnesses: canonical slugs that tools/harness-facts reads. Each operator's
+# harness configs live in local/harnesses/ (just setup seeds them from examples/harnesses/).
+schema = 1
+
+[harnesses.agy]
+
+[harnesses.claude-code]
+
+[harnesses.codex]
+
+[harnesses.opencode]
+
+[harnesses.pi]
+
+[harnesses.pi-durable]

@@ -1,0 +1,313 @@
+{
+  "schema": 1,
+  "harness": "claude-code",
+  "version": "2.1.331",
+  "sessionMode": "interactive",
+  "platform": "linux",
+  "relayCommit": "1f1c28da62e7867caf3acaddf16ba13079a37e85",
+  "configDigest": "ecbd76056d6178368f09f1defc2b9c20d2e3e8228d58128362636d7f7d006f1a",
+  "rows": [
+    {
+      "event": "SessionStart",
+      "role": "observer",
+      "outerMs": 600000,
+      "contextLimit": 10000,
+      "decode": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 1",
+          "fixture evidence 2"
+        ]
+      },
+      "nativeReply": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 3",
+          "fixture evidence 4"
+        ]
+      },
+      "liveDelivery": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 5",
+          "fixture evidence 6"
+        ]
+      },
+      "failure": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 7"
+        ]
+      },
+      "cleanup": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 8",
+          "fixture evidence 9"
+        ]
+      },
+      "latency": {
+        "status": "passed",
+        "evidence": [
+          "host=host-a outerMs=30000 runtime=v22.23.2",
+          "host=host-a outerMs=30000 runtime=v26.5.0",
+          "host=host-b outerMs=30000 runtime=v22.23.2",
+          "host=host-b outerMs=30000 runtime=v26.13.1",
+          "fixture evidence 10",
+          "fixture evidence 11",
+          "fixture evidence 12",
+          "fixture evidence 13",
+          "fixture evidence 14",
+          "fixture evidence 15",
+          "fixture evidence 16",
+          "fixture evidence 17"
+        ]
+      },
+      "retryFlag": {
+        "status": "not-applicable",
+        "evidence": []
+      },
+      "outerFailure": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 18"
+        ]
+      },
+      "policyEquivalence": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 19",
+          "fixture evidence 20",
+          "fixture evidence 21",
+          "fixture evidence 22"
+        ]
+      }
+    },
+    {
+      "event": "SessionStart",
+      "role": "notice",
+      "outerMs": 600000,
+      "contextLimit": 10000,
+      "decode": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 23",
+          "fixture evidence 24"
+        ]
+      },
+      "nativeReply": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 25",
+          "fixture evidence 26"
+        ]
+      },
+      "liveDelivery": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 27",
+          "fixture evidence 28"
+        ]
+      },
+      "failure": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 29"
+        ]
+      },
+      "cleanup": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 30",
+          "fixture evidence 31"
+        ]
+      },
+      "latency": {
+        "status": "passed",
+        "evidence": [
+          "host=host-a outerMs=30000 runtime=v22.23.2",
+          "host=host-a outerMs=30000 runtime=v26.5.0",
+          "host=host-b outerMs=30000 runtime=v22.23.2",
+          "host=host-b outerMs=30000 runtime=v26.13.1",
+          "fixture evidence 32",
+          "fixture evidence 33",
+          "fixture evidence 34",
+          "fixture evidence 35",
+          "fixture evidence 36",
+          "fixture evidence 37",
+          "fixture evidence 38",
+          "fixture evidence 39"
+        ]
+      },
+      "retryFlag": {
+        "status": "not-applicable",
+        "evidence": []
+      },
+      "outerFailure": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 40"
+        ]
+      },
+      "policyEquivalence": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 41",
+          "fixture evidence 42",
+          "fixture evidence 43",
+          "fixture evidence 44"
+        ]
+      }
+    },
+    {
+      "event": "Stop",
+      "role": "guard",
+      "outerMs": 600000,
+      "decode": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 45",
+          "fixture evidence 46"
+        ]
+      },
+      "nativeReply": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 47",
+          "fixture evidence 48"
+        ]
+      },
+      "liveDelivery": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 49",
+          "fixture evidence 50"
+        ]
+      },
+      "failure": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 51"
+        ]
+      },
+      "cleanup": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 52",
+          "fixture evidence 53"
+        ]
+      },
+      "latency": {
+        "status": "passed",
+        "evidence": [
+          "host=host-a outerMs=20000 runtime=v22.23.2",
+          "host=host-a outerMs=20000 runtime=v26.5.0",
+          "host=host-b outerMs=20000 runtime=v22.23.2",
+          "host=host-b outerMs=20000 runtime=v26.13.1",
+          "fixture evidence 54",
+          "fixture evidence 55",
+          "fixture evidence 56",
+          "fixture evidence 57",
+          "fixture evidence 58",
+          "fixture evidence 59",
+          "fixture evidence 60"
+        ]
+      },
+      "retryFlag": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 61"
+        ]
+      },
+      "outerFailure": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 62"
+        ]
+      },
+      "policyEquivalence": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 63",
+          "fixture evidence 64",
+          "fixture evidence 65"
+        ]
+      }
+    },
+    {
+      "event": "Stop",
+      "role": "observer",
+      "outerMs": 600000,
+      "decode": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 66",
+          "fixture evidence 67"
+        ]
+      },
+      "nativeReply": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 68",
+          "fixture evidence 69"
+        ]
+      },
+      "liveDelivery": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 70",
+          "fixture evidence 71"
+        ]
+      },
+      "failure": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 72"
+        ]
+      },
+      "cleanup": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 73",
+          "fixture evidence 74"
+        ]
+      },
+      "latency": {
+        "status": "passed",
+        "evidence": [
+          "host=host-a outerMs=20000 runtime=v22.23.2",
+          "host=host-a outerMs=20000 runtime=v26.5.0",
+          "host=host-b outerMs=20000 runtime=v22.23.2",
+          "host=host-b outerMs=20000 runtime=v26.13.1",
+          "fixture evidence 75",
+          "fixture evidence 76",
+          "fixture evidence 77",
+          "fixture evidence 78",
+          "fixture evidence 79",
+          "fixture evidence 80",
+          "fixture evidence 81"
+        ]
+      },
+      "retryFlag": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 82"
+        ]
+      },
+      "outerFailure": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 83"
+        ]
+      },
+      "policyEquivalence": {
+        "status": "passed",
+        "evidence": [
+          "fixture evidence 84",
+          "fixture evidence 85",
+          "fixture evidence 86"
+        ]
+      }
+    }
+  ]
+}

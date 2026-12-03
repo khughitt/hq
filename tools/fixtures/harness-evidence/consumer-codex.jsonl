@@ -1,0 +1,6 @@
+{"type": "session_meta", "timestamp": "2026-01-01T00:00:00Z", "payload": {"id": "child", "source": {"subagent": {"thread_spawn": {"parent_thread_id": "parent"}}}}}
+{"type": "response_item", "timestamp": "2026-01-01T00:00:00Z", "payload": {"type": "custom_tool_call", "call_id": "exec1", "name": "exec", "input": "text('x')"}}
+{"type": "event_msg", "timestamp": "2026-01-01T00:00:00Z", "payload": {"type": "item_completed", "item": {"type": "CommandExecution", "id": "exec-nested"}, "started_at_ms": 10, "completed_at_ms": 99}}
+{"type": "response_item", "timestamp": "2026-01-01T00:00:00Z", "payload": {"type": "custom_tool_call_output", "call_id": "exec1", "output": "Script running with cell ID c-1"}}
+{"type": "session_meta", "timestamp": "2026-01-01T00:00:00Z", "payload": {"id": "parent"}}
+{"type": "session_meta", "timestamp": "2026-01-01T00:00:00Z", "payload": {"id": "other"}}

@@ -1,0 +1,7 @@
+{
+  "name": "hq-relay-pin",
+  "private": true,
+  "dependencies": {
+    "relay": "git+https://github.com/khughitt/relay.git#v0.5.0"
+  }
+}

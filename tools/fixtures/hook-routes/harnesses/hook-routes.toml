@@ -1,0 +1,376 @@
+# Ordered bindings for the checked-in hook settings.
+# relay_kind and subscriber policies are the coverage observed for the pinned relay.
+reconciliation_file = "reconcile-v0.9.0"
+
+# Where a relay that reads subscriber schema 3 finds subscriber commands, their env
+# interpreters and their helpers, in order. The list is the host's choice: the user confirms
+# it at the activation that first uses it.
+search_path = ["~/.local/bin", "~/bin", "~/.cargo/bin", "/usr/local/bin", "/usr/bin", "/bin"]
+
+[runtimes."v0.5.0"]
+command = "/usr/bin/node"
+script = "~/.local/share/relay/v0.5.0/node_modules/relay/bin/relay.js"
+commit = "1f1c28da62e7867caf3acaddf16ba13079a37e85"
+
+[runtimes."v0.6.0"]
+command = "/usr/bin/node"
+script = "~/.local/share/relay/v0.6.0/node_modules/relay/bin/relay.js"
+commit = "9078727105f06b4a17ccbf177821806d7eed93be"
+
+# The Claude AskUserQuestion route's runtime, and the standalone pin's rollback.
+[runtimes."v0.7.0"]
+command = "/usr/bin/node"
+script = "~/.local/share/relay/v0.7.0/node_modules/relay/bin/relay.js"
+commit = "e1bad200aa51becf88ad36cc832756179e12f6b2"
+subscriber_schema = 3
+
+# The standalone launcher's pin.
+[runtimes."v0.9.0"]
+command = "/usr/bin/node"
+script = "~/.local/share/relay/v0.9.0/node_modules/relay/bin/relay.js"
+commit = "e650554dc26f096655e72835715799f6699dec99"
+subscriber_schema = 3
+
+[states.claude-ask]
+state = "ask"
+owner = "fx-00000a"
+evidence = "relay:docs/evidence/claude-code-answer-routes.json@2.1.332"
+activation = "fx-000007:claude-ask-activation"
+
+[states.claude-sessionstart]
+state = "native"
+owner = "fx-000005"
+reason = "fixture reason"
+
+[states.tasks-notices]
+state = "native"
+owner = "tasks"
+reason = "fixture reason"
+
+[states.claude-profile]
+state = "native"
+owner = "fx-000001"
+reason = "fixture reason"
+
+[states.capture-notice]
+state = "native"
+owner = "fx-000001"
+reason = "fixture reason"
+
+[states.claim-guard]
+state = "native"
+owner = "fx-000005"
+reason = "fixture reason"
+
+[states.claude-posttooluse]
+state = "native"
+owner = "ops"
+reason = "fixture reason"
+
+[states.agy-healing]
+state = "native"
+owner = "hq"
+reason = "fixture reason"
+
+[states.turn-pause]
+state = "native"
+owner = "hq"
+reason = "fixture reason"
+
+[states.harness-state-refresh]
+state = "native"
+owner = "hq"
+reason = "fixture reason"
+
+[states.agy-harness-state-refresh]
+state = "native"
+owner = "hq"
+reason = "fixture reason"
+
+[states.relay-hooks]
+state = "existing"
+owner = "fx-000008"
+grant = "fx-000002"
+activation = "fx-000006:guard-cutover-activation"
+
+[states.relay-provenance]
+state = "existing"
+owner = "fx-000008"
+grant = "fx-000002"
+activation = "fx-000006:guard-cutover-activation"
+
+[states.familiar]
+state = "existing"
+owner = "fx-000008"
+grant = "fx-000002"
+activation = "fx-000006:guard-cutover-activation"
+
+[subscribers.familiar]
+policy = "familiar"
+role = "observer"
+registry = "snapshot"
+privateFields = [{ nativeEvent = "Stop", fields = ["backgroundTasks"] }]
+argv = ["env", "~/d/peer-c/bin/familiar", "observe"]
+timeoutMs = 2000
+
+[subscribers.familiar-codex-workers]
+policy = "familiar"
+role = "observer"
+registry = "snapshot"
+argv = ["env", "~/d/peer-c/bin/familiar", "observe"]
+timeoutMs = 2000
+
+[subscribers.familiar-opencode]
+policy = "familiar"
+role = "observer"
+registry = "snapshot"
+argv = ["env", "~/d/peer-c/bin/familiar", "observe"]
+timeoutMs = 1000
+
+[subscribers.familiar-teardown]
+policy = "familiar"
+role = "observer"
+registry = "snapshot"
+argv = ["env", "~/d/peer-c/bin/familiar", "observe"]
+timeoutMs = 400
+
+[subscribers.familiar-agy]
+policy = "familiar"
+role = "observer"
+registry = "snapshot"
+argv = ["env", "~/d/peer-c/bin/familiar", "observe"]
+timeoutMs = 2000
+
+[subscribers.tasks-halt-notice]
+policy = "claude-sessionstart"
+role = "notice"
+argv = ["tasks", "hook", "halt-notice"]
+timeoutMs = 1000
+
+[subscribers.lore-stale-notice]
+policy = "claude-sessionstart"
+role = "notice"
+argv = ["lore", "hook", "stale-notice"]
+timeoutMs = 12000
+
+[subscribers.git-index-repair]
+policy = "claude-sessionstart"
+role = "notice"
+argv = ["git-index-health", "--session-start"]
+timeoutMs = 6000
+
+[subscribers.lore-profile-notice]
+policy = "claude-profile"
+role = "notice"
+argv = ["lore", "hook", "profile-notice"]
+timeoutMs = 3000
+
+[subscribers.notes-capture-notice]
+policy = "capture-notice"
+role = "notice"
+argv = ["notes", "notice", "session-start"]
+timeoutMs = 2000
+
+[subscribers.tasks-claim-guard]
+policy = "claim-guard"
+role = "guard"
+argv = ["tasks", "hook", "claim-guard"]
+timeoutMs = 12000
+
+[subscribers.tasks-claim-guard-codex]
+policy = "claim-guard"
+role = "guard"
+argv = ["tasks", "hook", "claim-guard"]
+timeoutMs = 12000
+
+[subscribers.harness-state-refresh]
+policy = "harness-state-refresh"
+role = "observer"
+argv = ["harness-state-refresh"]
+timeoutMs = 6000
+registry = "occurrence"
+
+[subscriber_files."shared-v0.5.0-retired-guard"]
+runtime = "v0.5.0"
+output = "relay/subscribers.template.json"
+subscribers = [
+  { name = "familiar", harnesses = ["claude-code", "codex"], kinds = ["session-start", "prompt", "before-tool", "activity", "idle", "needs-input", "needs-approval", "turn-end", "turn-error", "reconcile"] },
+  { name = "familiar-codex-workers", harnesses = ["codex"], kinds = ["child-start", "child-stop"] },
+  { name = "familiar-opencode", harnesses = ["opencode"], kinds = ["session-start", "activity", "idle", "needs-approval", "turn-error", "session-end"] },
+  { name = "familiar-teardown", harnesses = ["claude-code"], kinds = ["session-end"] },
+  { name = "familiar-agy", harnesses = ["agy"], kinds = ["session-start", "before-tool", "turn-end"] },
+]
+
+# The same composition in the schema the standalone relay reads, for `just relay-reap`.
+[subscriber_files."reconcile-v0.9.0"]
+runtime = "v0.9.0"
+output = "relay/subscribers.reconcile.template.json"
+subscribers = [
+  { name = "familiar", harnesses = ["claude-code", "codex"], kinds = ["session-start", "prompt", "before-tool", "activity", "idle", "needs-input", "needs-approval", "turn-end", "turn-error", "reconcile"] },
+  { name = "familiar-codex-workers", harnesses = ["codex"], kinds = ["child-start", "child-stop"] },
+  { name = "familiar-opencode", harnesses = ["opencode"], kinds = ["session-start", "activity", "idle", "needs-approval", "turn-error", "session-end"] },
+  { name = "familiar-teardown", harnesses = ["claude-code"], kinds = ["session-end"] },
+  { name = "familiar-agy", harnesses = ["agy"], kinds = ["session-start", "before-tool", "turn-end"] },
+]
+
+# The donor-2 composition, qualified for Claude Code 2.1.331 SessionStart and Stop.
+[subscriber_files."donor-2-shared"]
+runtime = "v0.5.0"
+output = "relay/subscribers.donor-2.template.json"
+subscribers = [
+  { name = "familiar", harnesses = ["claude-code", "codex"], kinds = ["session-start", "turn-end"] },
+  { name = "familiar-codex-workers", harnesses = ["codex"], kinds = ["child-stop"] },
+  { name = "tasks-halt-notice", harnesses = ["claude-code"], kinds = ["session-start"] },
+  { name = "lore-stale-notice", harnesses = ["claude-code"], kinds = ["session-start"] },
+  { name = "git-index-repair", harnesses = ["claude-code"], kinds = ["session-start"] },
+  { name = "lore-profile-notice", harnesses = ["claude-code", "codex"], kinds = ["session-start"] },
+  { name = "notes-capture-notice", harnesses = ["claude-code", "codex"], kinds = ["session-start"] },
+  { name = "tasks-claim-guard", harnesses = ["claude-code"], kinds = ["turn-end"] },
+  { name = "tasks-claim-guard-codex", harnesses = ["codex"], kinds = ["turn-end", "child-stop"] },
+  { name = "harness-state-refresh", harnesses = ["claude-code", "codex"], kinds = ["turn-end"] },
+]
+
+[homes.claude]
+harness = "claude-code"
+path = "harnesses/claude/settings.json"
+bindings = [
+  { event = "SessionStart", matcher = "startup|resume", lines = [{ policies = ["tasks-notices"], command = "tasks notices --pretty", timeout = 5 }] },
+  { event = "SessionStart", matcher = "startup|resume", lines = [{ policies = ["relay-provenance", "familiar", "claude-sessionstart", "claude-profile", "capture-notice"], runtime = "v0.5.0", relay_kind = "session-start", subscriber_file = "donor-2-shared", outer_ms = 600000, timeout = 600, states = { "claude-sessionstart" = { state = "relay", records = ["claude-code-2.1.331-interactive-v0.5.0-ecbd76056d61.json", "claude-code-2.1.331-non-interactive-v0.5.0-ecbd76056d61.json"], activation = "fx-000004:claude-donor-activation" }, "claude-profile" = { state = "relay", records = ["claude-code-2.1.331-interactive-v0.5.0-ecbd76056d61.json", "claude-code-2.1.331-non-interactive-v0.5.0-ecbd76056d61.json"], activation = "fx-000004:claude-donor-activation" }, "capture-notice" = { state = "relay", records = ["claude-code-2.1.331-interactive-v0.5.0-ecbd76056d61.json", "claude-code-2.1.331-non-interactive-v0.5.0-ecbd76056d61.json"], activation = "fx-000004:claude-donor-activation" } } }] },
+  { event = "PostModelSwitch", lines = [{ policies = ["relay-provenance"], runtime = "v0.5.0", relay_kind = "model-change", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 60000, timeout = 60 }] },
+  { event = "UserPromptSubmit", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "prompt", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "UserPromptSubmit", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness claude-code UserPromptSubmit", timeout = 5 }] },
+  { event = "PreToolUse", matcher = "*", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "before-tool", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "PreToolUse", matcher = "*", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness claude-code PreToolUse", timeout = 5 }] },
+  { event = "PreToolUse", matcher = "AskUserQuestion", lines = [{ policies = ["claude-ask"], runtime = "v0.7.0", ask = true, handback = true, timeout = 86400 }] },
+  { event = "Notification", matcher = "idle_prompt", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "needs-input", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600, relay_event = "Notification:idle_prompt" }] },
+  { event = "Notification", matcher = "permission_prompt", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "needs-approval", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600, relay_event = "Notification:permission_prompt" }] },
+  { event = "Stop", lines = [{ policies = ["relay-hooks", "familiar", "claim-guard", "harness-state-refresh"], runtime = "v0.5.0", relay_kind = "turn-end", subscriber_file = "donor-2-shared", outer_ms = 600000, timeout = 600, states = { "claim-guard" = { state = "relay", records = ["claude-code-2.1.331-interactive-v0.5.0-ecbd76056d61.json", "claude-code-2.1.331-non-interactive-v0.5.0-ecbd76056d61.json"], activation = "fx-000004:claude-donor-activation" }, "harness-state-refresh" = { state = "relay", records = ["claude-code-2.1.331-interactive-v0.5.0-ecbd76056d61.json", "claude-code-2.1.331-non-interactive-v0.5.0-ecbd76056d61.json"], activation = "fx-000004:claude-donor-activation" } } }] },
+  { event = "Stop", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness claude-code Stop", timeout = 5 }] },
+  { event = "StopFailure", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "turn-error", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "SessionEnd", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "session-end", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 60000, timeout = 60 }] },
+  { event = "SessionEnd", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness claude-code SessionEnd", timeout = 5 }] },
+  { event = "PostToolUse", matcher = "Bash", lines = [{ policies = ["claude-posttooluse"], command = "tt-posttooluse" }] },
+  { event = "PostToolUse", matcher = "*", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness claude-code PostToolUse", timeout = 5 }] },
+  { event = "PostToolUse", matcher = "AskUserQuestion", lines = [{ policies = ["claude-ask"], runtime = "v0.7.0", ask = true, timeout = 10 }] },
+  { event = "PostToolUseFailure", matcher = "Bash", lines = [{ policies = ["claude-posttooluse"], command = "tt-posttooluse" }] },
+  { event = "PostToolUseFailure", matcher = "*", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness claude-code PostToolUseFailure", timeout = 5 }] },
+  { event = "SubagentStop", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness claude-code SubagentStop", timeout = 5 }] },
+  { event = "PreCompact", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness claude-code PreCompact", timeout = 5 }] },
+  { event = "PostCompact", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness claude-code PostCompact", timeout = 5 }] },
+  { event = "SubagentStart", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness claude-code SubagentStart", timeout = 5 }] },
+]
+
+[homes.claude-work]
+harness = "claude-code"
+path = "harnesses/claude/work/settings.json"
+bindings = [
+  { event = "SessionStart", matcher = "startup|resume", lines = [{ policies = ["claude-profile"], command = "~/d/peer-b/hooks/claude-profile", states = { "claude-profile" = { state = "native", owner = "fx-000005", reason = "fixture reason" } } }] },
+  { event = "SessionStart", matcher = "startup|resume", lines = [{ policies = ["relay-provenance", "familiar"], runtime = "v0.5.0", relay_kind = "session-start", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "UserPromptSubmit", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "prompt", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "PreToolUse", matcher = "*", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "before-tool", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "Notification", matcher = "idle_prompt", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "needs-input", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600, relay_event = "Notification:idle_prompt" }] },
+  { event = "Notification", matcher = "permission_prompt", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "needs-approval", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600, relay_event = "Notification:permission_prompt" }] },
+  { event = "Stop", lines = [{ policies = ["harness-state-refresh"], command = "~/.local/bin/harness-state-refresh" }] },
+  { event = "Stop", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "turn-end", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "StopFailure", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "turn-error", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "SessionEnd", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "session-end", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 60000, timeout = 60 }] },
+]
+
+[homes.codex]
+harness = "codex"
+path = "harnesses/codex/hooks.json"
+bindings = [
+  { event = "SessionStart", lines = [{ policies = ["claude-profile"], command = "~/d/peer-b/hooks/claude-profile" }] },
+  { event = "SessionStart", lines = [{ policies = ["capture-notice"], command = "~/d/peer-a/hooks/capture-notice" }] },
+  { event = "SessionStart", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "session-start", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "UserPromptSubmit", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "prompt", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "UserPromptSubmit", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex UserPromptSubmit", timeout = 5 }] },
+  { event = "PreToolUse", matcher = "*", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "before-tool", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "PreToolUse", matcher = "*", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex PreToolUse", timeout = 5 }] },
+  { event = "PermissionRequest", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "needs-approval", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "SubagentStop", lines = [{ policies = ["claim-guard"], command = "~/d/peer-a/hooks/claim-guard --harness codex" }] },
+  { event = "SubagentStop", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "child-stop", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "SubagentStop", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex SubagentStop", timeout = 5 }] },
+  { event = "Stop", lines = [{ policies = ["claim-guard"], command = "~/d/peer-a/hooks/claim-guard --harness codex" }] },
+  { event = "Stop", lines = [{ policies = ["harness-state-refresh"], command = "~/.local/bin/harness-state-refresh" }] },
+  { event = "Stop", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "turn-end", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "Stop", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex Stop", timeout = 5 }] },
+  { event = "SubagentStart", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "child-start", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "SubagentStart", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex SubagentStart", timeout = 5 }] },
+  { event = "SessionEnd", lines = [{ policies = ["relay-hooks"], runtime = "v0.5.0", relay_kind = "session-end", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 3000, timeout = 3 }] },
+  { event = "SessionEnd", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex SessionEnd", timeout = 3 }] },
+  { event = "PostToolUse", matcher = "*", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex PostToolUse", timeout = 5 }] },
+]
+
+[homes.codex-work]
+harness = "codex"
+path = "harnesses/codex/work/hooks.json"
+bindings = [
+  { event = "SessionStart", lines = [{ policies = ["claude-profile"], command = "~/d/peer-b/hooks/claude-profile" }] },
+  { event = "SessionStart", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "session-start", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "UserPromptSubmit", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "prompt", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "UserPromptSubmit", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex UserPromptSubmit", timeout = 5 }] },
+  { event = "PreToolUse", matcher = "*", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "before-tool", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "PreToolUse", matcher = "*", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex PreToolUse", timeout = 5 }] },
+  { event = "PermissionRequest", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "needs-approval", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "SubagentStop", lines = [{ policies = ["claim-guard"], command = "~/d/peer-a/hooks/claim-guard --harness codex" }] },
+  { event = "SubagentStop", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "child-stop", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "SubagentStop", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex SubagentStop", timeout = 5 }] },
+  { event = "Stop", lines = [{ policies = ["claim-guard"], command = "~/d/peer-a/hooks/claim-guard --harness codex" }] },
+  { event = "Stop", lines = [{ policies = ["harness-state-refresh"], command = "~/.local/bin/harness-state-refresh" }] },
+  { event = "Stop", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "turn-end", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "Stop", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex Stop", timeout = 5 }] },
+  { event = "SubagentStart", lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "child-start", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 600000, timeout = 600 }] },
+  { event = "SubagentStart", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex SubagentStart", timeout = 5 }] },
+  { event = "SessionEnd", lines = [{ policies = ["relay-hooks"], runtime = "v0.5.0", relay_kind = "session-end", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 3000, timeout = 3 }] },
+  { event = "SessionEnd", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex SessionEnd", timeout = 3 }] },
+  { event = "PostToolUse", matcher = "*", lines = [{ policies = ["turn-pause"], command = "~/d/hq/tools/turn-pause --harness codex PostToolUse", timeout = 5 }] },
+]
+
+[homes.agy]
+harness = "agy"
+path = "harnesses/agy/hooks.json"
+
+[[homes.agy.bindings]]
+event = "SessionStart"
+
+[[homes.agy.bindings.lines]]
+policies = ["agy-healing", "claude-profile", "capture-notice"]
+command = "~/d/hq/harnesses/agy/hook"
+runtime = "v0.6.0"
+delegates = [["lore", "hook", "profile-notice"], ["notes", "notice", "session-start"]]
+states.agy-healing = { state = "bridge", evidence = "tools/test_agy_bridge_session_start.py", activation = "fx-000004:agy-owner-activation" }
+states.claude-profile = { state = "bridge", evidence = "tools/test_agy_bridge_session_start.py", activation = "fx-000004:agy-owner-activation" }
+states.capture-notice = { state = "bridge", evidence = "tools/test_agy_bridge_session_start.py", activation = "fx-000004:agy-owner-activation" }
+
+[[homes.agy.bindings]]
+event = "SessionStart"
+lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "session-start", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 60000, timeout = 60 }]
+
+[[homes.agy.bindings]]
+event = "PreToolUse"
+matcher = "run_command"
+lines = [{ policies = ["agy-healing"], command = "~/d/hq/harnesses/agy/hook PreToolUse" }]
+
+[[homes.agy.bindings]]
+event = "PreToolUse"
+matcher = "*"
+lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "before-tool", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 60000, timeout = 60 }]
+
+[[homes.agy.bindings]]
+event = "Stop"
+
+[[homes.agy.bindings.lines]]
+policies = ["claim-guard"]
+command = "~/d/hq/harnesses/agy/hook"
+runtime = "v0.5.0"
+delegates = [["tasks", "hook", "claim-guard"]]
+states.claim-guard = { state = "bridge", evidence = "tools/test_agy_bridge_stop.py", activation = "fx-000004:agy-owner-activation" }
+
+[[homes.agy.bindings]]
+event = "Stop"
+lines = [{ policies = ["agy-healing", "agy-harness-state-refresh"], command = "~/.local/bin/harness-state-refresh" }]
+
+[[homes.agy.bindings]]
+event = "Stop"
+lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "turn-end", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 60000, timeout = 60 }]
