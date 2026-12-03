@@ -165,7 +165,9 @@ the promoted file once Dropbox delivers it, so after a harness release its prefl
 `status` show `qualification-carried` findings, and a fail-closed Stop route is refused, until
 the probing host has installed and probed that version and the file has synced: up to about an
 hour for detection, up to 20 minutes per mode for the probe, then the sync, which has no bound
-when sync stalls. Drift alarms are raised only on the probing host; a drift on another host
-shows as a `qualification` finding in its preflight. An alarm naming a settings file hq renders
+when sync stalls. During that window a drift the probing host has already observed is not yet
+enforced on the other host, which refuses new installs of the drifted route only once the file
+arrives, and no alarm is raised there. Drift alarms are raised only on the probing host; once the
+file has arrived, a drift on another host shows as a `qualification` finding in its preflight. An alarm naming a settings file hq renders
 into this checkout clears only once the route is removed from it, never on the probing host's
 installed version.
