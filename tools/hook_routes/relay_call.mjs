@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 async function run(runtime, op, payload) {
-  if (!['load', 'budget', 'routes', 'qualify', 'project', 'parse-guard', 'parse-notice', 'combine'].includes(op)) {
+  if (!['load', 'budget', 'routes', 'qualify', 'observed', 'project', 'parse-guard', 'parse-notice', 'combine'].includes(op)) {
     throw new Error(`unsupported operation: ${op}`);
   }
   const manifest = join(runtime, 'package.json');
@@ -31,13 +31,26 @@ async function run(runtime, op, payload) {
   if (op === 'parse-guard') return relay.parseReply(payload.output);
   if (op === 'parse-notice') return relay.parseNoticeReply(payload.output);
   if (op === 'combine') return relay.combineContext([], payload.contexts);
-  if (op === 'qualify') {
-    // Admission of routes another relay installs: the committed record merged with the host
-    // contract store, each route resolved per check for the target's version and mode.
+  if (op === 'qualify' || op === 'observed') {
+    // The committed record merged with the probing host's shared observations file (when the
+    // payload names one; an absent file adds nothing) and then the host contract store.
     const { parseQualification, mergeQualification, qualifyRoutes } = await api('./qualification');
-    const { storePath, readContractObservations } = await api('./qualification/store');
-    const observations = await readContractObservations(storePath(harness), harness);
+    const { storePath, readContractObservations, readSharedObservations } = await api('./qualification/store');
+    if (payload.observations && typeof readSharedObservations !== 'function') {
+      throw new Error('this relay cannot read a shared observations file; pin relay v0.11.0 or later');
+    }
+    const shared = payload.observations ? await readSharedObservations(payload.observations, harness) : [];
+    const observations = [...shared, ...await readContractObservations(storePath(harness), harness)];
     const qualification = mergeQualification(parseQualification(payload.record), observations);
+    if (op === 'observed') {
+      // The harness versions with a cell observed passed or drift on this platform, for a static
+      // check. not-applicable does not count: a run that established nothing still writes it for
+      // every check a route's event cannot have.
+      return [...new Set(qualification.cells.filter((o) => o.platform === payload.platform && ['passed', 'drift'].includes(o.cell.status))
+        .map((o) => o.version))];
+    }
+    // Admission of routes another relay installs, each route resolved per check for the
+    // target's version and mode.
     return qualifyRoutes({ harness, qualification, routes: payload.routes, target: payload.target });
   }
   const subscribers = relay.validateSubscribers(payload.config);

@@ -1,7 +1,8 @@
 """Compare qualification records with a binding and its actual relay composition.
 
 The binding's own relay says which routes the binding installs; the standalone pin's relay
-admits them against the harness's schema-2 record merged with the host contract store, once
+admits them against the harness's schema-2 record merged with the probing host's shared
+observations file beside it (`<harness>.observations.json`) and the host contract store, once
 for each session mode the binding serves.
 """
 from hashlib import sha256
@@ -30,11 +31,19 @@ def _record(directory, policy, filenames):
     return name, path.read_text()
 
 
-def _newest_version(name, text):
-    """The latest harness version the record observed on this platform: what a static check admits."""
-    versions = {block["version"] for block in json.loads(text)["contract"] if block["platform"] == sys.platform}
+def _observations(directory, harness):
+    """The shared observations file the platform's probing host promotes into, beside the record."""
+    return str(directory / f"{harness}.observations.json")
+
+
+def _newest_version(admission, harness, name, text, observations):
+    """The latest harness version with a cell observed passed or drift on this platform, across the
+    record, the shared observations file and the host store: what a static check admits. A block
+    of unknown cells (and the not-applicable cells every run writes) does not move it."""
+    versions = call(admission, "observed", dict(harness=harness, record=text, observations=observations,
+                                                platform=sys.platform))
     if not versions:
-        raise ValueError(f"{name}: no contract block for platform {sys.platform}")
+        raise ValueError(f"{name}: no passed or drifted contract observation for platform {sys.platform}")
     return max(versions, key=lambda version: tuple(map(int, version.split("."))))
 
 
@@ -90,14 +99,17 @@ def _line_findings(table, home, binding, line, files, records_dir, render_home, 
         records.setdefault((name, text), []).append(policy)
     routes = call(package, "routes", payload)
     admission = standalone_package(table.source, render_home)
+    observations = _observations(records_dir, home.harness)
     for (name, text), policies in records.items():
         cited = f"{where}:{','.join(policies)}"
-        version = _newest_version(name, text) if versions is None else versions[home.harness]
+        version = (_newest_version(admission, home.harness, name, text, observations) if versions is None
+                   else versions[home.harness])
         for mode, relay_mode in _MODES.items():
             target = dict(harness=home.harness, version=version, mode=relay_mode, platform=sys.platform,
                           relayCommit=table.runtimes[line.runtime].commit, configDigest=digest)
             try:
-                result = call(admission, "qualify", dict(harness=home.harness, routes=routes, record=text, target=target))
+                result = call(admission, "qualify", dict(harness=home.harness, routes=routes, record=text,
+                                                         target=target, observations=observations))
             except ValueError as error:
                 yield Finding("qualification", cited, f"{name} {mode}: {error}")
                 continue

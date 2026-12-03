@@ -4,8 +4,8 @@ Type: guide; document types 1. Install, upgrade and recover the pinned standalon
 runtime and hook images. See [home links](../home-links.md) for launcher ownership
 and [capabilities](../harness-capabilities.md) for native/adapter/policy boundaries.
 
-`relay/package.json` selects v0.10.0; `relay/package-lock.json` fixes its commit to
-`815cff35c63ab3b9c1a4e5fe8fe460971a75aeb2`. The declared home launcher resolves to
+`relay/package.json` selects v0.11.0; `relay/package-lock.json` fixes its commit to
+`282f47fe672066595845473710228ca0c493194f`. The declared home launcher resolves to
 `relay/bin/relay`, which reads that pin and runs the versioned installation under
 `$HOME/.local/share/relay/` (falling back to the account's passwd home when
 `HOME` is overridden and `RELAY_INSTALL_ROOT` is unset). Node and npm come from `/usr/bin`.
@@ -26,13 +26,13 @@ before an unreachable host can do that only with approval that names it.
 On each host, `just relay-subscribers` runs `tools/hook-routes deploy live`.
 It installs each subscriber file named by the live route table and its reconciliation
 file. The active hook base is `~/.config/relay/v0.5.0-<digest-prefix>`. The reconciliation
-base is `~/.config/relay/v0.10.0-<digest-prefix>`, because the standalone v0.10.0 refuses
+base is `~/.config/relay/v0.11.0-<digest-prefix>`, because the standalone v0.11.0 refuses
 the hooks' schema-2 file. Every pin move moves `reconciliation_file` to a file for the
 new runtime, and a rollback reverts both together: the file's runtime must equal the pin,
 and its base directory is named after that runtime. Different bytes
 at an existing destination cause a refusal. A cutover keeps the previous base for
-rollback until the user accepts it and confirms its removal: a rollback to v0.9.0 reuses
-the retained v0.9.0 installation and its `~/.config/relay/v0.9.0-<digest-prefix>`
+rollback until the user accepts it and confirms its removal: a rollback to v0.10.0 reuses
+the retained v0.10.0 installation and its `~/.config/relay/v0.10.0-<digest-prefix>`
 reconciliation base. Run `just relay-reap` for reconciliation.
 It points `XDG_CONFIG_HOME` at the live table's `reconciliation_file` base. Relay treats
 an absent file as no subscribers and a failing subscriber as a diagnostic, so its exit
@@ -61,7 +61,7 @@ Schema 2 resolves each subscriber's `argv[0]` on `PATH` and passes later argumen
 literally. A relay that reads schema 3 finds it only in the file's `searchPath`, which hq
 renders from `search_path` in `local/harnesses/hook-routes.toml` for a runtime declaring
 `subscriber_schema = 3`; that list is also the subscriber's `PATH`. v0.5.0 and v0.6.0 read
-schema 2. v0.7.0 through v0.10.0 read schema 3 only.
+schema 2. v0.7.0 through v0.11.0 read schema 3 only.
 The active templates use `env` followed by familiar's checkout path
 and the `observe` command. The ops command guard is retired and no retained
 configuration names it.
@@ -146,3 +146,28 @@ Real phone-gate acceptance and home-link changes have their own rollout
 gates. Equivalent hosts and profiles using the same
 installer and launcher are covered by one end-to-end check; a distinct service or
 configuration path needs its own check.
+
+## Contract probe and the probing host
+
+One host per platform runs relay's contract probe: the platform's probing host, chosen by the
+operator. It alone keeps the `relay-contract-watch` timer, a relay checkout set up with
+`just setup` and lingering. Its watch unit's `@PROMOTE@` names each probed harness's shared
+observations file in this checkout's `local/harnesses/qualification/`
+(`--promote-to claude-code=<checkout>/local/harnesses/qualification/claude-code.observations.json`,
+and the same for `codex`), and each pass promotes the host's contract store into those files.
+`local/harnesses/qualification/probing-hosts.json` declares the writer for each harness and
+platform by node name (`uname -n`); promotion refuses on any host it does not name, even when the
+file is absent, and never edits it. Commit the declaration in `local/` before the unit first
+promotes. Moving the probing role is an edit of that file, made while neither host's timer runs.
+
+Every other host runs no probe, no timer and no relay checkout dependencies. Its admission reads
+the promoted file once Dropbox delivers it, so after a harness release its preflight and
+`status` show `qualification-carried` findings, and a fail-closed Stop route is refused, until
+the probing host has installed and probed that version and the file has synced: up to about an
+hour for detection, up to 20 minutes per mode for the probe, then the sync, which has no bound
+when sync stalls. During that window a drift the probing host has already observed is not yet
+enforced on the other host, which refuses new installs of the drifted route only once the file
+arrives, and no alarm is raised there. Drift alarms are raised only on the probing host; once the
+file has arrived, a drift on another host shows as a `qualification` finding in its preflight. An alarm naming a settings file hq renders
+into this checkout clears only once the route is removed from it, never on the probing host's
+installed version.
