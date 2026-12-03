@@ -406,6 +406,15 @@ def test_unchecked_subscriber_failure_keeps_case_result_and_fails_composition(po
     assert "NOTICE_FAILED: stale" in profile_case[-1].line
 
 
+def test_observer_packages_ignore_env_wrapped_ops_guard(tmp_path):
+    observer = TABLE.subscribers["familiar"]
+    guard = replace(observer, policy="ops-guard", role="guard",
+                    argv=("env", "/usr/bin/python3", str(tmp_path / "relay-guard")))
+    table = replace(TABLE, subscribers={"familiar": observer, "ops-guard": guard})
+
+    assert equivalence._observer_packages(table, tmp_path) == [tmp_path / "d/peer-c"]
+
+
 def test_native_profile_uses_deployed_checkout(tmp_path):
     deployed = tmp_path / "home" / "d" / "lore"
     replacement = tmp_path / "alternate"

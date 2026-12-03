@@ -15,7 +15,7 @@ every other key.
 
 Commands: render; write CONFIG...; check CONFIG...; check-live [--home DIR], which checks the
 configs behind <home>/.codex and <home>/.codex-work where each home exists; write-live
-[--home DIR], which writes the configs behind those homes from the main checkout only.
+[--home DIR], which writes the config behind <home>/.codex-work from the main checkout only.
 `just codex-instructions` writes the operator's configs in local/harnesses/codex/.
 Exit 0 means current, 1 drift, 2 an error.
 
@@ -191,7 +191,7 @@ def write_config(path: Path, text: str) -> tuple[str | None, str]:
 def _drift(path: Path) -> str:
     return (f"{path}: {KEY} differs from lore {RULE} (refreshing changes every Codex session's "
             "developer instructions: ask the user to approve, then run `just codex-instructions` "
-            "for the tracked config and merge it to main, or `tools/codex-instructions write-live` "
+            "for local/harnesses/codex/, or `tools/codex-instructions write-live` "
             "from main for the work config)")
 
 
