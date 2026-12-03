@@ -1,5 +1,6 @@
 """Picker metadata and source-qualified, in-process Crush launch."""
 from contextlib import closing
+import errno
 import os
 from pathlib import Path
 import shutil
@@ -114,8 +115,40 @@ def prepare_resume(session: Session, flags: list[str], env: dict[str, str]) -> t
     return command, launch_env
 
 
+def _registered_links(path: Path, canonical: Path) -> tuple[tuple[str, str], ...]:
+    """Record the surviving link hops, including links into an absent directory."""
+    pending = list(reversed(path.parts[1:]))
+    directory = Path("/")
+    links = []
+    while pending:
+        component = pending.pop()
+        if component == "..":
+            directory = directory.parent
+            continue
+        candidate = directory / component
+        try:
+            target = os.readlink(candidate)
+        except OSError as error:
+            if error.errno not in (errno.EINVAL, errno.ENOENT):
+                raise
+            directory = candidate
+            continue
+        links.append((str(candidate), target))
+        if len(links) > 40:
+            raise OSError(f"too many links in Crush registration: {path}")
+        link_path = Path(target)
+        if link_path.is_absolute():
+            directory = Path("/")
+            pending.extend(reversed(link_path.parts[1:]))
+        else:
+            pending.extend(reversed(link_path.parts))
+    if directory != canonical:
+        raise OSError(f"Crush registration changed during discovery: {path}")
+    return tuple(links)
+
+
 def _discover_snapshots(registry: Path) -> tuple["SnapshotInput", ...] | None:
-    from session_archive.config import SnapshotInput
+    from session_archive.config import SnapshotInput, SnapshotRegistration
 
     try:
         result = crush_store.discover(registry)
@@ -124,8 +157,11 @@ def _discover_snapshots(registry: Path) -> tuple["SnapshotInput", ...] | None:
     if not result.present:
         return None
     return tuple(
-        SnapshotInput(store.database, store.identity,
-                      tuple((row.workspace, row.data_dir) for row in store.registrations))
+        SnapshotInput(store.database, store.identity, tuple(
+            SnapshotRegistration(row.workspace, row.data_dir,
+                                 _registered_links(row.data_dir / "crush.db", store.database))
+            for row in store.registrations
+        ))
         for store in result.stores
     )
 

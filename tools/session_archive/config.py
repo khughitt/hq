@@ -59,10 +59,17 @@ class Source:
 
 
 @dataclass(frozen=True)
+class SnapshotRegistration:
+    workspace: Path
+    data_dir: Path
+    links: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True)
 class SnapshotInput:
     path: Path
     identity: tuple[int, int] | None
-    registrations: tuple[tuple[Path, Path], ...]
+    registrations: tuple[SnapshotRegistration, ...]
 
 
 @dataclass(frozen=True)

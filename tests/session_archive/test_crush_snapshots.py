@@ -334,7 +334,10 @@ def test_registry_refuses_a_path_key_collision_with_recorded_history(
 
 
 @pytest.mark.parametrize("withdraw", [False, True])
-def test_missing_registered_alias_keeps_former_store_unavailable(archive_case, manifest, tmp_path, withdraw):
+@pytest.mark.parametrize("target_exists", [False, True])
+def test_missing_registered_alias_keeps_former_store_unavailable(
+    archive_case, manifest, tmp_path, withdraw, target_exists,
+):
     _, register, run = archive_case
     project = tmp_path / "project"
     project.mkdir()
@@ -359,7 +362,8 @@ def test_missing_registered_alias_keeps_former_store_unavailable(archive_case, m
         assert run()["crush"]["withdrawn"] == [key(db)]
         register((project, ".crush"))
     empty = tmp_path / "other-store"
-    empty.mkdir()
+    if target_exists:
+        empty.mkdir()
     alias.symlink_to(empty, target_is_directory=True)
     added = run()["crush"]
     assert added["stores"] == {key(empty / "crush.db"): "absent"}

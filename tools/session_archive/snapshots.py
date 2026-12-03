@@ -141,13 +141,13 @@ def _mapping(root: Path, manifest: Manifest, name: str, inputs: tuple[SnapshotIn
     records = {key: {
         "database": str(item.path),
         "directory_present": directories[key],
-        "registrations": [{"workspace": str(workspace), "data_dir": str(data_dir)}
-                          for workspace, data_dir in item.registrations],
+        "registrations": [{"workspace": str(row.workspace), "data_dir": str(row.data_dir), "links": row.links}
+                          for row in item.registrations],
     } for key, item in current.items()}
     body = (json.dumps({"schema": 1, "stores": records}, sort_keys=True) + "\n").encode("utf-8")
     known = {key: str(item.path) for key, item in current.items()}
-    unresolved = {(str(workspace), str(data_dir)) for key, item in current.items()
-                  if not directories[key] for workspace, data_dir in item.registrations}
+    unresolved = {(str(row.workspace), str(row.data_dir)): dict(row.links)
+                  for key, item in current.items() if not directories[key] for row in item.registrations}
     previous_registrations = {}
     for index, version in enumerate(manifest.rows(name, REGISTRY)):
         records = _recorded(root, version, body if index == 0 else None)
@@ -159,15 +159,23 @@ def _mapping(root: Path, manifest: Manifest, name: str, inputs: tuple[SnapshotIn
                     raise OSError(f"snapshot path key collision with archive: {key}")
                 for registration in record["registrations"]:
                     alias = registration["workspace"], registration["data_dir"]
-                    previous[alias] = key, record["directory_present"]
-            # An omitted registration or a resolved replacement ends the earlier association.
-            unresolved.intersection_update(previous)
-            for alias in tuple(unresolved):
-                key, directory_present = previous[alias]
+                    previous[alias] = key, record["directory_present"], dict(registration["links"])
+            for alias, links in tuple(unresolved.items()):
+                prior = previous.get(alias)
+                if prior is None:
+                    del unresolved[alias]
+                    continue
+                key, directory_present, old_links = prior
+                if any(old_links.get(link) != target for link, target in links.items()):
+                    del unresolved[alias]
+                    continue
                 if key in captured:
                     previous_registrations[alias] = key
                 if key in captured or directory_present:
-                    unresolved.remove(alias)
+                    del unresolved[alias]
+                else:
+                    # Remember surviving hops when following a series of missing-directory observations.
+                    unresolved[alias] = old_links
         except (KeyError, TypeError) as error:
             raise OSError(f"invalid archived registry mapping: {version.location}") from error
     return current, body, previous_registrations
@@ -180,8 +188,8 @@ def _unavailable(current: dict[str, SnapshotInput], captured: set[str],
     for key, item in current.items():
         if item.identity is not None:
             continue
-        known = {previous_registrations.get((str(workspace), str(data_dir)))
-                 for workspace, data_dir in item.registrations}
+        known = {previous_registrations.get((str(row.workspace), str(row.data_dir)))
+                 for row in item.registrations}
         missing[key] = ((known | {key}) & captured) - present
     return missing
 
