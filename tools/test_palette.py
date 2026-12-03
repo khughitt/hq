@@ -62,12 +62,13 @@ def test_harnesses_are_declared_and_aliases_follow_the_store_adapters():
     declared = tomllib.loads((TOOLS.parent / "harnesses.toml").read_text())["harnesses"]
     assert set(PALETTE.harnesses) <= set(declared)
     for adapter in harness_stores.ADAPTERS:
-        assert PALETTE.harness(adapter.alias) == PALETTE.harness(adapter.slug) is not None
+        assert PALETTE.harness(adapter.alias) == PALETTE.harness(adapter.slug)
+        assert adapter.colour == color.harness_colour(adapter.slug)
     assert PALETTE.harness("opencode") is None and PALETTE.harness("unknown") is None
 
 
 def test_harness_colours_keep_the_existing_hq_identities():
-    assert {adapter.slug: (adapter.colour.rgb, adapter.colour.index) for adapter in harness_stores.ADAPTERS} == {
+    assert {a.slug: (a.colour.rgb, a.colour.index) for a in harness_stores.ADAPTERS if a.colour} == {
         "claude-code": ((217, 126, 56), 166), "codex": ((75, 153, 215), 32),
         "agy": ((67, 148, 88), 65), "pi": ((118, 95, 202), 99),
     }

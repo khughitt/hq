@@ -40,3 +40,4 @@ class Adapter:
     episode_env: str              # environment variable overriding the episode root
     episode_root: Callable[[Path], Path]   # default episode root under a user home
     prepare_resume: Callable[[Session, list[str], dict[str, str]], tuple[list[str], dict[str, str]]] | None = None
+    home_available: Callable[[Home], bool] = lambda home: home.path.is_dir()

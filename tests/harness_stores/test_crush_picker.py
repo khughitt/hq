@@ -186,3 +186,28 @@ def test_crush_cannot_resume_a_missing_workspace(picker, tmp_path):
     result = run("sessions", "--harness", "crush", "-i")
     assert result.returncode == 1 and "cwd missing" in result.stderr
     assert not (tmp_path / "version-probe").exists()
+
+
+def test_crush_does_not_resume_through_a_renamed_database(picker):
+    run, _, first, _, _, _ = picker
+    native = first / ".crush/crush.db"
+    named = first.parent / "custom-store" / "transcript.db"
+    named.parent.mkdir()
+    native.rename(named)
+    native.symlink_to(named)
+    listing = run("sessions", "--harness", "crush")
+    assert listing.returncode == 0 and "Newest root" in listing.stdout
+    result = run("sessions", "--harness", "crush", "-i")
+    assert result.returncode == 1 and "crush.db" in result.stderr
+    assert '"executable"' not in result.stdout
+
+
+def test_invalid_crush_registry_root_fails_visibly(picker, tmp_path):
+    run, *_ = picker
+    path = tmp_path / "file"
+    path.touch()
+    for root in (path, path / "crush"):
+        result = run("sessions", "--harness", "crush", CRUSH_GLOBAL_DATA=str(root))
+        assert result.returncode == 1 and "registry" in result.stderr
+    absent = run("sessions", "--harness", "crush", CRUSH_GLOBAL_DATA=str(tmp_path / "absent"))
+    assert absent.returncode == 0 and "absent: crush" in absent.stdout

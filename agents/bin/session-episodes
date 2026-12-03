@@ -1449,7 +1449,7 @@ def main(argv: list[str], env: dict) -> int:
     ex = sub.add_parser("extract")
     # append to None, not to a default list: argparse would keep the default beside agy
     ex.add_argument("--harness", action="append", default=None, metavar="SLUG",
-                    choices=[adapter.slug for adapter in harness_stores.ADAPTERS],
+                    choices=tuple(READERS),
                     help="a store to read, one of %(choices)s; repeatable (default: claude-code and codex)")
     ex.add_argument("--since", type=int, metavar="DAYS")
     ex.add_argument("--project", metavar="PREFIX")

@@ -89,8 +89,12 @@ def collect(args, user_home: Path):
               if (args.harness is None or home.harness == args.harness)
               and (args.home is None or home.kind == args.home)]
     keep = here_filter(checkout_roots(os.getcwd())) if args.here else (lambda session: True)
-    absent = [home.name for home in chosen if not home.path.is_dir()]
-    present = [home for home in chosen if home.path.is_dir()]
+    present, absent = [], []
+    for home in chosen:
+        if harness_stores.by_alias(home.harness).home_available(home):
+            present.append(home)
+        else:
+            absent.append(home.name)
     found: list[Session] = []
     notes: dict[str, dict[str, int]] = {}
     for home in present:

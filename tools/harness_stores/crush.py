@@ -18,6 +18,18 @@ def homes(user_home: Path) -> tuple[Home, ...]:
     return (Home("crush", "crush", "personal", crush_store.registry_dir(user_home, os.environ)),)
 
 
+def home_available(home: Home) -> bool:
+    try:
+        mode = home.path.stat().st_mode
+    except FileNotFoundError:
+        return False
+    except OSError as error:
+        raise SourceError(f"Crush registry directory {home.path}: {error}") from error
+    if not stat.S_ISDIR(mode):
+        raise SourceError(f"Crush registry path is not a directory: {home.path}")
+    return True
+
+
 def list_sessions(home: Home, _archived: bool) -> tuple[list[Session], dict[str, int]]:
     try:
         registry = crush_store.discover(home.path / "projects.json")
@@ -69,6 +81,8 @@ def prepare_resume(session: Session, flags: list[str], env: dict[str, str]) -> t
     for flag in flags:
         if flag not in FLAGS:
             raise SourceError(f"Crush resume flag is not permitted: {flag!r}")
+    if session.transcript.name != "crush.db":
+        raise SourceError(f"Crush resume requires the selected database to be named crush.db: {session.transcript}")
     path = shutil.which("crush", path=env.get("PATH", os.defpath))
     if path is None:
         raise SourceError("Crush executable not found on PATH")
@@ -100,5 +114,5 @@ ADAPTER = Adapter(
     exclusion_reasons=("child", "ambiguous workspace"), resume_argv=resume_argv,
     short_id=lambda sid: sid.replace("-", "")[-8:], archive_sources=lambda _home: (),
     episode_env="SESSION_LOGS_CRUSH", episode_root=lambda user_home: homes(user_home)[0].path,
-    prepare_resume=prepare_resume,
+    prepare_resume=prepare_resume, home_available=home_available,
 )
