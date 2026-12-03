@@ -137,25 +137,37 @@ def _mapping(root: Path, manifest: Manifest, name: str, inputs: tuple[SnapshotIn
         if key in current and current[key].path != item.path:
             raise OSError(f"snapshot path key collision: {key}")
         current[key] = item
+    directories = {key: item.path.parent.is_dir() for key, item in current.items()}
     records = {key: {
         "database": str(item.path),
+        "directory_present": directories[key],
         "registrations": [{"workspace": str(workspace), "data_dir": str(data_dir)}
                           for workspace, data_dir in item.registrations],
     } for key, item in current.items()}
     body = (json.dumps({"schema": 1, "stores": records}, sort_keys=True) + "\n").encode("utf-8")
     known = {key: str(item.path) for key, item in current.items()}
+    unresolved = {(str(workspace), str(data_dir)) for key, item in current.items()
+                  if not directories[key] for workspace, data_dir in item.registrations}
     previous_registrations = {}
     for index, version in enumerate(manifest.rows(name, REGISTRY)):
         records = _recorded(root, version, body if index == 0 else None)
+        previous = {}
         try:
             for key, record in records.items():
                 path = record["database"]
                 if known.setdefault(key, path) != path:
                     raise OSError(f"snapshot path key collision with archive: {key}")
+                for registration in record["registrations"]:
+                    alias = registration["workspace"], registration["data_dir"]
+                    previous[alias] = key, record["directory_present"]
+            # An omitted registration or a resolved replacement ends the earlier association.
+            unresolved.intersection_update(previous)
+            for alias in tuple(unresolved):
+                key, directory_present = previous[alias]
                 if key in captured:
-                    for registration in record["registrations"]:
-                        alias = registration["workspace"], registration["data_dir"]
-                        previous_registrations.setdefault(alias, key)
+                    previous_registrations[alias] = key
+                if key in captured or directory_present:
+                    unresolved.remove(alias)
         except (KeyError, TypeError) as error:
             raise OSError(f"invalid archived registry mapping: {version.location}") from error
     return current, body, previous_registrations

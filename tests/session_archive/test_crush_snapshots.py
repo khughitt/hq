@@ -333,7 +333,8 @@ def test_registry_refuses_a_path_key_collision_with_recorded_history(
     assert (archive / mapping.location).read_bytes() == saved
 
 
-def test_missing_registered_alias_keeps_former_store_unavailable(archive_case, manifest, tmp_path):
+@pytest.mark.parametrize("withdraw", [False, True])
+def test_missing_registered_alias_keeps_former_store_unavailable(archive_case, manifest, tmp_path, withdraw):
     _, register, run = archive_case
     project = tmp_path / "project"
     project.mkdir()
@@ -353,8 +354,19 @@ def test_missing_registered_alias_keeps_former_store_unavailable(archive_case, m
     assert manifest.latest("crush", key(db)) == admitted
     again = run(expected=1)["crush"]
     assert again["stores"] == lost["stores"]
-    register()
-    assert run()["crush"]["withdrawn"] == [key(db)]
+    if withdraw:
+        register()
+        assert run()["crush"]["withdrawn"] == [key(db)]
+        register((project, ".crush"))
+    empty = tmp_path / "other-store"
+    empty.mkdir()
+    alias.symlink_to(empty, target_is_directory=True)
+    added = run()["crush"]
+    assert added["stores"] == {key(empty / "crush.db"): "absent"}
+    assert added["withdrawn"] == [key(db)]
+    alias.unlink()
+    assert run()["crush"]["stores"] == {key(project / ".crush/crush.db"): "absent"}
+    assert manifest.latest("crush", key(db)) == admitted
 
 
 def test_backup_refuses_a_different_admitted_identity(archive_case, tmp_path):
