@@ -73,8 +73,9 @@ home, model or worker controls; test each actual launch path.
 
 Add a tools/harness_stores adapter only when real metadata supports discovery.
 `tools/harness_evidence/homes.py` owns the shared `Home` type, harness slugs, home
-discovery and transcript-store paths. The adapter binds that discovery function to
-its harness alias; `harness_stores.Home` remains the same public type.
+discovery and transcript-store paths. File-store adapters bind that discovery function to their harness alias.
+Registry-backed adapters such as Crush supply their own discovery and use
+`Home` as a value. The standalone file reader keeps its own declared roots.
 List from native metadata, recheck cwd/transcript before launch and fail on schema
 changes. Search/show evidence needs all relevant homes and explicit files, not
 just visible interactive sessions. Runtime attribution, copied history, parent
@@ -85,8 +86,11 @@ source coverage and optional/missing-root behavior; identify metadata outside th
 transcript. Add pruning only with identity/open-file/quarantine rules and the
 corresponding obs readiness contract. An incomplete archive must be described as
 incomplete, not silently treated as a deletion backup. Use [archive](../session-archive.md)
-for its safety gates. Extend session-logs/episodes and obs independently; broad
-store parity is not implied by a picker adapter.
+for its safety gates. Database capture can register a lazy snapshot source and
+protect native inputs before opening SQLite. Capture discovers those stores
+under the archive lock, and manifest-based replica reads use the recorded
+versions. Extend episode readers and OBS separately, with an explicit evidence
+locator and test for changes made between extraction and evidence review.
 
 ## Verify and roll out
 

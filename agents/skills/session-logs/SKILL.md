@@ -77,7 +77,7 @@ its contract is `docs/sessions.md` in hq.
 | agy | `~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl` | one step per line, one file per conversation; a subagent is a conversation of its own | titles, workspaces and parents live in `~/.gemini/antigravity-cli/conversation_summaries.db`; episodes never reads it |
 | pi | `~/.pi/agent/sessions/<cwd-slug>/<timestamp>_<session-uuid>.jsonl` | one JSONL file per session, the `session` header first; every branch of the session tree is in the one file | no index beside the files; `--fork` writes a new file whose header names the old one in `parentSession` and copies its entries with their ids. `--session-dir` or `PI_CODING_AGENT_SESSION_DIR` puts sessions elsewhere |
 | opencode | `~/.local/share/opencode/opencode.db` (sqlite; `opencode-local.db` beside it) | rows, not files | store only; tooling arrives with obs-175b10 |
-| Crush | `~/.crush/crush.db` and `<project>/.crush/crush.db` (sqlite) | rows, per project | store only; as above |
+| Crush | `projects.json` under `CRUSH_GLOBAL_DATA`, `$XDG_DATA_HOME/crush` or `~/.local/share/crush` | SQLite rows in each registered canonical database | HQ picker, archive snapshots and explicit episode extraction |
 
 ## Record shapes
 
@@ -157,6 +157,16 @@ person interrupted), `pending` and `deferred`. Call ids come from the provider a
 responses; session-episodes names a call `<entry id>:<call id>`. pi writes no
 turn-end record; a turn ends at the next human message.
 
+Crush stores session metadata and ordered messages in each SQLite database. A
+message has a native ID, role, creation time, summary flag and an ordered JSON
+array of parts. The registry supplies workspace attribution. Use `hq sessions
+--harness crush` for root-session metadata and `session-episodes extract
+--harness crush --out FILE` for task-lifecycle evidence. Use `show` with the
+resulting episode or candidate for local review. Locators identify the native
+session, absolute database path, message ID and part index. These commands use
+the protected Linux reader. Inspect an independently copied archived version
+when exploring arbitrary SQL queries.
+
 ## Human or injected
 
 Not the human, in Claude Code: `isMeta`, `isCompactSummary`, `isSidechain`,
@@ -190,6 +200,15 @@ can send a user-role message that nothing tells apart from the person's. Not the
 `custom_message` entries (extensions), and `compaction` and `branch_summary`
 entries (pi's summaries). The header does not say whether a run was interactive:
 `pi -p` and `--mode rpc` write the same header and entries.
+
+In Crush, visible root user text outside summaries is a human candidate by
+convention. Hidden text and separate context are native facts. A bang-mode shell
+command, subagent report, child dispatch or channel record supplies its own
+evidence and carries no human attribution from the user role alone. Pair a tool
+result only with its unique pending call in the same conversation. The native
+error flag matters even when output resembles a successful command. The pinned
+`end_turn` finishes a turn, `canceled` interrupts it, and an unsupported or
+absent finish leaves the outcome unknown.
 
 ## Finding the session behind a thing
 
@@ -234,10 +253,11 @@ The output feeds obs Task 4 (`obs baseline --input episodes.jsonl`). One pass:
    The JSON summary on stderr is the run's provenance: files per harness,
    exclusions, unconfirmed starts by reason, turn outcomes, label sources,
    `note_missing`, `origin_unknown`, `retired`. Keep it with the file. It
-   reads Claude Code and Codex; `--harness claude-code|codex|agy|pi`, repeated,
+   reads Claude Code and Codex; `--harness claude-code|codex|agy|pi|crush`, repeated,
    names the stores instead, and until the flow-trial-1 readout (2027-02-16)
    agy and pi are read only when `--harness` names them, so the default run and
-   its summary stay as they were. Every file in the selected stores is seen, and `skipped` counts the ones not parsed
+   its summary stay as they were. Crush also requires explicit selection.
+   Every file in the selected stores is seen, and `skipped` counts the ones not parsed
    because they cannot hold an anchor (a subagent rollout by its first line,
    a file older than `--since` by mtime, a file without `tasks … start|park|
    done|drop` in its text; about 2 minutes for 23 GB on this host);
@@ -246,7 +266,8 @@ The output feeds obs Task 4 (`obs baseline --input episodes.jsonl`). One pass:
    `--window-minutes N` sets the window (default 10); `--labels` / `--anchors`
    name the sidecars when they are not beside `--out`; `SESSION_LOGS_CLAUDE`,
    `SESSION_LOGS_CODEX`, `SESSION_LOGS_AGY` (the agy home, holding `brain/`) and
-   `SESSION_LOGS_PI` (pi's `sessions/` directory) point at other store roots. The default roots come from hq's
+   `SESSION_LOGS_PI` (pi's `sessions/` directory) and `SESSION_LOGS_CRUSH`
+   (the Crush registry directory) point at other store roots. The default roots come from hq's
    `tools/harness_stores`, which the script finds from its own real path; a copy
    outside an hq checkout stops with an error naming that path.
 2. Hand over `episodes.jsonl` and the summary now: the consumer reports

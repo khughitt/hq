@@ -37,13 +37,18 @@ def home_available(home: Home) -> bool:
     return True
 
 
+def discover(root: Path) -> crush_store.Discovery:
+    return crush_store.discover(root / "projects.json")
+
+
 def list_sessions(home: Home, _archived: bool) -> tuple[list[Session], dict[str, int]]:
     try:
-        registry = crush_store.discover(home.path / "projects.json")
+        registry = discover(home.path)
         if not registry.present:
             return [], {"registry_absent": 1}
         present = {store.database: store for store in registry.stores if store.identity is not None}
-        rows = crush_store.sessions(tuple(present))
+        identities = {db: store.identity for db, store in present.items() if store.identity is not None}
+        rows = crush_store.sessions(tuple(present), identities=identities)
     except crush_store.CrushStoreError as error:
         raise SourceError(f"Crush: {error}") from error
     sessions = []
@@ -102,7 +107,8 @@ def prepare_resume(session: Session, flags: list[str], env: dict[str, str]) -> t
         if probe.returncode or probe.stdout.strip() != VERSION:
             raise SourceError(f"Crush resume requires verified {VERSION}")
         _require_database(session)
-        rows = crush_store.sessions((session.transcript,), session_id=session.id)[session.transcript]
+        rows = crush_store.sessions((session.transcript,), session_id=session.id,
+                                    identities={session.transcript: session.store_identity})[session.transcript]
         _require_database(session)
         if len(rows) != 1 or rows[0].parent_session_id:
             raise SourceError(f"Crush session {session.id} is no longer an available root session")

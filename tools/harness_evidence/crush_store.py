@@ -259,17 +259,20 @@ def _run(operation: str, databases: tuple[Path, ...], session_id: str | None = N
         raise CrushStoreError("worker", f"Crush SQLite worker: {error}") from error
 
 
-def sessions(databases: tuple[Path, ...], *, session_id: str | None = None) -> dict[Path, tuple[CrushSession, ...]]:
+def sessions(databases: tuple[Path, ...], *, session_id: str | None = None,
+             identities: Mapping[Path, tuple[int, int]] | None = None) -> dict[Path, tuple[CrushSession, ...]]:
     if not databases:
         return {}
     if session_id is not None and len(databases) != 1:
         raise ValueError("session lookup requires one Crush database")
-    reply = _run("sessions", databases, session_id)
+    reply = _run("sessions", databases, session_id, identities=identities)
     return {db: tuple(CrushSession(**row) for row in reply[str(db)]) for db in databases}
 
 
-def read_sessions(database: Path, session_id: str | None = None) -> tuple[CrushTranscript, ...]:
-    rows = _run("transcripts", (database,), session_id)[str(database)]
+def read_sessions(database: Path, session_id: str | None = None, *,
+                  identity: tuple[int, int] | None = None) -> tuple[CrushTranscript, ...]:
+    admitted = {database: identity} if identity is not None else None
+    rows = _run("transcripts", (database,), session_id, identities=admitted)[str(database)]
     return tuple(CrushTranscript(CrushSession(**row["session"]), tuple(row["messages"])) for row in rows)
 
 

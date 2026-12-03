@@ -187,6 +187,18 @@ answer and cancellation. Temporary Codex/Claude/OpenCode/agy state must not atta
 to live homes or daemons. An available route is probed true only if the answer
 actually reaches the waiting turn/continuation with the documented surface.
 
+## Re-probing Crush
+
+HQ's version check reads `crush --version` in the form `crush version vX.Y.Z`.
+For a new version, check the pinned executable's local-mode, cwd, data-directory
+and session lookup routing before enabling resume for that version. Use a fake
+launcher to check HQ's argument and environment contract. An actual resume
+touches writable native state and has its own authorization. The registry
+supplies workspace attribution. The archive covers the registry and database
+snapshots, while external files need separate custody. Headless classification
+and actual resume observations remain unknown in the capability facts.
+[Crush picker and reader](sessions.md#crush-registry-protected-reads-and-resume)
+
 ## Re-probing pi
 
 A pin change in harnesses/pi/package.json starts a new capability epoch. Under the

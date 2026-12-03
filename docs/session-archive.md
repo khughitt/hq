@@ -50,6 +50,32 @@ run_id, kind, mode, start/finish, success and JSON report; codex_probe records t
 passed-at timestamp for a tested binary version. These are archive bookkeeping,
 not an authorization token to delete live data.
 
+### Crush snapshots
+
+Capture reads the Crush registry under the archive lock and uses the protected
+SQLite reader. It captures one normalized `crush/projects.json` mapping and
+versioned `crush/stores/<sha256>.db` snapshots. The key is SHA-256 of the
+canonical database path's filesystem bytes. The mapping records canonical paths
+and registrations, including the observed link routes. Capture reports missing
+never-captured inputs as optional. It fails on an unavailable previously
+captured input that remains registered. A withdrawal or intentional retarget
+keeps prior versions and reports the old store as withdrawn. [Protected read requirements](sessions.md#crush-registry-protected-reads-and-resume)
+
+Capture compares the staged snapshot's bytes with the latest manifest hash.
+An equal snapshot with an intact archive artifact adds zero files and version
+rows. A changed snapshot gets an immutable location derived from its content
+hash and the previous version's location. Capture syncs the artifact before
+committing the manifest row. Retrying a failed publication can reuse a complete
+unreferenced artifact after verifying its hash. A missing archived artifact can
+be restored from verified equal bytes. An occupied immutable path with different
+bytes fails capture and preserves those bytes for investigation.
+
+Status shows the last capture's Crush report and treats its versions as
+expected snapshots. Promote refuses the Crush source. The regular replica
+exchange includes every recorded Crush version. Pruning applies to eligible file
+sources. Project configuration, external attachments and remote stores need
+separate custody.
+
 ## Pruning exchange
 
 `session-archive prune` reports; only its explicit --apply form deletes.
@@ -98,6 +124,12 @@ marker there and use a scratch config. After actual primary-disk replacement,
 restore the verified generation onto the replacement, write its marker, check
 status and capture again to collect live changes since that generation. Preserve
 failed/old evidence until its owner has verified disposition.
+
+For a Crush restore rehearsal, use the archived `crush/projects.json` version
+to find the logical database key. Read that key's latest or chosen historical
+`location` and SHA-256 from the verified manifest. Copy the immutable file to
+a private directory, check the hash and SQLite integrity, and read the copy.
+Returning a database to a writable native store is a separate operation.
 
 ## Commands and scheduling
 

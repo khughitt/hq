@@ -461,6 +461,7 @@ def test_stale_uses_each_cli_wrapper_and_leaves_sdk_unavailable(tmp_path, versio
     install("agy", "printf '%s\\n' 1.2.4\n")
     install("pi", "printf '%s\\n' 1.2.3\n")
     install("opencode", "printf '%s\\n' 'opencode v1.2.2'\n")
+    install("crush", "printf '%s\\n' 'crush version v1.2.4'\n")
     install("pi-durable", "exit 8\n")
     fixture = '''schema = 1
 [facts.example]
@@ -468,7 +469,7 @@ type = "boolean"
 description = "A probe result."
 '''
     manifest = "schema = 1\n"
-    for harness in ("agy", "pi", "opencode", "pi-durable"):
+    for harness in ("agy", "crush", "pi", "opencode", "pi-durable"):
         manifest += f"[harnesses.{harness}]\n"
         fixture += (f'[facts.example.harness.{harness}]\nstatus = "probed"\nvalue = true\n'
                     'version = "1.2.3"\ndate = 2026-11-28\nevidence = "example"\n')
@@ -478,11 +479,12 @@ description = "A probe result."
     assert result.returncode == 0, result.stderr
     assert result.stderr.splitlines() == [
         "harness-facts: warning: example / agy: probed '1.2.3', installed 1.2.4",
+        "harness-facts: warning: example / crush: probed '1.2.3', installed 1.2.4",
         "harness-facts: warning: example / opencode: probed '1.2.3', installed 1.2.2",
         "harness-facts: warning: example / pi-durable: probed '1.2.3', "
         "comparison unavailable (no version command for pi-durable)",
     ]
-    assert sorted(calls.read_text().splitlines()) == ["agy", "opencode", "pi"]
+    assert sorted(calls.read_text().splitlines()) == ["agy", "crush", "opencode", "pi"]
 
 
 def test_only_stale_runs_version_commands(tmp_path, version_commands, monkeypatch):

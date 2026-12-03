@@ -1,0 +1,261 @@
+"""Native Crush positions, lifecycle attribution and reviewed evidence."""
+from contextlib import closing
+import importlib.util
+import json
+import os
+from pathlib import Path
+import runpy
+import sqlite3
+
+import pytest
+
+from harness_evidence import crush_store
+
+SCRIPT = Path(__file__).resolve().parents[2] / "agents/bin/session-episodes"
+TASK = "hq-000001"
+T = 1_700_000_000
+
+
+def part(kind, **data):
+    return {"type": kind, "data": data}
+
+
+def call(provider="duplicate"):
+    return part("tool_call", id=provider, name="bash",
+                input=json.dumps({"command": f"tasks start {TASK}"}), started_at_ms=T * 1000 + 5)
+
+
+def result(provider="duplicate", *, error=False):
+    return part("tool_result", tool_call_id=provider, name="bash",
+                content=json.dumps({"id": TASK, "warnings": []}), is_error=error)
+
+
+def write_database(path, sessions):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE sessions(id TEXT PRIMARY KEY, parent_session_id, title, message_count,
+                                  created_at, updated_at, channel);
+            CREATE TABLE messages(id, session_id, role, parts, is_summary_message, created_at);
+        """)
+        for sid, parent, channel, messages in sessions:
+            db.execute("INSERT INTO sessions VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       (sid, parent, "Title", len(messages), T, T + 60, channel))
+            db.executemany("INSERT INTO messages VALUES (?, ?, ?, ?, ?, ?)",
+                           [(mid, sid, role, json.dumps(parts), summary, T + second)
+                            for mid, role, parts, second, summary in messages])
+        db.commit()
+    return path
+
+
+def story(*, error=False, reason="end_turn"):
+    return [
+        ("z-pre", "user", [part("text", text="Go")], 0, 0),
+        ("call.one", "assistant", [call()], 0, 0),
+        ("result", "tool", [result(error=error)], 1, 0),
+        ("finish", "assistant", [part("text", text="Done."), part("finish", reason=reason, time=T + 2)], 2, 0),
+        ("next", "user", [part("text", text="Is it still running?")], 4, 0),
+    ]
+
+
+@pytest.fixture(autouse=True)
+def worker(monkeypatch):
+    if os.environ.get("HQ_CRUSH_TEST_NAMESPACE") != "1":
+        monkeypatch.setattr(crush_store, "_worker_command", lambda *_: crush_store._python_command())
+
+
+def decode(path):
+    assert importlib.util.find_spec("harness_evidence.crush") is not None, "Crush decoder unavailable"
+    from harness_evidence.crush import decode_sessions
+    return {row.metadata.id: row for row in decode_sessions(path)}
+
+
+def test_crush_native_positions_and_human_provenance(tmp_path):
+    messages = story()
+    messages.extend([
+        ("generated", "user", [part("text", text="synthetic", hidden=True),
+                              part("text", text="Ask", context="host notes")], 6, 0),
+        ("shell", "user", [part("text", text="wrapper"), part("shell_command", command="pwd")], 6, 0),
+        ("agent", "user", [part("text", text="dispatch"), part("sub_agent_report", output="result")], 6, 0),
+        ("summary", "user", [part("text", text="compacted")], 7, 1),
+        ("unexpected", "assistant", [part("other", text="uncategorized")], 7, 0),
+    ])
+    db = write_database(tmp_path / "store/crush.db", [
+        ("root", None, None, messages), ("child", "root", None, story()),
+        ("bridge", None, "bridge", story()),
+    ])
+    rows = decode(db)
+    events = rows["root"].events
+    assert [e.position for e in events if e.position[1] == -1][:2] == [("z-pre", -1), ("call.one", -1)]
+    assert [(e.text, e.context, e.basis) for e in events if e.kind == "human"] == [
+        ("Go", "", "convention"), ("Is it still running?", "", "convention"), ("Ask", "host notes", "convention"),
+    ]
+    assert not any(e.kind == "human" for key in ("bridge", "child") for e in rows[key].events)
+    assert next(e for e in events if e.kind == "tool_result").call_position == ("call.one", 0)
+    assert next(e for e in events if e.kind == "tool_call").at_ms == T * 1000 + 5
+    assert next(e for e in events if e.kind == "finish").finish == "completed"
+    assert rows["root"].unsupported == 1
+
+
+def test_crush_only_pairs_a_unique_pending_provider_id(tmp_path):
+    rows = [
+        ("a", "assistant", [call()], 0, 0), ("a-result", "tool", [result()], 1, 0),
+        ("b", "assistant", [call()], 2, 0), ("b-result", "tool", [result(error=True)], 3, 0),
+        ("c", "assistant", [call(), call()], 4, 0), ("ambig", "tool", [result()], 5, 0),
+        ("bad", "assistant", [part("tool_call", id="bad", name="bash", input='{"command":4}')], 6, 0),
+    ]
+    db = write_database(tmp_path / "store/crush.db", [("s", None, None, rows)])
+    events = decode(db)["s"].events
+    assert [(e.call_position, e.error) for e in events if e.kind == "tool_result"] == [
+        (("a", 0), False), (("b", 0), True), (None, False),
+    ]
+    assert next(e for e in events if e.position == ("bad", 0)).command is None
+
+
+@pytest.fixture
+def episode_cli(tmp_path, monkeypatch, capsys):
+    namespace = runpy.run_path(str(SCRIPT))["main"].__globals__
+    records = tmp_path / "records"
+    tasks = records / "tasks"
+    tasks.mkdir(parents=True)
+    (tasks / f"{TASK}.md").write_text("---\nstatus: doing\n---\n")
+    monkeypatch.setitem(namespace, "resolve_ids", lambda names, env: ({"hq": records}, {name: name for name in names}))
+    monkeypatch.setitem(namespace, "task_copies", lambda _: ([tasks], []))
+    registry = tmp_path / "registry"
+    registry.mkdir()
+    out = tmp_path / "episodes.jsonl"
+    env = {"HOME": str(tmp_path / "home"), "SESSION_LOGS_CRUSH": str(registry)}
+
+    def register(*dbs):
+        (registry / "projects.json").write_text(json.dumps({"projects": [
+            {"path": str(db.parent.parent), "data_dir": str(db.parent)} for db in dbs
+        ]}))
+
+    def cli(*args, expected=0):
+        found = namespace["main"](list(args), env)
+        streams = capsys.readouterr()
+        assert found == expected, streams.err
+        return streams
+
+    def extract(*harnesses):
+        scope = [item for harness in harnesses for item in ("--harness", harness)]
+        summary = json.loads(cli("extract", *scope, "--out", str(out)).err)
+        return [json.loads(line) for line in out.read_text().splitlines()], summary
+
+    return register, extract, cli, out
+
+
+def test_crush_is_explicit_and_shared_db_sessions_keep_distinct_episodes(episode_cli, tmp_path):
+    register, extract, cli, out = episode_cli
+    default = extract()
+    one = write_database(tmp_path / "one #%" / ".crush/crush.db", [
+        ("s:one", None, None, story()), ("s:two", None, None, story()),
+    ])
+    two = write_database(tmp_path / "two/.crush/crush.db", [("s:one", None, None, story())])
+    register(one, two, tmp_path / "missing/.crush/crush.db")
+    assert extract() == default
+    episodes, summary = extract("crush", "codex")
+    assert summary["crush"]["databases"] == 2 and summary["crush"]["absent"] == 1
+    assert len(episodes) == len({row["id"] for row in episodes}) == 3
+    assert len({row["session_key"] for row in episodes}) == 3
+    assert all(len(row["crush_evidence_sha256"]) == 64 for row in episodes)
+    for episode in episodes:
+        ref = episode["source_refs"][0]
+        assert ref.startswith("crush:s%3A") and ref.endswith("#Mcall.one.0")
+        shown = cli("show", episode["id"], "--episodes", str(out)).out
+        assert "Done." in shown and "Is it still running?" in shown
+
+
+@pytest.mark.parametrize("change", ["result", "delete", "next", "insert", "reorder"])
+def test_crush_rejects_changed_evidence_before_review_writes(episode_cli, tmp_path, change):
+    register, extract, cli, out = episode_cli
+    path = write_database(tmp_path / "one/.crush/crush.db", [("s", None, None, story())])
+    register(path)
+    row, = extract("crush")[0]
+    tail = (row["id"], "--episodes", str(out))
+    for verb in ("label", "confirm"):
+        cli(verb, row["id"], "yes", "--episodes", str(out))
+    sidecars = [out.with_name(f"episodes.{kind}.jsonl") for kind in ("anchors", "labels")]
+    before = [file.read_bytes() for file in sidecars]
+    assert all(json.loads(data)["crush_evidence_sha256"] == row["crush_evidence_sha256"] for data in before)
+    with closing(sqlite3.connect(path)) as db:
+        if change == "delete":
+            db.execute("DELETE FROM messages WHERE id='result'")
+        elif change == "reorder":
+            db.execute("UPDATE messages SET created_at=? WHERE id='result'", (T-1,))
+        elif change == "insert":
+            db.execute("INSERT INTO messages VALUES ('new', 's', 'user', ?, 0, ?)",
+                       (json.dumps([part("text", text="Earlier next input")]), T+3))
+        else:
+            db.execute("UPDATE messages SET parts=? WHERE id=?",
+                       (json.dumps([part("text", text="Edited evidence")]), change))
+        db.commit()
+    assert "re-run extract" in cli("show", *tail, expected=2).err
+    for verb in ("label", "confirm"):
+        assert "re-run extract" in cli(verb, row["id"], "no", "--episodes", str(out), expected=2).err
+    assert [file.read_bytes() for file in sidecars] == before
+    _, summary = extract("crush")
+    if change in ("next", "insert"):
+        assert summary["stale_labels"] == 1
+    else:
+        assert summary["stale_confirmations"] == 1
+
+
+@pytest.mark.parametrize(("error", "reason", "outcome"), [
+    (True, "end_turn", None),
+    (False, "canceled", "interrupted"),
+    (False, "stop", "unknown"),
+])
+def test_crush_native_failure_or_unknown_turn_cannot_be_an_episode(episode_cli, tmp_path, error, reason, outcome):
+    register, extract, _, out = episode_cli
+    db = write_database(tmp_path / ".crush/crush.db", [("s", None, None, story(error=error, reason=reason))])
+    register(db)
+    rows, summary = extract("crush")
+    assert not rows
+    if outcome:
+        assert summary["turns"][outcome] == 1
+    else:
+        candidate = json.loads(out.with_name("episodes.candidates.jsonl").read_text())
+        assert candidate["reason"] == "error-output" and len(candidate["crush_evidence_sha256"]) == 64
+
+
+
+def test_crush_digest_binds_an_absent_next_human_and_an_edited_paired_result(episode_cli, tmp_path):
+    register, extract, cli, out = episode_cli
+    path = write_database(tmp_path / ".crush/crush.db", [("s", None, None, story()[:-1])])
+    register(path)
+    original, = extract("crush")[0]
+    assert original["next_human_at"] is None
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("INSERT INTO messages VALUES ('next', 's', 'user', ?, 0, ?)",
+                   (json.dumps([part("text", text="First next input")]), T+4))
+        db.commit()
+    assert "re-run extract" in cli("show", original["id"], "--episodes", str(out), expected=2).err
+    added, = extract("crush")[0]
+    payload = result()
+    payload["data"]["content"] += "\nFollow-up detail"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("UPDATE messages SET parts=? WHERE id='result'", (json.dumps([payload]),))
+        db.commit()
+    assert "re-run extract" in cli("show", added["id"], "--episodes", str(out), expected=2).err
+    changed, = extract("crush")[0]
+    assert changed["id"] == added["id"]
+    assert changed["crush_evidence_sha256"] != added["crush_evidence_sha256"]
+
+
+def test_crush_nonassistant_stop_markers_preserve_human_and_tool_evidence(episode_cli, tmp_path):
+    register, extract, _, _ = episode_cli
+    events = story()
+    for _, role, parts, timestamp, _ in events:
+        if role in ("user", "tool"):
+            parts.append(part("finish", reason="stop", time=T+timestamp))
+    path = write_database(tmp_path / ".crush/crush.db", [("s", None, None, events)])
+    register(path)
+    rows, summary = extract("crush")
+    row, = rows
+    assert row["next_human_at"] == (T+4)*1000
+    assert summary["crush"]["malformed"] == summary["crush"]["unsupported"] == 0
+    assert [e.position for e in decode(path)["s"].events if e.kind == "message_finish"] == [
+        ("z-pre", 1), ("result", 1), ("next", 1),
+    ]
