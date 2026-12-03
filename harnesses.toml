@@ -8,6 +8,8 @@ schema = 1
 
 [harnesses.codex]
 
+[harnesses.crush]
+
 [harnesses.opencode]
 
 [harnesses.pi]

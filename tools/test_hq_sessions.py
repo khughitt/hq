@@ -1207,7 +1207,7 @@ def test_tracked_launch_config_matches_the_users_aliases():
     codex = ["--no-daemon", "--dangerously-bypass-approvals-and-sandbox"]
     assert {home: entry["flags"] for home, entry in data["homes"].items()} == {
         "claude": claude, "claude-work": claude, "codex": codex, "codex-work": codex,
-        "agy": ["--dangerously-skip-permissions"], "pi": []}
+        "agy": ["--dangerously-skip-permissions"], "pi": [], "crush": []}
 
 
 # --- agy ----------------------------------------------------------------------------------
@@ -1342,7 +1342,7 @@ def test_absent_agy_home_is_named_not_an_error(env):
     claude_session(env.home / ".claude", SID, project)
     result = env.run("sessions")
     assert len(rows(result)) == 1
-    assert footer(result).endswith("absent: agy, pi")
+    assert footer(result).endswith("absent: agy, pi, crush")
 
 
 def test_launch_agy_passes_flags_and_conversation_id(env):
@@ -1874,7 +1874,7 @@ def contrast(a, b) -> float:
 
 def test_colors_read_on_dark_and_light_backgrounds():
     ages = [color.AGE_MIN_S * 1.1 ** i for i in range(130)]
-    colours = [*(a.colour for a in harness_stores.ADAPTERS), color.WORK, *map(color.age_colour, ages)]
+    colours = [*(a.colour for a in harness_stores.ADAPTERS if a.colour), color.WORK, *map(color.age_colour, ages)]
     for rgb in [c.rgb for c in colours] + [xterm256_rgb(c.index) for c in colours]:
         assert contrast(rgb, DARK) >= 3 and contrast(rgb, LIGHT) >= 3, rgb
 
@@ -1883,7 +1883,7 @@ def test_colors_read_on_dark_and_light_backgrounds():
 def test_harness_hues_are_apart(pick):
     """Every pair of harness colours, since any two can sit side by side in a listing."""
     import itertools
-    for first, second in itertools.combinations(harness_stores.ADAPTERS, 2):
+    for first, second in itertools.combinations((a for a in harness_stores.ADAPTERS if a.colour), 2):
         a, b = oklab(pick(first.colour)), oklab(pick(second.colour))
         assert 100 * sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5 >= 15, (first.alias, second.alias)
 

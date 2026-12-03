@@ -1,0 +1,104 @@
+"""Picker metadata and source-qualified, in-process Crush launch."""
+import os
+from pathlib import Path
+import shutil
+import stat
+import subprocess
+
+from harness_evidence import crush_store
+from hq_cli import color
+
+from .model import Adapter, Home, Session, SourceError
+
+VERSION = "crush version v0.104.0"
+FLAGS = frozenset({"--debug", "-d"})
+
+
+def homes(user_home: Path) -> tuple[Home, ...]:
+    return (Home("crush", "crush", "personal", crush_store.registry_dir(user_home, os.environ)),)
+
+
+def list_sessions(home: Home, _archived: bool) -> tuple[list[Session], dict[str, int]]:
+    try:
+        registry = crush_store.discover(home.path / "projects.json")
+        if not registry.present:
+            return [], {"registry_absent": 1}
+        present = {store.database: store for store in registry.stores if store.identity is not None}
+        rows = crush_store.sessions(tuple(present))
+    except crush_store.CrushStoreError as error:
+        raise SourceError(f"Crush: {error}") from error
+    sessions = []
+    for db, records in rows.items():
+        store = present[db]
+        cwd = str(store.cwd) if store.cwd is not None else None
+        for record in records:
+            excluded = None
+            if record.parent_session_id:
+                excluded = "child"
+            elif cwd is None:
+                excluded = "ambiguous workspace"
+            sessions.append(Session(
+                home, record.id, cwd, record.updated_at * 1000, record.title or "", db,
+                excluded=excluded, store_identity=store.identity,
+            ))
+    return sessions, {"missing": len(registry.stores) - len(present)}
+
+
+def notes_segment(notes: dict[str, int]) -> str | None:
+    if notes.get("registry_absent"):
+        return "crush registry absent"
+    if missing := notes.get("missing"):
+        return f"crush {missing} missing databases"
+    return None
+
+
+def resume_argv(session: Session, flags: list[str]) -> list[str]:
+    return ["crush", *flags, "--cwd", session.cwd, "--data-dir", str(session.transcript.parent),
+            "--session", session.id]
+
+
+def _require_database(session: Session) -> None:
+    db = session.transcript
+    info = db.lstat()
+    if (db.resolve() != db or not stat.S_ISREG(info.st_mode) or
+            (info.st_dev, info.st_ino) != session.store_identity):
+        raise SourceError(f"Crush database replaced: {db}")
+
+
+def prepare_resume(session: Session, flags: list[str], env: dict[str, str]) -> tuple[list[str], dict[str, str]]:
+    for flag in flags:
+        if flag not in FLAGS:
+            raise SourceError(f"Crush resume flag is not permitted: {flag!r}")
+    path = shutil.which("crush", path=env.get("PATH", os.defpath))
+    if path is None:
+        raise SourceError("Crush executable not found on PATH")
+    launch_env = {**env, "CRUSH_CLIENT_SERVER": "false"}
+    try:
+        executable = Path(path).resolve(strict=True)
+        identity = executable.stat()
+        probe = subprocess.run([str(executable), "--version"], env=launch_env, capture_output=True,
+                               text=True, encoding="utf-8", timeout=2)
+        if probe.returncode or probe.stdout.strip() != VERSION:
+            raise SourceError(f"Crush resume requires verified {VERSION}")
+        _require_database(session)
+        rows = crush_store.sessions((session.transcript,), session_id=session.id)[session.transcript]
+        _require_database(session)
+        if len(rows) != 1 or rows[0].parent_session_id:
+            raise SourceError(f"Crush session {session.id} is no longer an available root session")
+        if not os.path.samestat(identity, executable.stat()):
+            raise SourceError("Crush executable changed during resume checks")
+    except (OSError, RuntimeError, UnicodeError, subprocess.TimeoutExpired, crush_store.CrushStoreError) as error:
+        raise SourceError(f"Crush resume could not verify version or selected database: {error}") from error
+    command = resume_argv(session, flags)
+    command[0] = str(executable)
+    return command, launch_env
+
+
+ADAPTER = Adapter(
+    slug="crush", alias="crush", colour=color.harness_colour("crush"), home_variable=None,
+    homes=homes, list_sessions=list_sessions, notes_segment=notes_segment,
+    exclusion_reasons=("child", "ambiguous workspace"), resume_argv=resume_argv,
+    short_id=lambda sid: sid.replace("-", "")[-8:], archive_sources=lambda _home: (),
+    episode_env="SESSION_LOGS_CRUSH", episode_root=lambda user_home: homes(user_home)[0].path,
+    prepare_resume=prepare_resume,
+)

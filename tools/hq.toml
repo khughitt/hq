@@ -22,3 +22,6 @@ flags = ["--no-daemon", "--dangerously-bypass-approvals-and-sandbox"]
 
 [homes.pi]
 flags = []
+
+[homes.crush]
+flags = []

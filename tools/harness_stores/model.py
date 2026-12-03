@@ -21,6 +21,7 @@ class Session:
     transcript: Path
     excluded: str | None = None   # an adapter's exclusion reason: counted, not listed
     archived: bool = False        # an archived Codex thread, listed only under --archived
+    store_identity: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -38,3 +39,4 @@ class Adapter:
     archive_sources: Callable[[Path], tuple]
     episode_env: str              # environment variable overriding the episode root
     episode_root: Callable[[Path], Path]   # default episode root under a user home
+    prepare_resume: Callable[[Session, list[str], dict[str, str]], tuple[list[str], dict[str, str]]] | None = None
