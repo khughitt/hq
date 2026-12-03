@@ -280,7 +280,9 @@ class Sandbox:
         self.sync = tmp / "sync"
         # apply runs the host's work-link. Hostkit's reads its anchor name and sync-ignore
         # xattr from this file and refuses without them; the retired dotfiles copy CI pins
-        # hardcodes the same two values and ignores the file. --root overrides sync_root.
+        # hardcodes its own anchor name and ignores the file, so the fixture has the
+        # work-link on PATH create the storage and reads the anchor back (self.anchor).
+        # --root overrides sync_root.
         (tmp / "cfg" / "hostkit").mkdir()
         (tmp / "cfg" / "hostkit" / "config.toml").write_text(
             f'[storage]\nsync_root = {json.dumps(str(self.sync))}\nanchor_name = ".sync-work"\n\n'
@@ -366,9 +368,8 @@ class Sandbox:
         self.run("tasks", "add", "two", "--process", "direct", cwd=self.checkout)
         self.run("tasks", "start", tid, cwd=self.checkout)
         self.run("tasks", "park", tid, "next", cwd=self.checkout)
-        storage = self.sync.parent / ".sync-work" / self.checkout.name / ".worktrees"
-        storage.mkdir(parents=True)
-        (self.checkout / ".worktrees").symlink_to(f"../../.sync-work/{self.checkout.name}/.worktrees")
+        self.run("work-link", "--root", self.sync, "--ensure", ".worktrees", cwd=self.checkout)
+        self.anchor = (self.checkout / ".worktrees").resolve().parent.parent
         self.commit(self.checkout, "init")
         for root in self.repos:
             if self.is_detached(root):
@@ -1012,7 +1013,7 @@ def test_apply_renames_and_moves_but_neither_retargets_nor_links(box):
     registry = (box.tmp / "cfg" / "tasks" / "projects.toml").read_text()
     assert f'tack = "{box.new_root}"' in registry and 'ai = "tack"' in registry
     assert (box.new_root / ".worktrees").resolve() == \
-        (box.sync.parent / ".sync-work" / "tack" / ".worktrees").resolve()
+        box.anchor / "tack" / ".worktrees"
     assert "retired_prefix" in box.run("tasks", "check", cwd=box.ops).stdout
     assert not os.path.exists(box.tmp / "home" / ".agents")     # still names the old path
 
@@ -1309,7 +1310,7 @@ def test_apply_refuses_when_new_root_already_exists(box):
 
 def test_apply_refuses_when_storage_new_parent_already_exists(box):
     box.save()
-    (box.sync.parent / ".sync-work" / "tack").mkdir(parents=True)
+    (box.anchor / "tack").mkdir()
     result = box.cutover("apply", "--snapshot", box.snapshot, check=False)
     assert result.returncode == 1
     assert "already exists" in result.stderr
@@ -1323,7 +1324,7 @@ def test_the_storage_follows_the_checkout_directory_not_the_prefix(box):
     box.new_root = box.sync / "renamed"
     box.save()
     meta = json.loads((box.snapshot / "meta.json").read_text())
-    assert meta["storage_new"] == str((box.sync.parent / ".sync-work" / "renamed" / ".worktrees").resolve())
+    assert meta["storage_new"] == str(box.anchor / "renamed" / ".worktrees")
     box.forward()
     box.cutover("verify", "--snapshot", box.snapshot)
 
@@ -2660,7 +2661,7 @@ def test_verify_asks_the_resolver_about_the_old_id_root_and_storage(box):
     box.forward()
     box.cutover("verify", "--snapshot", box.snapshot)
     rows = json.loads(box.run("tasks", "resolve", "--json", str(box.checkout),
-                              str(box.sync.parent / ".sync-work" / "ai" / ".worktrees" / "x")).stdout)["results"]
+                              str(box.anchor / "ai" / ".worktrees" / "x")).stdout)["results"]
     assert [(r["status"], r["prefix"], r["via"]) for r in rows] == [
         ("resolved", "tack", "former_root"), ("resolved", "tack", "former_storage")]
 
