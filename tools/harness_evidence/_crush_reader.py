@@ -118,13 +118,14 @@ def _read(db: Path, members: dict, view: Path | None, operation: str, session_id
             conn.row_factory = sqlite3.Row
             conn.execute("BEGIN")
             conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
-            if operation == "backup":
+            if operation in ("backup", "transcripts"):
                 for table in ("sessions", "messages"):
                     if not conn.execute("SELECT 1 FROM sqlite_schema WHERE name=? AND type='table'",
                                         (table,)).fetchone():
                         raise CrushStoreError("format", f"Missing Crush schema table {table}: {db}")
-                _session_rows(conn, "")
                 _message_rows(conn, "")
+            if operation == "backup":
+                _session_rows(conn, "")
                 _backup(conn)
                 payload = None
             else:

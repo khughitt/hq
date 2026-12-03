@@ -1139,6 +1139,9 @@ def _transitions_of(kind: str, task_id: str, record: TaskRecord | None, transiti
     for sub in subs:
         for (call_at, result_at, _), (s, call, result) in sorted(
                 transitions.get((task_id, sub), {}).items(), key=lambda kv: (kv[0][0], kv[0][1], str(kv[0][2]))):
+            if s.harness == CRUSH_HARNESS:
+                # A paired result with a whole-second clock follows its precise call.
+                result_at = max(call_at, result_at)
             if result_at >= started_at:
                 calls.append((call_at, result_at, s, call, result))
     # a note is written by exactly one call: give each note to the narrowest interval holding

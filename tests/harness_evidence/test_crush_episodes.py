@@ -322,3 +322,46 @@ def test_crush_valid_paired_user_result_continues_the_invocation(episode_cli, tm
     register(path)
     episode, = extract("crush")[0]
     assert episode["anchor_source"] == "result"
+
+
+@pytest.mark.parametrize(("subcommand", "output_field"), [("park", "parked_at"), ("done", "closed_at")])
+def test_crush_same_second_transition_with_coarse_result_is_retained(
+    episode_cli, tmp_path, subcommand, output_field,
+):
+    register, extract, _, _ = episode_cli
+    rows = story()
+    action = part("tool_call", id="transition", name="bash",
+                  input=json.dumps({"command": f"tasks {subcommand} {TASK} fixture"}),
+                  started_at_ms=T * 1000 + 15)
+    rows[3:3] = [
+        ("lifecycle-call", "assistant", [action], 0, 0),
+        ("lifecycle-result", "tool", [result("transition")], 0, 0),
+    ]
+    rows[2] = ("result", "tool", [result()], 0, 0)
+    path = write_database(tmp_path / ".crush/crush.db", [("s", None, None, rows)])
+    register(path)
+    episode, = extract("crush")[0]
+    assert episode[output_field] == T * 1000 + 15
+    assert episode["source_refs"][-3].endswith("#Mlifecycle-call.0")
+    assert episode["source_refs"][-2].endswith("#Mlifecycle-result.0")
+
+
+@pytest.mark.parametrize("schema", ["absent", "wrong_columns"])
+def test_crush_empty_database_with_bad_message_schema_refuses_to_replace_extract(
+    episode_cli, tmp_path, schema,
+):
+    register, extract, cli, out = episode_cli
+    db = write_database(tmp_path / ".crush/crush.db", [])
+    register(db)
+    rows, stats = extract("crush")
+    assert rows == [] and stats["crush"]["databases"] == 1
+    out.write_text("preserve the previous extract\n")
+    with closing(sqlite3.connect(db)) as connection:
+        connection.execute("DROP TABLE messages")
+        if schema == "wrong_columns":
+            connection.execute("CREATE TABLE messages(other)")
+        connection.commit()
+    result = cli("extract", "--harness", "crush", "--out", str(out), expected=1)
+    observed = json.loads(result.err)["crush"]
+    assert observed["databases"] == 0 and observed["unreadable"] == 1
+    assert out.read_text() == "preserve the previous extract\n"
