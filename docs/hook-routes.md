@@ -227,7 +227,10 @@ The personal Claude Code home's SessionStart and Stop relay lines use the live
 candidate's `v0.5.0-19b427ac306a/relay/subscribers.json`. The native ops and lore
 SessionStart lines and the native Stop claim guard and state refresh lines are
 gone from that home. Their policies are `relay` states on the two lines and cite
-the Claude Code 2.1.331 records for both session modes. A native SessionStart
+the schema-2 `claude-code.json` record, which admits each session mode on its own.
+At Claude Code 2.1.335 both lines are admitted on decode carried from 2.1.331 (a
+`qualification-carried` finding), and Stop's retry flag was observed at 2.1.335 itself,
+as a fail-closed Stop route requires. A native SessionStart
 line runs `tasks notices --pretty` before the relay line. The ops hook gained that
 notice after donor-2 was frozen, and donor-2 has no subscriber for it. The line
 has a 5 second timeout. Relay's latency support covers only the measured native
