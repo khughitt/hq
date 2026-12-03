@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import harness_stores
-from harness_stores import Session
+from harness_stores import Session, SourceError
 
 
 class LaunchError(Exception):
@@ -70,8 +70,16 @@ def launch(session: Session, flags_by_home: dict[str, list[str]], config: Path) 
         raise LaunchError(f"cwd missing: {session.cwd}; not launching elsewhere")
     if not session.transcript.is_file():
         raise LaunchError(f"transcript gone: {session.transcript}")
-    command = argv(session, flags_by_home[session.home.name])
+    adapter = harness_stores.by_alias(session.home.harness)
+    flags = flags_by_home[session.home.name]
     env = environment(session, dict(os.environ))
+    try:
+        if adapter.prepare_resume is None:
+            command = adapter.resume_argv(session, flags)
+        else:
+            command, env = adapter.prepare_resume(session, flags, env)
+    except SourceError as error:
+        raise LaunchError(str(error)) from error
     command = managed_argv(command, env)
     sys.stdout.flush()
     sys.stderr.flush()

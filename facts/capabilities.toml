@@ -1177,6 +1177,14 @@ date = 2026-11-01
 evidence = "hq-57d68e"
 note = "The session_meta record at the head of a Codex rollout carries cwd. Read from a live sample on this host."
 
+[facts.transcript-self-describing.harness.crush]
+status = "probed"
+value = false
+version = "0.104.0"
+date = 2026-12-03
+evidence = "hq-ce3ab4"
+note = "The protected read of Crush v0.104.0 needs the projects registry for workspace attribution. The DB carries session and message identity and may be shared by several workspaces."
+
 [facts.transcript-self-describing.harness.pi]
 status = "probed"
 value = true
@@ -1204,6 +1212,14 @@ note = "The archive spec does not state completeness for Claude Code, and it was
 [facts.session-archive-complete.harness.codex]
 status = "unknown"
 note = "The archive spec does not state completeness for Codex, and it was not checked."
+
+[facts.session-archive-complete.harness.crush]
+status = "probed"
+value = false
+version = "0.104.0"
+date = 2026-12-03
+evidence = "hq-ce3ab4"
+note = "The capture proof covers the normalized project registry and independently readable per-project SQLite snapshots. External attachments, project settings, and remote stores need separate custody."
 
 [facts.session-archive-complete.harness.pi]
 status = "probed"

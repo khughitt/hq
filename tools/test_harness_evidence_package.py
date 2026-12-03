@@ -83,10 +83,13 @@ def test_package_imports_no_hq_internals(tmp_path):
 
 
 def test_homes_are_the_store_adapters_homes(tmp_path):
-    for adapter in harness_stores.ADAPTERS:
-        assert adapter.homes(tmp_path) == homes.homes(tmp_path, adapter.alias)
+    for alias in homes.SLUG:
+        assert harness_stores.by_alias(alias).homes(tmp_path) == homes.homes(tmp_path, alias)
     assert harness_stores.Home is homes.Home
-    assert homes.homes(tmp_path) == harness_stores.homes(tmp_path)
+    picker_homes = harness_stores.homes(tmp_path)
+    assert homes.homes(tmp_path) == tuple(home for home in picker_homes if home.harness != "crush")
+    assert "crush" not in homes.SLUG
+    assert [home.name for home in picker_homes if home.harness == "crush"] == ["crush"]
 
 
 @pytest.mark.parametrize("harness, expected", [

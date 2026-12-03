@@ -1,10 +1,13 @@
 """Shared shapes of the session-store adapters: homes, sessions and the adapter record."""
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
 
 from harness_evidence.homes import Home
 from hq_cli import color
+
+if TYPE_CHECKING:
+    from session_archive.config import SnapshotSource
 
 
 class SourceError(Exception):
@@ -21,6 +24,7 @@ class Session:
     transcript: Path
     excluded: str | None = None   # an adapter's exclusion reason: counted, not listed
     archived: bool = False        # an archived Codex thread, listed only under --archived
+    store_identity: tuple[int, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -38,3 +42,6 @@ class Adapter:
     archive_sources: Callable[[Path], tuple]
     episode_env: str              # environment variable overriding the episode root
     episode_root: Callable[[Path], Path]   # default episode root under a user home
+    prepare_resume: Callable[[Session, list[str], dict[str, str]], tuple[list[str], dict[str, str]]] | None = None
+    home_available: Callable[[Home], bool] = lambda home: home.path.is_dir()
+    snapshot_sources: Callable[[Path], tuple["SnapshotSource", ...]] = lambda _home: ()

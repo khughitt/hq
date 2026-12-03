@@ -45,13 +45,13 @@ schema types fail visibly instead of producing an empty list.
 | codex | Home state_5.sqlite threads | sessions/ or archived_sessions/ rollout JSONL |
 | agy | conversation_summaries.db | brain/CONVERSATION/.system_generated/logs/transcript_full.jsonl |
 | pi | each file's `session` header | sessions/CWD-SLUG/TIMESTAMP_SESSION.jsonl under ~/.pi/agent |
+| crush | Per-project `sessions` rows and `projects.json` | Canonical Crush SQLite database |
 
 Personal/work homes are distinct; agy and pi have one home each. A work resume sets
 the selected harness's home variable, while a personal resume clears every adapter's
 override (CLAUDE_CONFIG_DIR, CODEX_HOME and PI_CODING_AGENT_DIR).
-Agy's workspace/title/parent identity comes from its summaries database, not its
-step transcript. OpenCode and Crush session-store parity remains intended work,
-not current support in this registry.
+Agy's workspace, title and parent identity come from its summaries database.
+OpenCode store parity remains planned.
 
 Pi keeps no index: the list reads the files pi's own picker reads, `*.jsonl` directly
 inside each directory under `sessions/`, and a missing `sessions/` lists nothing.
@@ -80,6 +80,34 @@ one selectable row per session.
 Project RGB colours and xterm-256 indices come from tasks resolve (`color` and
 `color_256`); hq does not derive terminal stand-ins. A coloured project missing a
 valid terminal index stops the listing with an error.
+
+### Crush registry, protected reads and resume
+
+Run `tools/hq sessions --harness crush` to list root sessions. Crush's
+`projects.json` is under `CRUSH_GLOBAL_DATA` when set, otherwise under
+`$XDG_DATA_HOME/crush` or `~/.local/share/crush`. Registry entries resolve
+relative data directories against the registered workspace. The picker deduplicates
+canonical databases and prefers the workspace associated with the default
+project database. It counts child sessions, stale database paths and ambiguous
+shared workspaces. Empty root sessions with valid metadata appear in the list.
+Workspace attribution comes from the registry at session scope.
+
+The picker, archive and episode reader require Linux, Bubblewrap with `--bind-fd`
+and a local filesystem with working SQLite locks and Linux file leases. With both
+WAL sidecars present, SQLite opens read-only mounts of the admitted database and
+sidecars inside a private namespace. Otherwise a kernel read lease protects a
+copy for SQLite to open in private scratch. A containment failure, conflicting
+writer or changed store identity produces a visible error. Each database has its
+own SQLite read transaction. Cross-host sync does not provide SQLite lock coordination.
+
+HQ qualifies resume against the pinned Crush v0.104.0 launch code. It checks
+the resolved executable version and the selected database identity and native
+root session, then sets `CRUSH_CLIENT_SERVER=false` and passes explicit
+`--cwd`, `--data-dir` and `--session`. The selected canonical file must have
+Crush's fixed filename `crush.db`. The default Crush flag list is empty and
+HQ permits `--debug` and `-d`. An installed version outside that qualification
+can still list sessions. Actual native launch opens writable state. The
+qualification covers routing and the fixture launch contract. [Pinned launch routing](https://github.com/charmbracelet/crush/blob/v0.104.0/internal/cmd/root.go#L321-L470)
 
 ## Standalone transcript decoder
 
@@ -759,9 +787,9 @@ show/confirm, review status-question positives and a sample of negatives, then
 re-extract before handing over. Passing a byte search is not enough for escaped
 JSON text; an expected successful command's output must belong to that call.
 
-The tool's default stores cover Claude Code and Codex. Agy and pi are explicit
-harness selections during the current trial period; do not change that measured
-default as a documentation cleanup. SESSION_LOGS_CLAUDE, SESSION_LOGS_CODEX,
+The tool's default stores cover Claude Code and Codex. Select agy, pi or
+Crush explicitly with `--harness`. The measured default applies through the
+current trial period. SESSION_LOGS_CLAUDE, SESSION_LOGS_CODEX,
 SESSION_LOGS_AGY and SESSION_LOGS_PI (pi's `sessions/` directory) select isolated
 roots. A non-empty pi file without a version-3 session header first stops the run;
 an empty file holds no events; a later line that is not an entry counts as
@@ -777,6 +805,36 @@ the person moved to another branch. A turn whose last response is an error is
 unknown; an error pi retried past is not. The tool resolves its hq helpers from its
 real path and refuses a detached copy without them. Episode references are private
 local locators even though records contain no transcript text.
+
+For `extract --harness crush`, `SESSION_LOGS_CRUSH` names a directory holding
+`projects.json`. The normal Crush registry precedence applies when it is unset.
+The stderr report includes databases and sessions scanned, missing databases,
+unreadable inputs and counts for malformed, unsupported and unknown-origin
+evidence. An unreadable input exits nonzero before writing episode files.
+The time filter uses decoded evidence times.
+
+Crush orders native messages by creation time and insertion order, then by
+part order. Locators use
+`crush:<escaped-session-id>:<escaped-absolute-db-path>#M<escaped-message-id>.<part-index>`.
+Part index `-1` denotes a message boundary. The reader treats visible,
+non-summary root user text as a human candidate by convention. Channel origins
+remain unknown. Hidden text, separate context, bang-mode shell entries, child
+dispatches and subagent reports carry their own native evidence. A successful
+lifecycle action needs a uniquely paired tool result whose error flag is false.
+The pairing uses the provider identifier and the recorded tool name.
+An explicit assistant `end_turn` completes the turn and `canceled` interrupts
+it. Observed user and tool `stop` markers describe their own messages. An
+unsupported assistant finish leaves the turn outcome unknown. A native input
+row starts a new invocation even when its origin is non-human. Exported episode
+intervals use the recorded order when whole-second values overlap
+millisecond events. [Crush v0.104.0 message parts](https://github.com/charmbracelet/crush/blob/v0.104.0/internal/message/content.go#L22-L188)
+
+For Crush, each candidate and episode records `crush_evidence_sha256` for the
+ordered evidence, paired result, turn boundary and next human candidate or its
+absence. `show`, `confirm` and `label` reopen the exact DB and session through
+the protected reader. When evidence changes they request re-extraction before
+printing evidence or appending a review. Extraction checks the same digest
+before reusing Crush confirmations and labels.
 
 ## Wake probes and isolated homes
 

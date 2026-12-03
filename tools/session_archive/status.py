@@ -19,6 +19,7 @@ def status_report(
     homes,
     now: datetime,
     replica_root: Path | None = None,
+    versioned: frozenset[str] = frozenset(),
 ) -> tuple[dict, bool]:
     capture = manifest.last_run("capture")
     successful_capture = manifest.last_run("capture", ok_only=True)
@@ -30,7 +31,7 @@ def status_report(
         "capture": asdict(capture) if capture else None,
         "prune": asdict(prune) if prune else None,
         "archive_bytes": manifest.total_size(),
-        "diverged": [f"{v.source}/{v.relpath}" for v in manifest.diverged()],
+        "diverged": [f"{v.source}/{v.relpath}" for v in manifest.diverged() if v.source not in versioned],
         "quarantines": quarantines,
         "ok": ok,
     }

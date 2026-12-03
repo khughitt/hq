@@ -38,6 +38,7 @@ VERSION_COMMANDS = {
     "agy": ("agy", VERSION),
     "claude-code": ("claude", VERSION + rb" \(Claude Code\)"),
     "codex": ("codex", rb"codex-cli " + VERSION),
+    "crush": ("crush", rb"crush version v" + VERSION),
     "opencode": ("opencode", rb"opencode v" + VERSION),
     "pi": ("pi", VERSION),
 }

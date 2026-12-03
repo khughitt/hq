@@ -98,6 +98,10 @@ class Manifest:
         return self.conn.execute("SELECT 1 FROM versions WHERE source = ? LIMIT 1",
                                  (source,)).fetchone() is not None
 
+    def logical_paths(self, source: str) -> set[str]:
+        cursor = self.conn.execute("SELECT DISTINCT relpath FROM versions WHERE source = ?", (source,))
+        return {row[0] for row in cursor}
+
     def diverged(self) -> list[Version]:
         """Files whose newest version is not the mirrored one (docs/session-archive.md)."""
         cursor = self.conn.execute(f"""

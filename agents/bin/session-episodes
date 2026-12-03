@@ -26,9 +26,10 @@ import shlex
 import subprocess
 import sys
 from contextlib import closing
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Callable
+from urllib.parse import quote, quote_from_bytes, unquote, unquote_to_bytes
 
 # hq's adapter registry names each store's root: <hq>/tools beside <hq>/agents/bin, found
 # from this file's real path (~/.agents/bin links here). There is no built-in fallback.
@@ -38,7 +39,8 @@ if not (TOOLS / "harness_stores" / "__init__.py").is_file():
 sys.path.insert(0, str(TOOLS))
 try:
     import harness_stores
-    from harness_evidence import consumer
+    from harness_evidence import consumer, crush, crush_store
+    from harness_stores import crush as crush_adapter
 except ImportError as error:
     raise SystemExit(f"session-episodes: cannot import harness_stores from {TOOLS}: {error}")
 
@@ -46,6 +48,7 @@ CLAUDE_HARNESS = "claude-code"
 CODEX_HARNESS = "codex"
 AGY_HARNESS = "agy"
 PI_HARNESS = "pi"
+CRUSH_HARNESS = "crush"
 WAIT_TOOLS = {"AskUserQuestion", "EnterPlanMode", "ExitPlanMode"}
 AGY_WAIT_TOOLS = {"ask_question"}
 PI_WAIT_TOOLS: set[str] = set()   # pi has no built-in tool that asks the person
@@ -75,6 +78,7 @@ class Event:
     pending: tuple[str, ...] = ()
     interrupted: bool = False
     turn_id: str | None = None
+    native: crush.DecodedEvent | None = None
 
 
 @dataclass
@@ -88,6 +92,7 @@ class Session:
     events: list[Event]
     malformed: int
     skipped: str | None = None  # a prefilter reason from scan_stores: the body was never parsed
+    crush_metadata: crush_store.CrushSession | None = None
 
 
 def at_ms(text: str) -> int:
@@ -829,7 +834,24 @@ def _codex_turn(session: Session, anchor_index: int) -> Turn:
     return Turn(ended_at, "unknown", last_index)
 
 
+def _crush_turn(session: Session, anchor_index: int) -> Turn:
+    last_index = anchor_index
+    ended_at = session.events[anchor_index].at_ms
+    for index in range(anchor_index + 1, len(session.events)):
+        event = session.events[index]
+        if event.kind == "input_boundary":
+            break
+        last_index = index
+        # The recorded order survives the mixture of millisecond and second clocks.
+        ended_at = max(ended_at, event.at_ms)
+        if event.native.finish not in (None, "tool_use"):
+            return Turn(ended_at, event.native.finish, index)
+    return Turn(ended_at, "unknown", last_index)
+
+
 def turn_after(session: Session, anchor_index: int) -> Turn:
+    if session.harness == CRUSH_HARNESS:
+        return _crush_turn(session, anchor_index)
     return READERS[session.harness][2](session, anchor_index)
 
 
@@ -904,6 +926,9 @@ def episode_id(harness: str, call_id: str, task_id: str) -> str:
 
 
 def source_ref(session: Session, event: Event) -> str:
+    if event.native is not None:
+        message, part = event.native.position
+        return f"{session_key(session)}#M{quote(message, safe='')}.{part}"
     return f"{session.harness}:{session.session_id}:{session.path}#L{event.line}"
 
 
@@ -912,6 +937,9 @@ def task_ref(prefix: str, note: Note) -> str:
 
 
 def session_key(session: Session) -> str:
+    if session.harness == CRUSH_HARNESS:
+        path = quote_from_bytes(os.fsencode(session.path), safe="")
+        return f"crush:{quote(session.session_id, safe='')}:{path}"
     return f"{session.harness}:{session.session_id}"
 
 
@@ -945,6 +973,40 @@ def _result_for(session: Session, index: int) -> Event | None:
     return None
 
 
+def _crush_evidence_sha256(session: Session, index: int) -> str | None:
+    if session.harness != CRUSH_HARNESS:
+        return None
+    events = session.events
+    first = index
+    while first > 0:
+        previous = events[first - 1]
+        if previous.native.finish not in (None, "tool_use"):
+            break
+        first -= 1
+        if previous.kind == "input_boundary":
+            break
+    turn = turn_after(session, index)
+    nxt = next_human_after(session, turn.end_index)
+    end = next((i for i in range(turn.end_index + 1, len(events)) if events[i] is nxt), len(events) - 1)
+    result = _result_for(session, index)
+    evidence = {
+        "session": session_key(session), "channel": session.crush_metadata.channel,
+        "parent": session.crush_metadata.parent_session_id,
+        "call": source_ref(session, events[index]),
+        "result": asdict(result.native) if result else None,
+        "outcome": turn.outcome, "end": source_ref(session, events[turn.end_index]),
+        "ended_at": turn.ended_at,
+        "next": source_ref(session, nxt) if nxt else None,
+        "ordered": [asdict(event.native) for event in events[first:end + 1]],
+    }
+    body = json.dumps(evidence, sort_keys=True, separators=(",", ":")).encode("ascii")
+    return hashlib.sha256(body).hexdigest()
+
+
+def _failed_native_result(result: Event) -> bool:
+    return result.native is not None and result.native.error is not False
+
+
 def _new_summary(inputs: Inputs) -> dict:
     return {"files": {}, "excluded": {"subagent": 0, "non-interactive": 0},
             "skipped": {"subagent_meta": 0, "before_since": 0, "no_lifecycle_text": 0}, "anchors_seen": 0, "anchors_multi_file": 0, "anchors_collapsed": 0,
@@ -966,7 +1028,11 @@ def _collect_anchors(inputs: Inputs, summary: dict) -> tuple[dict[tuple, _Anchor
     for s in inputs.sessions:
         summary["files"][s.harness] = summary["files"].get(s.harness, 0) + 1
         summary["malformed_lines"] += s.malformed
-        excluded = "subagent" if s.subagent else "non-interactive" if s.entrypoint not in INTERACTIVE[s.harness] else None
+        excluded = None
+        if s.subagent:
+            excluded = "subagent"
+        elif s.harness != CRUSH_HARNESS and s.entrypoint not in INTERACTIVE[s.harness]:
+            excluded = "non-interactive"
         if excluded:
             summary["excluded"][excluded] += 1
         if s.skipped:
@@ -994,7 +1060,7 @@ def _collect_anchors(inputs: Inputs, summary: dict) -> tuple[dict[tuple, _Anchor
                 for sub, task_id in transitions_in(c):
                     result = _result_for(s, i)
                     readable = attributable_commands(e)
-                    if result is not None and readable is not None and \
+                    if result is not None and not _failed_native_result(result) and readable is not None and \
                             attribute(readable, result.text, task_id, sub, canon(task_id, task_id)) == "confirmed":
                         # a fork copies the call under the same id; keep one per (call_id, times)
                         transitions.setdefault((canon(task_id, task_id), sub), {}).setdefault(
@@ -1003,7 +1069,7 @@ def _collect_anchors(inputs: Inputs, summary: dict) -> tuple[dict[tuple, _Anchor
 
 
 def _confirm(anchor: _Anchor, record: TaskRecord | None, inputs: Inputs, summary: dict,
-             holder: tuple[Session, int]) -> tuple[str | None, str | None, str | None]:
+             holder: tuple[Session, int], crush_digest: str | None = None) -> tuple[str | None, str | None, str | None]:
     """(anchor_source, reason, stamped_session): how this start is corroborated docs/sessions.md.
     Order: the call's own output; this session's lifecycle note; a reviewed confirmation.
     Any error line blocks the automatic routes, and the started: stamp alone is only a hint."""
@@ -1015,6 +1081,8 @@ def _confirm(anchor: _Anchor, record: TaskRecord | None, inputs: Inputs, summary
         reason = "nested"
     elif call.unsupported and not any(anchor.written in start_candidates(c) for c in call.commands):
         reason = "unsupported-wrapper"
+    elif result is not None and _failed_native_result(result):
+        reason = "error-output"
     elif result is not None:
         readable = attributable_commands(call)  # a wrapper outside the single-call forms is unreadable
         verdict = attribute(readable, text, anchor.written, canonical=anchor.task_id) if readable is not None else "outside-grammar"
@@ -1023,7 +1091,8 @@ def _confirm(anchor: _Anchor, record: TaskRecord | None, inputs: Inputs, summary
         reason = verdict
     else:
         reason = "no-id-line"
-    if record is not None and not has_error_line(text) and not anchor.nested:
+    if (session.harness != CRUSH_HARNESS and record is not None
+            and not has_error_line(text) and not anchor.nested):
         candidates = {session_key(s) for s, _ in anchor.holders}
         for n in record.notes:
             if note_kind(n.text) == "start" and n.harness_session in candidates and abs(n.at_ms - call.at_ms) <= TOLERANCE_MS:
@@ -1032,7 +1101,8 @@ def _confirm(anchor: _Anchor, record: TaskRecord | None, inputs: Inputs, summary
     review = inputs.anchors.get(eid)
     if review is not None:
         evidence = digest("\n".join(call.commands) + call.raw + "\n" + text)
-        if review.get("evidence_digest") != evidence:
+        if (review.get("evidence_digest") != evidence
+                or (crush_digest is not None and review.get("crush_evidence_sha256") != crush_digest)):
             summary["stale_confirmations"] += 1
         elif review.get("confirmed"):
             return "reviewed", None, None
@@ -1069,6 +1139,9 @@ def _transitions_of(kind: str, task_id: str, record: TaskRecord | None, transiti
     for sub in subs:
         for (call_at, result_at, _), (s, call, result) in sorted(
                 transitions.get((task_id, sub), {}).items(), key=lambda kv: (kv[0][0], kv[0][1], str(kv[0][2]))):
+            if s.harness == CRUSH_HARNESS:
+                # A paired result with a whole-second clock follows its precise call.
+                result_at = max(call_at, result_at)
             if result_at >= started_at:
                 calls.append((call_at, result_at, s, call, result))
     # a note is written by exactly one call: give each note to the narrowest interval holding
@@ -1126,7 +1199,9 @@ def build_episodes(inputs: Inputs) -> tuple[list[dict], list[dict], dict]:
             summary["turns"]["ambiguous"] += 1
             continue
         session, index = chosen
-        source, reason, stamped = _confirm(anchor, record, inputs, summary, chosen)
+        crush_digest = _crush_evidence_sha256(session, index)
+        crush_binding = {"crush_evidence_sha256": crush_digest} if crush_digest is not None else {}
+        source, reason, stamped = _confirm(anchor, record, inputs, summary, chosen, crush_digest)
         call = session.events[index]
         holder_keys = {session_key(s) for s, _ in anchor.holders}
         if stamped is None and record is not None:  # origin is a fact about the notes, whatever confirmed the start
@@ -1140,14 +1215,15 @@ def build_episodes(inputs: Inputs) -> tuple[list[dict], list[dict], dict]:
                 summary["retired"] += 1
             elif reason in summary["unconfirmed"]:
                 summary["unconfirmed"][reason] += 1
-                candidates.append({"id": eid, "task_id": task_id, "reason": reason,
+                candidates.append({**crush_binding, "id": eid, "task_id": task_id, "reason": reason,
                                    "sessions": sorted({session_key(s) for s, _ in anchor.holders}),
                                    "call_at": call.at_ms, "stamp_delta_s": _stamp_delta_s(record, call.at_ms),
                                    "source_refs": [source_ref(session, call)] +
                                                   [source_ref(s, s.events[i]) for s, i in anchor.holders if s is not session]})
             continue
         turn = turn_after(session, index)
-        collapse_key = (session.path, task_id, turn.end_index)
+        store_key = session_key(session) if harness == CRUSH_HARNESS else session.path
+        collapse_key = (store_key, task_id, turn.end_index)
         if collapse_key in collapsed:
             summary["anchors_collapsed"] += 1
             continue
@@ -1177,7 +1253,8 @@ def build_episodes(inputs: Inputs) -> tuple[list[dict], list[dict], dict]:
         if nxt is not None:
             refs.append(source_ref(session, nxt))
             review = inputs.labels.get(eid)
-            if review is not None and review.get("message_digest") == digest(nxt.text):
+            if (review is not None and review.get("message_digest") == digest(nxt.text)
+                    and (crush_digest is None or review.get("crush_evidence_sha256") == crush_digest)):
                 status, label_source = bool(review["status_question"]), "reviewed"
             else:
                 if review is not None:
@@ -1203,9 +1280,12 @@ def build_episodes(inputs: Inputs) -> tuple[list[dict], list[dict], dict]:
             join_class = "inferred"
         window = (record is not None and not record.unreadable and inputs.now_ms >= cutoff
                   and join_class != "unknown" and not uncertain)
-        episodes.append({"id": eid, "task_id": task_id, "session_key": key_out, "started_at": call.at_ms,
+        next_at = nxt.at_ms if nxt else None
+        if next_at is not None and harness == CRUSH_HARNESS:
+            next_at = max(next_at, turn.ended_at)
+        episodes.append({**crush_binding, "id": eid, "task_id": task_id, "session_key": key_out, "started_at": call.at_ms,
                          "ended_at": turn.ended_at, "parked_at": parked_at, "closed_at": closed_at,
-                         "next_human_at": nxt.at_ms if nxt else None, "status_question": status,
+                         "next_human_at": next_at, "status_question": status,
                          "label_source": label_source, "anchor_source": source, "closure_source": closure_source,
                          "window_complete": window, "join_class": join_class, "source_refs": refs})
     summary["episodes"] = len(episodes)
@@ -1270,12 +1350,61 @@ READERS: dict[str, tuple[Callable[[Path], Session | None], Callable[[Path], Sess
 }
 
 
-def scan_stores(roots: dict[str, Path], since_ms: int | None = None) -> list[Session]:
+def _crush_session(path: Path, decoded: crush.DecodedSession, cwd: Path | None = None) -> Session:
+    metadata = decoded.metadata
+    session = Session(CRUSH_HARNESS, path, metadata.id, str(cwd) if cwd is not None else None,
+                      None, bool(metadata.parent_session_id), [], 0, crush_metadata=metadata)
+    key = session_key(session)
+    for line, event in enumerate(decoded.events):
+        position = event.position if event.kind == "tool_call" else event.call_position
+        call_id = json.dumps((key, *position), separators=(",", ":")) if position is not None else None
+        session.events.append(Event(event.kind, event.at_ms, line, text=event.text, call_id=call_id,
+                                    tool=event.tool, commands=(event.command,) if event.command else (),
+                                    native=event))
+    return session
+
+
+def _scan_crush(root: Path, coverage: dict) -> list[Session]:
+    sessions = []
+    coverage.update(registry="searched", databases=0, sessions=0, absent=0, unreadable=0,
+                    malformed=0, unsupported=0, unknown_origin=0, errors=[])
+    try:
+        registry = crush_adapter.discover(root)
+    except crush_store.CrushStoreError as error:
+        coverage.update(registry="unreadable", unreadable=1, errors=[str(error)])
+        return sessions
+    if not registry.present:
+        coverage["registry"] = "absent"
+    for store in registry.stores:
+        if store.identity is None:
+            coverage["absent"] += 1
+            continue
+        try:
+            decoded = crush.decode_sessions(store.database, identity=store.identity)
+        except crush_store.CrushStoreError as error:
+            coverage["unreadable"] += 1
+            coverage["errors"].append(str(error))
+            continue
+        coverage["databases"] += 1
+        for row in decoded:
+            sessions.append(_crush_session(store.database, row, store.cwd))
+            coverage["sessions"] += 1
+            coverage["malformed"] += row.malformed
+            coverage["unsupported"] += row.unsupported
+            coverage["unknown_origin"] += row.unknown_origin
+    return sessions
+
+
+def scan_stores(roots: dict[str, Path], since_ms: int | None = None,
+                crush_coverage: dict | None = None) -> list[Session]:
     """Every file in the given stores (slug -> root, in that order) as a Session: parsed, or a
     header carrying its skip reason. Skipped files still count in the summary's files and
     excluded, since the header settles subagent and entrypoint the way the full read does."""
     sessions = []
     for slug, root in roots.items():
+        if slug == CRUSH_HARNESS:
+            sessions.extend(_scan_crush(root, crush_coverage if crush_coverage is not None else {}))
+            continue
         header_of, read, _ = READERS[slug]
         for path in consumer.paths(root, slug):
             header = header_of(path)
@@ -1317,9 +1446,15 @@ def _roots(env: dict, harnesses: tuple[str, ...]) -> dict[str, Path]:
     for slug in harnesses:
         adapter = harness_stores.by_slug(slug)
         override = env.get(adapter.episode_env)
-        if not override and not env.get("HOME"):
+        if override:
+            roots[slug] = Path(override)
+        elif slug == CRUSH_HARNESS:
+            home = Path(env["HOME"]) if env.get("HOME") else Path.home()
+            roots[slug] = crush_store.registry_dir(home, env)
+        elif env.get("HOME"):
+            roots[slug] = adapter.episode_root(Path(env["HOME"]))
+        else:
             raise SystemExit(f"session-episodes: neither {adapter.episode_env} nor HOME is set")
-        roots[slug] = Path(override) if override else adapter.episode_root(Path(env["HOME"]))
     return roots
 
 
@@ -1331,7 +1466,11 @@ def cmd_extract(args, env: dict) -> int:
     roots = _roots(env, harnesses)
     now = int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)
     since = now - args.since * 86_400_000 if args.since is not None else None
-    sessions = scan_stores(roots, since)
+    crush_coverage = {}
+    sessions = scan_stores(roots, since, crush_coverage)
+    if crush_coverage.get("unreadable"):
+        print(json.dumps({"crush": crush_coverage}, sort_keys=True), file=sys.stderr)
+        return 1
     records, canonical = resolve_ids(anchor_ids(sessions) + ([args.project] if args.project else []), env)
     project = canonical.get(args.project) if args.project else None
     if args.project and project not in records:
@@ -1344,6 +1483,8 @@ def cmd_extract(args, env: dict) -> int:
     inputs = Inputs(sessions, records, read_jsonl_map(labels_path), read_jsonl_map(anchors_path),
                     now, args.window_minutes * 60_000, since, project, canonical)
     episodes, candidates, summary = build_episodes(inputs)
+    if crush_coverage:
+        summary["crush"] = crush_coverage
     summary["roots"] = {harness_stores.by_slug(slug).alias: str(root) for slug, root in roots.items()}
     summary["missing_roots"] = [str(root) for root in roots.values() if not root.is_dir()]
     write_jsonl(out, episodes)
@@ -1374,10 +1515,37 @@ def _session_for(ref: str, cache: dict) -> Session:
     return cache[path]
 
 
+def _open_crush_ref(ref: str, cache: dict) -> tuple[Session, tuple[str, int]]:
+    try:
+        head, separator, position = ref.rpartition("#M")
+        _, sid, db = head.split(":")
+        message, dot, part = position.rpartition(".")
+        if not separator or not dot or not message or not sid:
+            raise ValueError("malformed Crush reference")
+        path = Path(os.fsdecode(unquote_to_bytes(db)))
+        if not path.is_absolute() or path.resolve() != path:
+            raise ValueError("Crush reference requires a canonical absolute database path")
+        sid = unquote(sid, errors="strict")
+        key = (CRUSH_HARNESS, path, sid)
+        if key not in cache:
+            rows = crush.decode_sessions(path, sid)
+            if len(rows) != 1:
+                raise ValueError("native session is absent")
+            cache[key] = _crush_session(path, rows[0])
+        return cache[key], (unquote(message, errors="strict"), int(part))
+    except (ValueError, OSError, RuntimeError, crush_store.CrushStoreError) as error:
+        raise SystemExit(f"session-episodes: cannot reopen {ref}: {error}; re-run extract") from None
+
+
 def _evidence(row: dict, kind: str, cache: dict) -> tuple[str, str, str, str]:
     """(anchor commands, result text, last assistant text, next human text) for show/confirm/label."""
-    session = _session_for(row["source_refs"][0], cache)
-    line = _parse_ref(row["source_refs"][0])[2]
+    anchor_ref = row["source_refs"][0]
+    native_ref = anchor_ref.startswith(f"{CRUSH_HARNESS}:")
+    if native_ref:
+        session, position = _open_crush_ref(anchor_ref, cache)
+    else:
+        session = _session_for(anchor_ref, cache)
+        line = _parse_ref(anchor_ref)[2]
     # the episode id hashes the call id and the id as written (the anchor's `written`, which
     # differs from row["task_id"] under a retired prefix), so the call on this line whose
     # id reproduces it with one of the ids it writes is the one
@@ -1386,10 +1554,13 @@ def _evidence(row: dict, kind: str, cache: dict) -> tuple[str, str, str, str]:
         return ({row["task_id"]} | {t for c in session.events[i].commands
                                     for t in start_candidates(c) + nested_start_candidates(c)}
                 | set(ids_in_result(result.text) if result is not None else []))
-    index = next((i for i, e in enumerate(session.events) if e.kind == "tool_call" and e.line == line
+    index = next((i for i, e in enumerate(session.events) if e.kind == "tool_call"
+                  and (e.native.position == position and source_ref(session, e) == anchor_ref if native_ref else e.line == line)
                   and any(episode_id(session.harness, e.call_id, t) == row["id"] for t in written(i))), None)
     if index is None:
         raise SystemExit(f"session-episodes: {row['source_refs'][0]} no longer holds the call behind {row['id']}; re-run extract")
+    if native_ref and row.get("crush_evidence_sha256") != _crush_evidence_sha256(session, index):
+        raise SystemExit(f"session-episodes: Crush evidence changed behind {row['id']}; re-run extract")
     call = session.events[index]
     result = _result_for(session, index)
     turn = turn_after(session, index)
@@ -1418,8 +1589,9 @@ def cmd_confirm(args, env: dict) -> int:
     anchors_path = Path(args.anchors) if args.anchors else sidecar(episodes_path, "anchors")
     read_jsonl_map(anchors_path)  # validates the file before appending
     anchors_path.parent.mkdir(parents=True, exist_ok=True)
+    binding = {"crush_evidence_sha256": row["crush_evidence_sha256"]} if "crush_evidence_sha256" in row else {}
     with open(anchors_path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"id": row["id"], "confirmed": args.verdict == "yes",
+        handle.write(json.dumps({**binding, "id": row["id"], "confirmed": args.verdict == "yes",
                                  "evidence_digest": digest(commands + "\n" + result),
                                  "confirmed_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
                                 sort_keys=True) + "\n")
@@ -1435,8 +1607,9 @@ def cmd_label(args, env: dict) -> int:
     labels_path = Path(args.labels) if args.labels else sidecar(episodes_path, "labels")
     read_jsonl_map(labels_path)
     labels_path.parent.mkdir(parents=True, exist_ok=True)
+    binding = {"crush_evidence_sha256": row["crush_evidence_sha256"]} if "crush_evidence_sha256" in row else {}
     with open(labels_path, "a", encoding="utf-8") as handle:
-        handle.write(json.dumps({"id": row["id"], "status_question": args.verdict == "yes",
+        handle.write(json.dumps({**binding, "id": row["id"], "status_question": args.verdict == "yes",
                                  "message_digest": digest(human),
                                  "labelled_at": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
                                 sort_keys=True) + "\n")
@@ -1449,7 +1622,7 @@ def main(argv: list[str], env: dict) -> int:
     ex = sub.add_parser("extract")
     # append to None, not to a default list: argparse would keep the default beside agy
     ex.add_argument("--harness", action="append", default=None, metavar="SLUG",
-                    choices=[adapter.slug for adapter in harness_stores.ADAPTERS],
+                    choices=(*READERS, CRUSH_HARNESS),
                     help="a store to read, one of %(choices)s; repeatable (default: claude-code and codex)")
     ex.add_argument("--since", type=int, metavar="DAYS")
     ex.add_argument("--project", metavar="PREFIX")
