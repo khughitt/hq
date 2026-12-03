@@ -34,19 +34,11 @@ async function run(runtime, op, payload) {
   if (op === 'qualify') {
     // Admission of routes another relay installs: the committed record merged with the host
     // contract store, each route resolved per check for the target's version and mode.
-    const { parseQualification, mergeQualification, qualifyBinding } = await api('./qualification');
+    const { parseQualification, mergeQualification, qualifyRoutes } = await api('./qualification');
     const { storePath, readContractObservations } = await api('./qualification/store');
     const observations = await readContractObservations(storePath(harness), harness);
-    const merged = mergeQualification(parseQualification(payload.record), observations);
-    const { target } = payload;
-    const routes = payload.routes.map((route) => qualifyBinding(merged, route, target));
-    // qualifyInstall's warning, for routes this relay did not select itself.
-    const warnings = routes.flatMap((route) => {
-      const carried = Object.entries(route.checks).filter(([, check]) => check.provenance === 'carried');
-      if (!carried.length) return [];
-      return [`route (${harness},${route.event},${route.role},${route.outerMs}) at ${harness} ${target.version} ${target.mode} is admitted on carried evidence: ${carried.map(([check, { from }]) => `${check} from ${from.version} (${from.at})`).join(', ')}; the contract probe has not observed these checks at this version`];
-    });
-    return { routes, warnings };
+    const qualification = mergeQualification(parseQualification(payload.record), observations);
+    return qualifyRoutes({ harness, qualification, routes: payload.routes, target: payload.target });
   }
   const subscribers = relay.validateSubscribers(payload.config);
   if (op === 'routes') {

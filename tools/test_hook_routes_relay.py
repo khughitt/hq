@@ -73,7 +73,7 @@ def write_store(*blocks, at):
     path = directory / "claude-code.json"
     observations = [{"attempt": f"test-{i}", "at": at, "block": block} for i, block in enumerate(blocks)]
     path.write_text(json.dumps({"schema": 1, "harness": "claude-code", "observations": observations,
-                                "attempts": {}, "alarms": [], "cutovers": []}))
+                                "attempts": {}, "resets": [], "alarms": [], "cutovers": []}))
     path.chmod(0o600)
 
 
