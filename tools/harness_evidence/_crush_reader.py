@@ -153,7 +153,7 @@ def entry() -> None:
         value = source["path"]
         try:
             members = {suffix: tuple(identity) for suffix, identity in source["members"].items()}
-            view = Path(source["view"]) if source["view"] is not None else None
+            view = Path.cwd() / source["view"] if source["view"] is not None else None
             result[value] = _read(Path(value), members, view, operation, request["session_id"])
         except CrushStoreError as error:
             result = {"error": error.reason, "detail": str(error)}

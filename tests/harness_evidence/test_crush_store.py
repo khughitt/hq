@@ -104,12 +104,13 @@ def namespace(read, monkeypatch, tmp_path, setup=""):
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     calls = []
 
-    def command(scratch, mounts=()):
+    def command(scratch_fd, mounts=()):
+        scratch = Path(os.readlink(f"/proc/self/fd/{scratch_fd}"))
         if os.environ.get("HQ_CRUSH_TEST_NAMESPACE") == "1":
-            argv = real(scratch, mounts)
+            argv = real(scratch_fd, mounts)
         else:
             for source, target in mounts:
-                os.link(source, target)
+                os.link(source, scratch / target)
             argv = read._python_command()
         marker = argv.index("-c") + 1
         if setup:
@@ -415,11 +416,13 @@ def test_production_worker_uses_readonly_root_and_private_scratch(tmp_path, monk
     read = subject()
     monkeypatch.setattr(read.shutil, "which", lambda _: "/usr/bin/bwrap")
     source = tmp_path / "native/crush.db-wal"
-    view = tmp_path / "worker/crush.db-wal"
-    args = read._worker_command(tmp_path, ((source, view),))
+    view = Path("0/crush.db-wal")
+    with read._directory(tmp_path) as fd:
+        args = read._worker_command(fd, ((source, view),))
+        bindings = [args[i + 1:i+3] for i, token in enumerate(args) if token == "--bind-fd"]
+        assert bindings == [[str(fd), "/dev/hq-crush"]]
     mounts = [args[i + 1:i+3] for i, token in enumerate(args) if token == "--ro-bind"]
-    assert mounts == [["/", "/"], [str(source), str(view)]]
+    assert mounts == [["/", "/"], [str(source), str(Path("/dev/hq-crush") / view)]]
     assert "--unshare-all" in args
-    assert args[args.index("--ro-bind") + 1:args.index("--ro-bind") + 3] == ["/", "/"]
-    bindings = [args[i + 1:i+3] for i, token in enumerate(args) if token == "--bind"]
-    assert bindings == [[str(tmp_path), str(tmp_path)]]
+    assert "--bind" not in args
+    assert args[args.index("--chdir") + 1] == "/dev/hq-crush"

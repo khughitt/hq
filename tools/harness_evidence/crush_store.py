@@ -1,6 +1,6 @@
 """Locate native Crush stores and broker write-protected reads."""
 from collections.abc import Mapping
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 import json
 import os
@@ -17,6 +17,7 @@ __all__ = [
 ]
 
 WORKER_TIMEOUT = 20
+SANDBOX_SCRATCH = Path("/dev/hq-crush")
 JOURNALS = ("-wal", "-shm", "-journal")
 
 
@@ -130,15 +131,20 @@ def _python_command() -> list[str]:
     ]
 
 
-def _worker_command(scratch: Path, mounts: tuple[tuple[Path, Path], ...] = ()) -> list[str]:
+def _worker_command(scratch_fd: int, mounts: tuple[tuple[Path, Path], ...] = ()) -> list[str]:
     bwrap = shutil.which("bwrap")
     if bwrap is None:
         raise CrushStoreError("containment", "Crush SQLite worker requires Bubblewrap")
-    bindings = [word for source, target in mounts for word in ("--ro-bind", str(source), str(target))]
+    bindings = [
+        word for source, target in mounts
+        for word in ("--ro-bind", str(source), str(SANDBOX_SCRATCH / target))
+    ]
+    scratch = str(SANDBOX_SCRATCH)
     return [
         str(Path(bwrap).resolve()), "--unshare-all", "--die-with-parent",
         "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev",
-        "--bind", str(scratch), str(scratch), *bindings, "--chdir", str(scratch),
+        "--bind-fd", str(scratch_fd), scratch, *bindings, "--chdir", scratch,
+        "--setenv", "HOME", scratch, "--setenv", "TMPDIR", scratch,
         "--", *_python_command(),
     ]
 
@@ -175,14 +181,14 @@ def _directory(path: Path):
         os.close(fd)
 
 
-def _worker_inputs(staged: Path, scratch: Path, databases: tuple[Path, ...]):
+def _worker_inputs(staged: Path, databases: tuple[Path, ...]):
     inputs = []
     mounts = []
     for index, db in enumerate(databases):
         members = _members(db)
         view = None
         if "-wal" in members and "-shm" in members:
-            view = scratch / str(index) / "crush.db"
+            view = Path(str(index)) / "crush.db"
             (staged / str(index)).mkdir()
             for suffix in members:
                 mounts.append((db.with_name(db.name + suffix), view.with_name(view.name + suffix)))
@@ -198,18 +204,22 @@ def _run(operation: str, databases: tuple[Path, ...], session_id: str | None = N
     if any(parent.is_relative_to(db.parent.resolve()) for db in databases):
         raise CrushStoreError("containment", "Crush scratch cannot be within a native store directory")
     try:
-        with _directory(parent) as out_fd, TemporaryDirectory(
-            prefix="hq-crush-", dir=f"/proc/self/fd/{out_fd}"
-        ) as directory:
-            staged = Path(directory)
-            scratch = parent / staged.name
-            info = staged.stat()
-            inputs, mounts = _worker_inputs(staged, scratch, databases)
+        with ExitStack() as stack:
+            out_fd = stack.enter_context(_directory(parent))
+            directory = stack.enter_context(TemporaryDirectory(
+                prefix="hq-crush-", dir=f"/proc/self/fd/{out_fd}"
+            ))
+            scratch_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            stack.callback(os.close, scratch_fd)
+            staged = Path(f"/proc/self/fd/{scratch_fd}")
+            info = os.fstat(scratch_fd)
+            inputs, mounts = _worker_inputs(staged, databases)
             request = {"operation": operation, "databases": inputs, "session_id": session_id,
                        "scratch_identity": (info.st_dev, info.st_ino)}
             result = subprocess.run(
-                _worker_command(scratch, mounts), input=json.dumps(request), text=True, encoding="utf-8",
-                cwd=scratch, env={"PATH": os.defpath, "HOME": str(scratch), "TMPDIR": str(scratch)},
+                _worker_command(scratch_fd, mounts), input=json.dumps(request), text=True, encoding="utf-8",
+                cwd=staged, pass_fds=(scratch_fd,),
+                env={"PATH": os.defpath, "HOME": str(staged), "TMPDIR": str(staged)},
                 capture_output=True, timeout=WORKER_TIMEOUT,
             )
             if result.returncode:
