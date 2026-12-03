@@ -103,9 +103,11 @@ def _tool_result(event: DecodedEvent, data: dict, pending: dict[str, list[Decode
     provider, name, text, error = (data.get(key) for key in ("tool_call_id", "name", "content", "is_error"))
     if event.role not in ("tool", "user") or not isinstance(provider, str) or not provider:
         return replace(event, malformed=True)
+    malformed = (not isinstance(text, str) or type(error) is not bool
+                 or (name is not None and not isinstance(name, str)))
     held = pending.get(provider, [])
     possible = [entry for entry in held if name in (None, "", entry.tool)]
-    call = possible[0] if len(possible) == 1 else None
+    call = possible[0] if len(possible) == 1 and not malformed else None
     if call is not None:
         held.remove(call)
         if not held:
@@ -114,8 +116,7 @@ def _tool_result(event: DecodedEvent, data: dict, pending: dict[str, list[Decode
                    text=text if isinstance(text, str) else "", error=error if type(error) is bool else None,
                    at_ms=_clock(data.get("finished_at_ms"), event.at_ms),
                    call_position=call.position if call is not None else None,
-                   malformed=(not isinstance(text, str) or type(error) is not bool
-                              or (name is not None and not isinstance(name, str))))
+                   malformed=malformed)
 
 
 def _message_stop(part: object) -> bool:
@@ -178,23 +179,26 @@ def _decode(transcript: crush_store.CrushTranscript) -> DecodedSession:
         parts = parts or []
         kinds = [_kind(part) for part in parts]
         finish_count = kinds.count("finish")
-        result_message = "tool_result" in kinds and all(
-            kind == "tool_result" or (finish_count == 1 and _message_stop(part))
-            for kind, part in zip(kinds, parts)
-        )
-        boundary = "message"
-        if summary:
-            boundary = "summary"
-        elif role == "user" and not result_message:
-            boundary = "input_boundary"
-        events.append(DecodedEvent((mid, -1), role, created * 1000, boundary))
         prompt = (role == "user" and not meta.parent_session_id and not meta.channel
                   and all(kind in {"text", "image_url", "binary"} or (finish_count == 1 and _message_stop(part))
                           for kind, part in zip(kinds, parts)))
+        decoded = []
         for index, part in enumerate(parts):
             event = DecodedEvent((mid, index), role, created * 1000, "part", raw_sha256=_digest(part))
-            normalized = _decode_part(event, part, prompt, summary, pending, finish_count)
-            events.append(normalized)
+            decoded.append(_decode_part(event, part, prompt, summary, pending, finish_count))
+        boundary = "summary" if summary else "message"
+        if role == "user" and not summary:
+            results = [event for event in decoded if event.kind == "tool_result"]
+            continuation = (results and all(event.call_position is not None for event in results)
+                            and all(event.kind in {"tool_result", "message_finish"}
+                                    and not event.malformed and not event.unsupported for event in decoded))
+            if not continuation:
+                boundary = "input_boundary"
+                pending.clear()
+                decoded = [replace(event, call_position=None) if event.call_position is not None else event
+                           for event in decoded]
+        events.append(DecodedEvent((mid, -1), role, created * 1000, boundary))
+        events.extend(decoded)
     return DecodedSession(meta, tuple(events), malformed + sum(event.malformed for event in events),
                           sum(event.unsupported for event in events),
                           sum(event.kind == "unknown_user" for event in events))

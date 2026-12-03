@@ -297,3 +297,28 @@ def test_crush_uses_recorded_tool_name_to_disambiguate_provider_id(tmp_path):
     assert [(e.tool, e.call_position) for e in events if e.kind == "tool_result"] == [
         ("read", ("a", 1)), ("bash", ("a", 0)),
     ]
+
+
+@pytest.mark.parametrize("payload", [
+    part("tool_result", content="missing provider identity"),
+    part("tool_result", tool_call_id="unpaired", content="no pending call", is_error=False),
+])
+def test_crush_malformed_or_unpaired_user_result_starts_a_boundary(episode_cli, tmp_path, payload):
+    register, extract, _, _ = episode_cli
+    rows = story()
+    rows.insert(3, ("result-shaped-input", "user", [payload], 2, 0))
+    path = write_database(tmp_path / ".crush/crush.db", [("s", None, None, rows)])
+    register(path)
+    episodes, summary = extract("crush")
+    assert not episodes and summary["turns"]["unknown"] == 1
+
+
+def test_crush_valid_paired_user_result_continues_the_invocation(episode_cli, tmp_path):
+    register, extract, _, _ = episode_cli
+    rows = story()
+    mid, _, parts, second, summary = rows[2]
+    rows[2] = (mid, "user", parts, second, summary)
+    path = write_database(tmp_path / ".crush/crush.db", [("s", None, None, rows)])
+    register(path)
+    episode, = extract("crush")[0]
+    assert episode["anchor_source"] == "result"
