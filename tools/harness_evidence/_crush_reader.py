@@ -6,33 +6,13 @@ import os
 from pathlib import Path
 import signal
 import sqlite3
-import stat
 import sys
 import time
 
-from .crush_store import CrushStoreError
+from .crush_store import CrushStoreError, JOURNALS, _members
 
-JOURNALS = ("-wal", "-shm", "-journal")
 COLD_TIMEOUT = 4
 BACKUP_TIMEOUT = 8
-
-
-def _members(db: Path) -> dict[str, tuple[int, int]]:
-    if db.resolve() != db:
-        raise CrushStoreError("changed", f"Crush store redirected: {db}")
-    files = {}
-    for suffix in ("", *JOURNALS):
-        path = db.with_name(db.name + suffix)
-        try:
-            info = path.lstat()
-        except FileNotFoundError:
-            if not suffix:
-                raise CrushStoreError("changed", f"Crush database disappeared: {db}") from None
-            continue
-        if not stat.S_ISREG(info.st_mode):
-            raise CrushStoreError("changed", f"Crush store member is not a regular file: {path}")
-        files[suffix] = (info.st_dev, info.st_ino)
-    return files
 
 
 def _lease(handle) -> None:
@@ -120,10 +100,11 @@ def _backup(conn) -> None:
             raise CrushStoreError("format", "Crush snapshot integrity check failed")
 
 
-def _read(db: Path, operation: str, session_id: str | None):
-    members = _members(db)
-    hot = "-wal" in members and "-shm" in members
-    image = db if hot else Path.cwd() / "leased.db"
+def _read(db: Path, members: dict, view: Path | None, operation: str, session_id: str | None):
+    if _members(db) != members or (view is not None and _members(view) != members):
+        raise CrushStoreError("changed", f"Crush store changed before opening: {db}")
+    hot = view is not None
+    image = view if hot else Path.cwd() / "leased.db"
     try:
         if not hot:
             _leased_copy(db, image, members)
@@ -138,6 +119,12 @@ def _read(db: Path, operation: str, session_id: str | None):
             conn.execute("BEGIN")
             conn.execute("SELECT 1 FROM sqlite_schema LIMIT 1").fetchone()
             if operation == "backup":
+                for table in ("sessions", "messages"):
+                    if not conn.execute("SELECT 1 FROM sqlite_schema WHERE name=? AND type='table'",
+                                        (table,)).fetchone():
+                        raise CrushStoreError("format", f"Missing Crush schema table {table}: {db}")
+                _session_rows(conn, "")
+                _message_rows(conn, "")
                 _backup(conn)
                 payload = None
             else:
@@ -158,10 +145,16 @@ def entry() -> None:
     operation = request["operation"]
     if operation not in ("sessions", "transcripts", "backup"):
         raise ValueError(f"unsupported Crush SQLite operation: {operation}")
+    info = Path.cwd().stat()
+    if [info.st_dev, info.st_ino] != request["scratch_identity"]:
+        raise ValueError("Crush SQLite scratch redirected")
     result = {}
-    for value in request["databases"]:
+    for source in request["databases"]:
+        value = source["path"]
         try:
-            result[value] = _read(Path(value), operation, request["session_id"])
+            members = {suffix: tuple(identity) for suffix, identity in source["members"].items()}
+            view = Path(source["view"]) if source["view"] is not None else None
+            result[value] = _read(Path(value), members, view, operation, request["session_id"])
         except CrushStoreError as error:
             result = {"error": error.reason, "detail": str(error)}
             break

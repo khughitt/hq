@@ -1,5 +1,6 @@
 """Locate native Crush stores and broker write-protected reads."""
 from collections.abc import Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 import json
 import os
@@ -16,6 +17,7 @@ __all__ = [
 ]
 
 WORKER_TIMEOUT = 20
+JOURNALS = ("-wal", "-shm", "-journal")
 
 
 class CrushStoreError(Exception):
@@ -128,32 +130,85 @@ def _python_command() -> list[str]:
     ]
 
 
-def _worker_command(scratch: Path) -> list[str]:
+def _worker_command(scratch: Path, mounts: tuple[tuple[Path, Path], ...] = ()) -> list[str]:
     bwrap = shutil.which("bwrap")
     if bwrap is None:
         raise CrushStoreError("containment", "Crush SQLite worker requires Bubblewrap")
+    bindings = [word for source, target in mounts for word in ("--ro-bind", str(source), str(target))]
     return [
         str(Path(bwrap).resolve()), "--unshare-all", "--die-with-parent",
         "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev",
-        "--bind", str(scratch), str(scratch), "--chdir", str(scratch),
+        "--bind", str(scratch), str(scratch), *bindings, "--chdir", str(scratch),
         "--", *_python_command(),
     ]
+
+
+def _members(db: Path) -> dict[str, tuple[int, int]]:
+    if db.resolve() != db:
+        raise CrushStoreError("changed", f"Crush store redirected: {db}")
+    files = {}
+    for suffix in ("", *JOURNALS):
+        path = db.with_name(db.name + suffix)
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            if not suffix:
+                raise CrushStoreError("changed", f"Crush database disappeared: {db}") from None
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            raise CrushStoreError("changed", f"Crush store member is not a regular file: {path}")
+        files[suffix] = (info.st_dev, info.st_ino)
+    return files
+
+
+@contextmanager
+def _directory(path: Path):
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(path.anchor, flags)
+    try:
+        for component in path.parts[1:]:
+            child = os.open(component, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _worker_inputs(staged: Path, scratch: Path, databases: tuple[Path, ...]):
+    inputs = []
+    mounts = []
+    for index, db in enumerate(databases):
+        members = _members(db)
+        view = None
+        if "-wal" in members and "-shm" in members:
+            view = scratch / str(index) / "crush.db"
+            (staged / str(index)).mkdir()
+            for suffix in members:
+                mounts.append((db.with_name(db.name + suffix), view.with_name(view.name + suffix)))
+        inputs.append({"path": str(db), "members": members, "view": str(view) if view else None})
+    return inputs, tuple(mounts)
 
 
 def _run(operation: str, databases: tuple[Path, ...], session_id: str | None = None,
          destination: Path | None = None) -> dict:
     if not databases or any(not db.is_absolute() for db in databases):
         raise CrushStoreError("path", "Crush worker requires absolute database paths")
-    parent = destination.parent.resolve() if destination is not None else Path("/tmp").resolve()
+    parent = destination.parent.resolve() if destination is not None else Path(os.environ.get("TMPDIR") or "/tmp").resolve()
     if any(parent.is_relative_to(db.parent.resolve()) for db in databases):
         raise CrushStoreError("containment", "Crush scratch cannot be within a native store directory")
-    request = {"operation": operation, "databases": [str(path) for path in databases],
-               "session_id": session_id}
     try:
-        with TemporaryDirectory(prefix="hq-crush-", dir=parent) as directory:
-            scratch = Path(directory)
+        with _directory(parent) as out_fd, TemporaryDirectory(
+            prefix="hq-crush-", dir=f"/proc/self/fd/{out_fd}"
+        ) as directory:
+            staged = Path(directory)
+            scratch = parent / staged.name
+            info = staged.stat()
+            inputs, mounts = _worker_inputs(staged, scratch, databases)
+            request = {"operation": operation, "databases": inputs, "session_id": session_id,
+                       "scratch_identity": (info.st_dev, info.st_ino)}
             result = subprocess.run(
-                _worker_command(scratch), input=json.dumps(request), text=True, encoding="utf-8",
+                _worker_command(scratch, mounts), input=json.dumps(request), text=True, encoding="utf-8",
                 cwd=scratch, env={"PATH": os.defpath, "HOME": str(scratch), "TMPDIR": str(scratch)},
                 capture_output=True, timeout=WORKER_TIMEOUT,
             )
@@ -165,7 +220,10 @@ def _run(operation: str, databases: tuple[Path, ...], session_id: str | None = N
             if "error" in reply:
                 raise CrushStoreError(reply["error"], reply["detail"])
             if destination is not None:
-                os.link(scratch / "snapshot.db", destination)
+                current = destination.parent.stat()
+                if not os.path.samestat(current, os.fstat(out_fd)):
+                    raise CrushStoreError("changed", f"Crush snapshot destination redirected: {destination}")
+                os.link(staged / "snapshot.db", destination.name, dst_dir_fd=out_fd)
             return reply
     except subprocess.TimeoutExpired as error:
         raise CrushStoreError("busy", "Crush SQLite worker timed out") from error
