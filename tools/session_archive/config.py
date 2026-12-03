@@ -59,6 +59,20 @@ class Source:
 
 
 @dataclass(frozen=True)
+class SnapshotInput:
+    path: Path
+    identity: tuple[int, int] | None
+    registrations: tuple[tuple[Path, Path], ...]
+
+
+@dataclass(frozen=True)
+class SnapshotSource:
+    name: str
+    discover: Callable[[], tuple[SnapshotInput, ...] | None]
+    stage: Callable[[Path, Path], None]
+
+
+@dataclass(frozen=True)
 class Config:
     archive_root: Path
     obs_command: tuple[str, ...]

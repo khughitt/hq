@@ -13,7 +13,7 @@ from pathlib import Path
 
 import harness_stores
 
-from . import capture, config, inputs, probe, prune, replica, status
+from . import capture, config, inputs, probe, prune, replica, snapshots, status
 from .manifest import FILENAME, Manifest, Run, utc_now
 
 LOCKED = frozenset({"capture", "prune", "promote", "probe-codex"})
@@ -50,6 +50,10 @@ def cmd_capture(cfg, table, args, skipped) -> int:
         started = utc_now()
         try:
             report, ok = capture.capture_run(cfg.archive_root, manifest, table, skipped)
+            for source in harness_stores.snapshot_sources(Path.home()):
+                result = snapshots.capture_source(cfg.archive_root, manifest, source)
+                report[source.name] = result
+                ok = ok and not result.get("failed")
         except OSError as error:
             report, ok = {"error": f"{type(error).__name__}: {error}"}, False
         manifest.record_run(Run(uuid.uuid4().hex, "capture", "apply", started, utc_now(), ok, report))
@@ -60,6 +64,9 @@ def cmd_capture(cfg, table, args, skipped) -> int:
 
 
 def cmd_promote(cfg, table, args) -> int:
+    if any(source.name == args.source for source in harness_stores.snapshot_sources(Path.home())):
+        print(f"session-archive: {args.source} uses immutable snapshots", file=sys.stderr)
+        return 1
     manifest = Manifest.open(cfg.archive_root)
     try:
         promoted = capture.promote(cfg.archive_root, manifest, args.source, args.relpath)
@@ -118,8 +125,9 @@ def cmd_status(cfg, table, args) -> int:
     try:
         manifest = Manifest.open_readonly(cfg.archive_root)
         try:
+            versioned = frozenset(source.name for source in harness_stores.snapshot_sources(Path.home()))
             report, ok = status.status_report(manifest, [source.home for source in table],
-                                              CLOCK(), replica_root=cfg.replica_root)
+                                              CLOCK(), replica_root=cfg.replica_root, versioned=versioned)
         finally:
             manifest.close()
     except (sqlite3.Error, OSError, ValueError) as error:

@@ -86,8 +86,9 @@ def _cwd(registrations: tuple[Registration, ...], database: Path) -> Path | None
 
 def discover(registry: Path) -> Discovery:
     try:
-        with registry.open(encoding="utf-8") as handle:
-            record = json.load(handle)
+        present, record = _read_registry(registry)
+        if not present:
+            return Discovery(False, ())
         groups: dict[Path, set[Registration]] = {}
         entries = record.get("projects") if isinstance(record, dict) else None
         if not isinstance(entries, list):
@@ -114,10 +115,6 @@ def discover(registry: Path) -> Discovery:
                 identity = (info.st_dev, info.st_ino)
             stores.append(CrushStore(database, values, _cwd(values, database), identity))
         return Discovery(True, tuple(stores))
-    except FileNotFoundError as error:
-        if error.filename == str(registry):
-            return Discovery(False, ())
-        raise CrushStoreError("registry", f"{registry}: {error}") from error
     except (OSError, RuntimeError, ValueError) as error:
         raise CrushStoreError("registry", f"{registry}: {error}") from error
 
@@ -179,6 +176,25 @@ def _directory(path: Path):
         yield fd
     finally:
         os.close(fd)
+
+
+def _read_registry(registry: Path) -> tuple[bool, object]:
+    canonical = registry.resolve()
+    try:
+        with _directory(canonical.parent) as parent:
+            fd = os.open(canonical.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
+    except FileNotFoundError:
+        return False, None
+    with os.fdopen(fd, encoding="utf-8") as handle:
+        before = os.fstat(handle.fileno())
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError("expected a regular registry file")
+        record = json.load(handle)
+        after = registry.stat()
+        if (not os.path.samestat(before, after)
+                or (before.st_size, before.st_mtime_ns) != (after.st_size, after.st_mtime_ns)):
+            raise ValueError("registry changed while reading")
+    return True, record
 
 
 def _worker_inputs(staged: Path, databases: tuple[Path, ...]):

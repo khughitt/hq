@@ -1,14 +1,20 @@
 """Picker metadata and source-qualified, in-process Crush launch."""
+from contextlib import closing
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import stat
 import subprocess
+from typing import TYPE_CHECKING
 
 from harness_evidence import crush_store
 from hq_cli import color
 
 from .model import Adapter, Home, Session, SourceError
+
+if TYPE_CHECKING:
+    from session_archive.config import SnapshotInput, SnapshotSource
 
 VERSION = "crush version v0.104.0"
 FLAGS = frozenset({"--debug", "-d"})
@@ -108,11 +114,45 @@ def prepare_resume(session: Session, flags: list[str], env: dict[str, str]) -> t
     return command, launch_env
 
 
+def _discover_snapshots(registry: Path) -> tuple["SnapshotInput", ...] | None:
+    from session_archive.config import SnapshotInput
+
+    try:
+        result = crush_store.discover(registry)
+    except crush_store.CrushStoreError as error:
+        raise OSError(str(error)) from error
+    if not result.present:
+        return None
+    return tuple(
+        SnapshotInput(store.database, store.identity,
+                      tuple((row.workspace, row.data_dir) for row in store.registrations))
+        for store in result.stores
+    )
+
+
+def _stage_snapshot(source: Path, destination: Path) -> None:
+    try:
+        crush_store.backup(source, destination)
+        uri = destination.as_uri() + "?mode=ro&immutable=1"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+                raise OSError(f"invalid staged SQLite snapshot of {source}")
+    except (crush_store.CrushStoreError, sqlite3.Error) as error:
+        raise OSError(str(error)) from error
+
+
+def snapshot_sources(user_home: Path) -> tuple["SnapshotSource", ...]:
+    from session_archive.config import SnapshotSource
+
+    registry = homes(user_home)[0].path / "projects.json"
+    return (SnapshotSource("crush", lambda: _discover_snapshots(registry), _stage_snapshot),)
+
+
 ADAPTER = Adapter(
     slug="crush", alias="crush", colour=color.harness_colour("crush"), home_variable=None,
     homes=homes, list_sessions=list_sessions, notes_segment=notes_segment,
     exclusion_reasons=("child", "ambiguous workspace"), resume_argv=resume_argv,
     short_id=lambda sid: sid.replace("-", "")[-8:], archive_sources=lambda _home: (),
     episode_env="SESSION_LOGS_CRUSH", episode_root=lambda user_home: homes(user_home)[0].path,
-    prepare_resume=prepare_resume, home_available=home_available,
+    prepare_resume=prepare_resume, home_available=home_available, snapshot_sources=snapshot_sources,
 )

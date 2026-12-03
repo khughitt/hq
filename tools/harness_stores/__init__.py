@@ -1,12 +1,19 @@
 """Per-harness session-store adapters; the registry order is the display order."""
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import agy, claude, codex, crush, pi
 from .model import Adapter, Home, Session, SourceError
 
+if TYPE_CHECKING:
+    from session_archive.config import SnapshotSource
+
 ADAPTERS: tuple[Adapter, ...] = (claude.ADAPTER, codex.ADAPTER, agy.ADAPTER, pi.ADAPTER, crush.ADAPTER)
 
-__all__ = ["ADAPTERS", "Adapter", "Home", "Session", "SourceError", "by_alias", "archive_sources", "by_slug", "homes"]
+__all__ = [
+    "ADAPTERS", "Adapter", "Home", "Session", "SourceError",
+    "by_alias", "by_slug", "homes", "archive_sources", "snapshot_sources",
+]
 
 
 def by_alias(alias: str) -> Adapter:
@@ -29,3 +36,7 @@ def homes(user_home: Path) -> tuple[Home, ...]:
 
 def archive_sources(user_home: Path) -> tuple:
     return tuple(source for adapter in ADAPTERS for source in adapter.archive_sources(user_home))
+
+
+def snapshot_sources(user_home: Path) -> tuple["SnapshotSource", ...]:
+    return tuple(source for adapter in ADAPTERS for source in adapter.snapshot_sources(user_home))

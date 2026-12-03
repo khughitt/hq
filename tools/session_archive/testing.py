@@ -7,8 +7,38 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
+import harness_stores
+from . import config
+from .manifest import Manifest
+
 TOOL = Path(__file__).resolve().parent.parent / "session-archive"
 DAY_NS = 86_400 * 10**9
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    path = tmp_path / "home"
+    for source in harness_stores.archive_sources(path):
+        source.root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HOME", str(path))
+    return path
+
+
+@pytest.fixture
+def archive(tmp_path):
+    root = tmp_path / "archive"
+    root.mkdir()
+    (root / config.MARKER).touch()
+    return root
+
+
+@pytest.fixture
+def manifest(archive):
+    opened = Manifest.open(archive)
+    yield opened
+    opened.close()
 
 
 def write(path: Path, data: bytes, age_days: float | None = None) -> Path:
@@ -144,6 +174,12 @@ exit 1), no-thread-row (never insert or delete a thread row). STUB_CODEX_LOG, wh
 receives one JSON line per call."""
 import fcntl, json, os, sqlite3, sys, time, uuid
 from pathlib import Path
+
+import pytest
+
+import harness_stores
+from . import config
+from .manifest import Manifest
 
 home = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex"))
 mode = os.environ.get("STUB_CODEX_MODE", "ok")
