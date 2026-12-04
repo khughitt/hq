@@ -76,6 +76,24 @@ exchange includes every recorded Crush version. Pruning applies to eligible file
 sources. Project configuration, external attachments and remote stores need
 separate custody.
 
+### OpenCode transcript snapshots
+
+Capture discovers `opencode.db` and `opencode-local.db` under the archive lock.
+The `opencode/databases.json` mapping points to versioned
+`opencode/stores/<sha256>.db` snapshots using the same canonical-path key and
+immutable publication as Crush. A missing database is optional until captured.
+Thereafter capture reports it as unavailable and preserves older versions.
+
+Each snapshot is a new SQLite file containing selected session metadata and
+the legacy or v2 transcript tables and columns used by HQ. The allowlist excludes
+provider credential and account tables, other unrelated tables, and undeclared
+columns. Transcript text and tool payloads remain private data. Use the mapping
+and manifest to verify and copy a snapshot to a private directory for transcript
+recovery. If using episode extraction, give the copied file its original basename.
+Full native restore requires other OpenCode state. Snapshot versions are included
+in the replica and excluded from promote and prune.
+[OpenCode stores and reader](sessions.md#opencode-database-discovery-and-resume)
+
 ## Pruning exchange
 
 `session-archive prune` reports; only its explicit --apply form deletes.

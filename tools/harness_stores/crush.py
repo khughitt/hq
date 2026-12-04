@@ -9,7 +9,7 @@ import stat
 import subprocess
 from typing import TYPE_CHECKING
 
-from harness_evidence import crush_store
+from harness_evidence import crush_store, sqlite_store
 from hq_cli import color
 
 from .model import Adapter, Home, Session, SourceError
@@ -49,7 +49,7 @@ def list_sessions(home: Home, _archived: bool) -> tuple[list[Session], dict[str,
         present = {store.database: store for store in registry.stores if store.identity is not None}
         identities = {db: store.identity for db, store in present.items() if store.identity is not None}
         rows = crush_store.sessions(tuple(present), identities=identities)
-    except crush_store.CrushStoreError as error:
+    except sqlite_store.SQLiteStoreError as error:
         raise SourceError(f"Crush: {error}") from error
     sessions = []
     for db, records in rows.items():
@@ -114,7 +114,7 @@ def prepare_resume(session: Session, flags: list[str], env: dict[str, str]) -> t
             raise SourceError(f"Crush session {session.id} is no longer an available root session")
         if not os.path.samestat(identity, executable.stat()):
             raise SourceError("Crush executable changed during resume checks")
-    except (OSError, RuntimeError, UnicodeError, subprocess.TimeoutExpired, crush_store.CrushStoreError) as error:
+    except (OSError, RuntimeError, UnicodeError, subprocess.TimeoutExpired, sqlite_store.SQLiteStoreError) as error:
         raise SourceError(f"Crush resume could not verify version or selected database: {error}") from error
     command = resume_argv(session, flags)
     command[0] = str(executable)
@@ -161,7 +161,7 @@ def _discover_snapshots(registry: Path) -> tuple["SnapshotInput", ...] | None:
 
     try:
         result = crush_store.discover(registry)
-    except crush_store.CrushStoreError as error:
+    except sqlite_store.SQLiteStoreError as error:
         raise OSError(str(error)) from error
     if not result.present:
         return None
@@ -182,7 +182,7 @@ def _stage_snapshot(source: "SnapshotInput", destination: Path) -> None:
         with closing(sqlite3.connect(uri, uri=True)) as db:
             if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
                 raise OSError(f"invalid staged SQLite snapshot of {source.path}")
-    except (crush_store.CrushStoreError, sqlite3.Error) as error:
+    except (sqlite_store.SQLiteStoreError, sqlite3.Error) as error:
         raise OSError(str(error)) from error
 
 

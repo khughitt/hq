@@ -61,9 +61,9 @@ route a live home, launcher or service into it.
 
 Read observations through tools/harness-facts; an unknown entry is no capability
 promise. The pi CLI and durable SDK are separate runtimes. Current session-store
-adapters are Claude Code, Codex, agy, the pi CLI and Crush. Crush has a registry-backed
-picker, a protected SQLite snapshot reader for archive capture, and opt-in episode
-extraction. File-based discovery and the OBS index cover the declared transcript-file
+adapters are Claude Code, Codex, agy, the pi CLI, Crush and OpenCode. Crush and
+OpenCode share protected SQLite reads for the picker, versioned archive capture
+and opt-in episode extraction. File-based discovery and the OBS index cover the declared transcript-file
 stores.
 
 Current code and live activation are separate facts. Replica support and a timer

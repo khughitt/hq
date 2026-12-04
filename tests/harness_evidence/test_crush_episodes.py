@@ -9,7 +9,7 @@ import sqlite3
 
 import pytest
 
-from harness_evidence import crush_store
+from harness_evidence import sqlite_store, sqlite_store
 
 SCRIPT = Path(__file__).resolve().parents[2] / "agents/bin/session-episodes"
 TASK = "hq-000001"
@@ -62,7 +62,7 @@ def story(*, error=False, reason="end_turn"):
 @pytest.fixture(autouse=True)
 def worker(monkeypatch):
     if os.environ.get("HQ_CRUSH_TEST_NAMESPACE") != "1":
-        monkeypatch.setattr(crush_store, "_worker_command", lambda *_: crush_store._python_command())
+        monkeypatch.setattr(sqlite_store, "_worker_command", lambda *_: sqlite_store._python_command())
 
 
 def decode(path):

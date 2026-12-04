@@ -15,7 +15,6 @@ from .manifest import Manifest, Version, utc_now
 
 __all__ = ["capture_source"]
 
-REGISTRY = "projects.json"
 TIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"
 
 
@@ -129,7 +128,7 @@ def _recorded(root: Path, version: Version, current: bytes | None) -> dict:
         raise OSError(f"invalid archived registry mapping: {path}") from error
 
 
-def _mapping(root: Path, manifest: Manifest, name: str, inputs: tuple[SnapshotInput, ...],
+def _mapping(root: Path, manifest: Manifest, source: SnapshotSource, inputs: tuple[SnapshotInput, ...],
              captured: set[str]) -> tuple[dict[str, SnapshotInput], bytes, dict[tuple[str, str], str]]:
     current = {}
     for item in inputs:
@@ -148,7 +147,7 @@ def _mapping(root: Path, manifest: Manifest, name: str, inputs: tuple[SnapshotIn
                   for item in current.values() if item.identity is None
                   for row in item.registrations if row.missing is not None}
     previous_registrations = {}
-    for index, version in enumerate(manifest.rows(name, REGISTRY)):
+    for index, version in enumerate(manifest.rows(source.name, source.mapping_name)):
         records = _recorded(root, version, body if index == 0 else None)
         previous = {}
         try:
@@ -202,6 +201,7 @@ def capture_source(root: Path, manifest: Manifest, source: SnapshotSource) -> di
     report.update(registry="failed", stores=stores, withdrawn=[])
     errors = []
     name = source.name
+    mapping = source.mapping_name
     try:
         inputs = source.discover()
         if inputs is None:
@@ -212,15 +212,15 @@ def capture_source(root: Path, manifest: Manifest, source: SnapshotSource) -> di
         root = root.resolve()
         if any(root.is_relative_to(item.path.parent) for item in inputs):
             raise OSError("archive root is inside a native store directory")
-        captured = manifest.logical_paths(name) - {REGISTRY}
-        current, body, previous_registrations = _mapping(root, manifest, name, inputs, captured)
+        captured = manifest.logical_paths(name) - {mapping}
+        current, body, previous_registrations = _mapping(root, manifest, source, inputs, captured)
         missing = _unavailable(current, captured, previous_registrations)
         unavailable = set().union(*missing.values())
         report["withdrawn"] = sorted(captured - current.keys() - unavailable)
         with TemporaryDirectory(prefix="snapshot-", dir=root) as directory:
             stage = Path(directory) / "snapshot"
             stage.write_bytes(body)
-            action = _save(root, manifest, name, REGISTRY, stage)
+            action = _save(root, manifest, name, mapping, stage)
             report["registry"] = action
             report["scanned"] += 1
             report[action] += 1
@@ -248,7 +248,7 @@ def capture_source(root: Path, manifest: Manifest, source: SnapshotSource) -> di
                 finally:
                     stage.unlink(missing_ok=True)
     except (OSError, sqlite3.Error) as error:
-        errors.append(f"{REGISTRY}: {error}")
+        errors.append(f"{mapping}: {error}")
     if errors:
         report.update(failed=len(errors), errors=errors)
     return report

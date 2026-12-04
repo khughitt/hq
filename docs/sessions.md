@@ -46,12 +46,12 @@ schema types fail visibly instead of producing an empty list.
 | agy | conversation_summaries.db | brain/CONVERSATION/.system_generated/logs/transcript_full.jsonl |
 | pi | each file's `session` header | sessions/CWD-SLUG/TIMESTAMP_SESSION.jsonl under ~/.pi/agent |
 | crush | Per-project `sessions` rows and `projects.json` | Canonical Crush SQLite database |
+| opencode | `session_v2` and `session` rows | Channel-specific OpenCode SQLite databases |
 
 Personal/work homes are distinct; agy and pi have one home each. A work resume sets
 the selected harness's home variable, while a personal resume clears every adapter's
 override (CLAUDE_CONFIG_DIR, CODEX_HOME and PI_CODING_AGENT_DIR).
 Agy's workspace, title and parent identity come from its summaries database.
-OpenCode store parity remains planned.
 
 Pi keeps no index: the list reads the files pi's own picker reads, `*.jsonl` directly
 inside each directory under `sessions/`, and a missing `sessions/` lists nothing.
@@ -68,7 +68,7 @@ whether a run was interactive (`session-metadata-marks-headless` is false), and 
 has no child conversations. Sessions pi wrote elsewhere (`--session-dir`,
 PI_CODING_AGENT_SESSION_DIR or a `sessionDir` setting) are not listed.
 
-Filters include harness, home, here and archived Codex threads. Missing interactive
+Filters include harness, home, current checkout and archived Codex or OpenCode sessions. Missing interactive
 previews and native non-interactive sessions are excluded as the adapters specify;
 this list is not a complete transcript search. The footer reports omitted records,
 absent homes and unresolved cwd locations. Project names/locations resolve through
@@ -108,6 +108,24 @@ Crush's fixed filename `crush.db`. The default Crush flag list is empty and
 HQ permits `--debug` and `-d`. An installed version outside that qualification
 can still list sessions. Actual native launch opens writable state. The
 qualification covers routing and the fixture launch contract. [Pinned launch routing](https://github.com/charmbracelet/crush/blob/v0.104.0/internal/cmd/root.go#L321-L470)
+
+### OpenCode database discovery and resume
+
+Run `tools/hq sessions --harness opencode` to list root sessions from
+`opencode.db` and `opencode-local.db` under `$XDG_DATA_HOME/opencode` or
+`~/.local/share/opencode`. When a database contains a migrated ID, its
+`session_v2` row takes precedence over its `session` row. Use `--archived` to
+include archived sessions. The list leaves untitled sessions blank and reports
+absent databases in the footer. Workspace comes from the recorded directory.
+OpenCode shares the protected SQLite reader described above.
+
+The picker qualifies OpenCode v2.4.3. It pins `OPENCODE_DB` to the selected
+database, checks `opencode debug paths db`, and rechecks the store identity
+and session metadata. It starts the selected session in the recorded directory
+with `--standalone` so it uses the selected database instead of a shared service.
+A legacy-only row remains available for listing, archive and transcript review.
+Resume requires a v2 row in the selected database. HQ leaves native schema
+migration to OpenCode. [OpenCode CLI database and standalone routing](https://opencode.ai/docs/cli/)
 
 ## Standalone transcript decoder
 
@@ -787,8 +805,8 @@ show/confirm, review status-question positives and a sample of negatives, then
 re-extract before handing over. Passing a byte search is not enough for escaped
 JSON text; an expected successful command's output must belong to that call.
 
-The tool's default stores cover Claude Code and Codex. Select agy, pi or
-Crush explicitly with `--harness`. The measured default applies through the
+The tool's default stores cover Claude Code and Codex. Select agy, pi,
+Crush or OpenCode explicitly with `--harness`. The measured default applies through the
 current trial period. SESSION_LOGS_CLAUDE, SESSION_LOGS_CODEX,
 SESSION_LOGS_AGY and SESSION_LOGS_PI (pi's `sessions/` directory) select isolated
 roots. A non-empty pi file without a version-3 session header first stops the run;
@@ -835,6 +853,21 @@ absence. `show`, `confirm` and `label` reopen the exact DB and session through
 the protected reader. When evidence changes they request re-extraction before
 printing evidence or appending a review. Extraction checks the same digest
 before reusing Crush confirmations and labels.
+
+For `extract --harness opencode`, `SESSION_LOGS_OPENCODE` names a directory
+containing one or both database files. The normal OpenCode data directory applies
+when it is unset. Coverage reports the database and session counts, missing or
+unreadable inputs, and malformed, unsupported and unknown-origin evidence.
+Unreadable inputs fail extraction before output is written.
+
+OpenCode v2 messages use `session_message.seq` order. Legacy messages and parts
+use their sortable IDs. Visible root user text is a human candidate by
+convention. Native synthetic and system inputs carry no human attribution.
+The episode reader takes shell input and its result from the same native tool
+part. A missing result or an error never confirms a lifecycle action.
+References use `opencode:<escaped-session-id>:<escaped-absolute-db-path>#M<escaped-message-id>.<part-index>`.
+The `opencode_evidence_sha256` field binds evidence for the same review commands
+as Crush. The generic OBS reader and index retain their file-store coverage.
 
 ## Wake probes and isolated homes
 

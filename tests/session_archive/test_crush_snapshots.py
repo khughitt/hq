@@ -9,7 +9,7 @@ import sqlite3
 import pytest
 
 import harness_stores
-from harness_evidence import crush_store
+from harness_evidence import crush_store, sqlite_store
 from session_archive import capture, cli, config, replica
 from session_archive.manifest import Manifest
 from session_archive.testing import obs_for, write, write_config
@@ -54,8 +54,8 @@ def archive_case(home, archive, monkeypatch, capsys):
             scratch = Path(os.readlink(f"/proc/self/fd/{scratch_fd}"))
             for source, target in mounts:
                 os.link(source, scratch / target)
-            return crush_store._python_command()
-        monkeypatch.setattr(crush_store, "_worker_command", worker)
+            return sqlite_store._python_command()
+        monkeypatch.setattr(sqlite_store, "_worker_command", worker)
 
     def register(*entries, accessed="fixture"):
         registry.write_text(json.dumps({"projects": [
@@ -75,7 +75,7 @@ def archive_case(home, archive, monkeypatch, capsys):
 def test_capture_only_source_and_case_of_absent_registry(archive_case, home, archive, monkeypatch):
     registry, register, run = archive_case
     assert {s.harness for s in harness_stores.archive_sources(home)} == {"claude-code", "codex", "agy", "pi"}
-    assert [s.name for s in harness_stores.snapshot_sources(home)] == ["crush"]
+    assert [s.name for s in harness_stores.snapshot_sources(home)] == ["crush", "opencode"]
     assert "skipped" in run()["crush"]
     assert not (archive / "versions/crush").exists()
     old = crush_store.discover
@@ -253,7 +253,7 @@ def test_crush_discovery_is_capture_only_and_backup_refusal_preserves_snapshot(
     native = inventory(db.parent)
 
     def refused(*_, **_options):
-        raise crush_store.CrushStoreError("changed", "protected backup refused")
+        raise sqlite_store.SQLiteStoreError("changed", "protected backup refused")
 
     monkeypatch.setattr(crush_store, "backup", refused)
     assert run(expected=1)["crush"]["stores"][key(db)] == "failed"
@@ -381,7 +381,7 @@ def test_backup_refuses_a_different_admitted_identity(archive_case, tmp_path):
         pass
     info = other.stat()
     target = tmp_path / "staged.sqlite"
-    with pytest.raises(crush_store.CrushStoreError, match="identity"):
+    with pytest.raises(sqlite_store.SQLiteStoreError, match="identity"):
         crush_store.backup(db, target, identity=(info.st_dev, info.st_ino))
     assert not target.exists()
 

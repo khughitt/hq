@@ -13,6 +13,8 @@ import time
 
 import pytest
 
+from harness_evidence import sqlite_store
+
 
 def subject():
     assert importlib.util.find_spec("harness_evidence.crush_store") is not None, "Crush store reader is missing"
@@ -90,17 +92,17 @@ def test_missing_registry_is_distinct_from_invalid_store(tmp_path):
     registry = tmp_path / "projects.json"
     assert not read.discover(registry).present
     registry.write_text('{"projects":[{"path":4,"data_dir":".crush"}]}')
-    with pytest.raises(read.CrushStoreError, match="projects.json"):
+    with pytest.raises(sqlite_store.SQLiteStoreError, match="projects.json"):
         read.discover(registry)
     (tmp_path / ".crush/crush.db").mkdir(parents=True)
     write_registry(registry, [(tmp_path, ".crush")])
-    with pytest.raises(read.CrushStoreError, match="regular"):
+    with pytest.raises(sqlite_store.SQLiteStoreError, match="regular"):
         read.discover(registry)
 
 
 def namespace(read, monkeypatch, tmp_path, setup=""):
     """Run real worker code; use the mounted boundary for candidate qualification."""
-    real = read._worker_command
+    real = sqlite_store._worker_command
     monkeypatch.setenv("TMPDIR", str(tmp_path))
     calls = []
 
@@ -111,14 +113,14 @@ def namespace(read, monkeypatch, tmp_path, setup=""):
         else:
             for source, target in mounts:
                 os.link(source, scratch / target)
-            argv = read._python_command()
+            argv = sqlite_store._python_command()
         marker = argv.index("-c") + 1
         if setup:
             argv[marker] = argv[marker].replace("entry()", setup + "\nentry()")
         calls.append(scratch)
         return argv
 
-    monkeypatch.setattr(read, "_worker_command", command)
+    monkeypatch.setattr(sqlite_store, "_worker_command", command)
     return calls
 
 
@@ -151,8 +153,8 @@ def test_failed_namespace_does_not_open_native_sqlite(tmp_path, monkeypatch):
     with closing(make_db(db)):
         pass
     before = inventory(db.parent)
-    monkeypatch.setattr(read, "_worker_command", lambda *_: ["/usr/bin/false"])
-    with pytest.raises(read.CrushStoreError, match="worker"):
+    monkeypatch.setattr(sqlite_store, "_worker_command", lambda *_: ["/usr/bin/false"])
+    with pytest.raises(sqlite_store.SQLiteStoreError, match="worker"):
         read.sessions((db,))
     assert inventory(db.parent) == before
 
@@ -161,7 +163,7 @@ def test_unavailable_lease_does_not_leave_partial_artifact(tmp_path, monkeypatch
     read = subject()
     namespace(read, monkeypatch, tmp_path, """
 import errno
-from harness_evidence import _crush_reader as worker
+from harness_evidence import _sqlite_reader as worker
 def occupied(*args):
     raise BlockingIOError(errno.EAGAIN, 'writer owns store')
 worker._lease = occupied
@@ -171,7 +173,7 @@ worker._lease = occupied
         pass
     before = inventory(db.parent)
     dest = tmp_path / "result.db"
-    with pytest.raises(read.CrushStoreError, match="lease|writer"):
+    with pytest.raises(sqlite_store.SQLiteStoreError, match="lease|writer"):
         read.backup(db, dest)
     assert not dest.exists() and inventory(db.parent) == before
 
@@ -180,7 +182,7 @@ def test_checkpoint_overlaps_protected_backup(tmp_path, monkeypatch):
     read = subject()
     calls = namespace(read, monkeypatch, tmp_path, """
 from pathlib import Path
-from harness_evidence import _crush_reader as worker
+from harness_evidence import _sqlite_reader as worker
 import time
 original = worker._check_backup
 def pause(deadline, status, remaining, total):
@@ -221,7 +223,7 @@ worker._check_backup = pause
                 (calls[0] / "continue").touch()
             try:
                 reading.result(timeout=10)
-            except read.CrushStoreError as error:
+            except sqlite_store.SQLiteStoreError as error:
                 assert error.reason in ("busy", "changed") and not output.exists()
                 return
         with closing(sqlite3.connect(output)) as saved:
@@ -234,7 +236,7 @@ def test_cold_stage_refuses_changes_under_lease(tmp_path, monkeypatch, change):
     read = subject()
     calls = namespace(read, monkeypatch, tmp_path, """
 from pathlib import Path
-from harness_evidence import _crush_reader as worker
+from harness_evidence import _sqlite_reader as worker
 import time
 acquire = worker._lease
 def pause(handle):
@@ -273,7 +275,7 @@ worker._lease = pause
             changed_by_fixture = inventory(source.parent)
         finally:
             (calls[0] / "continue").touch()
-        with pytest.raises(read.CrushStoreError, match="lease|store"):
+        with pytest.raises(sqlite_store.SQLiteStoreError, match="lease|store"):
             reading.result(timeout=5)
     assert not output.exists()
     assert inventory(source.parent) == changed_by_fixture
@@ -309,7 +311,7 @@ def test_backup_refuses_valid_non_crush_sqlite(tmp_path, monkeypatch):
     with closing(sqlite3.connect(source)) as db:
         db.execute("CREATE TABLE unrelated (id TEXT)")
     dest = tmp_path / "result.db"
-    with pytest.raises(read.CrushStoreError, match="sessions|schema"):
+    with pytest.raises(sqlite_store.SQLiteStoreError, match="sessions|schema"):
         read.backup(source, dest)
     assert not dest.exists()
 
@@ -317,7 +319,7 @@ def test_backup_refuses_valid_non_crush_sqlite(tmp_path, monkeypatch):
 def test_backup_refuses_redirected_destination(tmp_path, monkeypatch):
     read = subject()
     calls = namespace(read, monkeypatch, tmp_path)
-    real = read._worker_command
+    real = sqlite_store._worker_command
     alias = tmp_path / "archive"
     target = tmp_path / "admitted"
     target.mkdir()
@@ -333,8 +335,8 @@ def test_backup_refuses_redirected_destination(tmp_path, monkeypatch):
         alias.symlink_to(source.parent, target_is_directory=True)
         return cmd
 
-    monkeypatch.setattr(read, "_worker_command", redirect)
-    with pytest.raises(read.CrushStoreError, match="destination"):
+    monkeypatch.setattr(sqlite_store, "_worker_command", redirect)
+    with pytest.raises(sqlite_store.SQLiteStoreError, match="destination"):
         read.backup(source, alias / "result.db")
     assert len(calls) == 1 and inventory(source.parent) == before
     assert not (target / "result.db").exists()
@@ -406,7 +408,7 @@ sqlite3.connect = pause
                 wal.rename(lost)
                 (markers / "swapped").touch()
                 try:
-                    with pytest.raises(read.CrushStoreError):
+                    with pytest.raises(sqlite_store.SQLiteStoreError):
                         reading.result(timeout=5)
                 finally:
                     lost.rename(wal)
@@ -414,15 +416,15 @@ sqlite3.connect = pause
 
 def test_production_worker_uses_readonly_root_and_private_scratch(tmp_path, monkeypatch):
     read = subject()
-    monkeypatch.setattr(read.shutil, "which", lambda _: "/usr/bin/bwrap")
+    monkeypatch.setattr(sqlite_store.shutil, "which", lambda _: "/usr/bin/bwrap")
     source = tmp_path / "native/crush.db-wal"
     view = Path("0/crush.db-wal")
-    with read._directory(tmp_path) as fd:
-        args = read._worker_command(fd, ((source, view),))
+    with sqlite_store.directory(tmp_path) as fd:
+        args = sqlite_store._worker_command(fd, ((source, view),))
         bindings = [args[i + 1:i+3] for i, token in enumerate(args) if token == "--bind-fd"]
-        assert bindings == [[str(fd), "/dev/hq-crush"]]
+        assert bindings == [[str(fd), "/dev/hq-sqlite"]]
     mounts = [args[i + 1:i+3] for i, token in enumerate(args) if token == "--ro-bind"]
-    assert mounts == [["/", "/"], [str(source), str(Path("/dev/hq-crush") / view)]]
+    assert mounts == [["/", "/"], [str(source), str(Path("/dev/hq-sqlite") / view)]]
     assert "--unshare-all" in args
     assert "--bind" not in args
-    assert args[args.index("--chdir") + 1] == "/dev/hq-crush"
+    assert args[args.index("--chdir") + 1] == "/dev/hq-sqlite"

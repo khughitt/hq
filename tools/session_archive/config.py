@@ -78,6 +78,7 @@ class SnapshotSource:
     name: str
     discover: Callable[[], tuple[SnapshotInput, ...] | None]
     stage: Callable[[SnapshotInput, Path], None]
+    mapping_name: str = "projects.json"
 
 
 @dataclass(frozen=True)

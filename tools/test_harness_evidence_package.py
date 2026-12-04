@@ -87,7 +87,7 @@ def test_homes_are_the_store_adapters_homes(tmp_path):
         assert harness_stores.by_alias(alias).homes(tmp_path) == homes.homes(tmp_path, alias)
     assert harness_stores.Home is homes.Home
     picker_homes = harness_stores.homes(tmp_path)
-    assert homes.homes(tmp_path) == tuple(home for home in picker_homes if home.harness != "crush")
+    assert homes.homes(tmp_path) == tuple(home for home in picker_homes if home.harness not in {"crush", "opencode"})
     assert "crush" not in homes.SLUG
     assert [home.name for home in picker_homes if home.harness == "crush"] == ["crush"]
 
