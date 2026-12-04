@@ -76,7 +76,7 @@ its contract is `docs/sessions.md` in hq.
 | Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl` | one rollout per session; `session_meta` first | no session on this host has a second rollout |
 | agy | `~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl` | one step per line, one file per conversation; a subagent is a conversation of its own | titles, workspaces and parents live in `~/.gemini/antigravity-cli/conversation_summaries.db`; episodes never reads it |
 | pi | `~/.pi/agent/sessions/<cwd-slug>/<timestamp>_<session-uuid>.jsonl` | one JSONL file per session, the `session` header first; every branch of the session tree is in the one file | no index beside the files; `--fork` writes a new file whose header names the old one in `parentSession` and copies its entries with their ids. `--session-dir` or `PI_CODING_AGENT_SESSION_DIR` puts sessions elsewhere |
-| opencode | `~/.local/share/opencode/opencode.db` (sqlite; `opencode-local.db` beside it) | rows, not files | store only; tooling arrives with obs-175b10 |
+| opencode | `opencode.db` and `opencode-local.db` under `$XDG_DATA_HOME/opencode` or `~/.local/share/opencode` | SQLite session and message rows | HQ picker, transcript snapshots and explicit episode extraction |
 | Crush | `projects.json` under `CRUSH_GLOBAL_DATA`, `$XDG_DATA_HOME/crush` or `~/.local/share/crush` | SQLite rows in each registered canonical database | HQ picker, archive snapshots and explicit episode extraction |
 
 ## Record shapes
@@ -167,6 +167,14 @@ session, absolute database path, message ID and part index. These commands use
 the protected Linux reader. Inspect an independently copied archived version
 when exploring arbitrary SQL queries.
 
+OpenCode stores cwd and parent identity in `session_v2` or `session` rows.
+The two transcript layouts are ordered `session_message` and `session_part` rows and legacy
+`message` and `part` rows. Use `hq sessions --harness opencode` for metadata and
+`session-episodes extract --harness opencode --out FILE` for lifecycle evidence.
+Use `show` on the extracted episode or candidate to reopen its database.
+Read the archive snapshot for independent SQL investigation of transcripts.
+The general OBS `session-logs` command retains its existing coverage.
+
 ## Human or injected
 
 Not the human, in Claude Code: `isMeta`, `isCompactSummary`, `isSidechain`,
@@ -209,6 +217,11 @@ result only with its unique pending call in the same conversation. The native
 error flag matters even when output resembles a successful command. The pinned
 `end_turn` finishes a turn, `canceled` interrupts it, and an unsupported or
 absent finish leaves the outcome unknown.
+
+In OpenCode, visible root user text is a human candidate by convention. Native
+synthetic and system messages and legacy synthetic text carry no human
+attribution. A native shell tool part links its call and result. Require a
+recorded zero shell exit and usable result text for automatic lifecycle attribution.
 
 ## Finding the session behind a thing
 
@@ -253,10 +266,10 @@ The output feeds obs Task 4 (`obs baseline --input episodes.jsonl`). One pass:
    The JSON summary on stderr is the run's provenance: files per harness,
    exclusions, unconfirmed starts by reason, turn outcomes, label sources,
    `note_missing`, `origin_unknown`, `retired`. Keep it with the file. It
-   reads Claude Code and Codex; `--harness claude-code|codex|agy|pi|crush`, repeated,
+   reads Claude Code and Codex; `--harness claude-code|codex|agy|pi|crush|opencode`, repeated,
    names the stores instead, and until the flow-trial-1 readout (2027-02-16)
    agy and pi are read only when `--harness` names them, so the default run and
-   its summary stay as they were. Crush also requires explicit selection.
+   its summary stay as they were. Crush and OpenCode require explicit selection.
    Every file in the selected stores is seen, and `skipped` counts the ones not parsed
    because they cannot hold an anchor (a subagent rollout by its first line,
    a file older than `--since` by mtime, a file without `tasks … start|park|
@@ -266,8 +279,9 @@ The output feeds obs Task 4 (`obs baseline --input episodes.jsonl`). One pass:
    `--window-minutes N` sets the window (default 10); `--labels` / `--anchors`
    name the sidecars when they are not beside `--out`; `SESSION_LOGS_CLAUDE`,
    `SESSION_LOGS_CODEX`, `SESSION_LOGS_AGY` (the agy home, holding `brain/`) and
-   `SESSION_LOGS_PI` (pi's `sessions/` directory) and `SESSION_LOGS_CRUSH`
-   (the Crush registry directory) point at other store roots. The default roots come from hq's
+   `SESSION_LOGS_PI` (pi's `sessions/` directory), `SESSION_LOGS_CRUSH`
+   (the Crush registry directory) and `SESSION_LOGS_OPENCODE`
+   (the OpenCode database directory) point at other store roots. The default roots come from hq's
    `tools/harness_stores`, which the script finds from its own real path; a copy
    outside an hq checkout stops with an error naming that path.
 2. Hand over `episodes.jsonl` and the summary now: the consumer reports

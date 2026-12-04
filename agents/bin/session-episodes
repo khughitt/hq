@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare pre-flow episodes from the Claude Code, Codex, agy and pi session stores.
+"""Prepare pre-flow episodes from supported harness session stores.
 
 session-episodes extract  [--harness SLUG]... [--since DAYS] [--project PREFIX] [--window-minutes N]
                           [--labels PATH] [--anchors PATH] --out PATH
@@ -7,11 +7,11 @@ session-episodes show     <id>        --episodes PATH
 session-episodes confirm  <id> yes|no --episodes PATH [--anchors PATH]
 session-episodes label    <id> yes|no --episodes PATH [--labels PATH]
 
-The contract is docs/sessions.md in the ai checkout.
+The contract is docs/sessions.md in hq.
 Read-only over the stores and every tasks/ directory; standard library only. Store roots
 come from hq's tools/harness_stores, found from this file's real path; `extract` reads
 Claude Code and Codex unless `--harness` names the set (agy and pi only on request until
-the flow-trial-1 readout, 2027-02-16).
+the flow-trial-1 readout, 2027-02-16, with explicit selection for Crush and OpenCode).
 """
 
 from __future__ import annotations
@@ -39,7 +39,8 @@ if not (TOOLS / "harness_stores" / "__init__.py").is_file():
 sys.path.insert(0, str(TOOLS))
 try:
     import harness_stores
-    from harness_evidence import consumer, crush, crush_store
+    from harness_evidence import consumer, crush, crush_store, opencode, opencode_store, sqlite_store
+    from harness_evidence.sqlite_transcript import DecodedEvent
     from harness_stores import crush as crush_adapter
 except ImportError as error:
     raise SystemExit(f"session-episodes: cannot import harness_stores from {TOOLS}: {error}")
@@ -49,6 +50,8 @@ CODEX_HARNESS = "codex"
 AGY_HARNESS = "agy"
 PI_HARNESS = "pi"
 CRUSH_HARNESS = "crush"
+OPENCODE_HARNESS = "opencode"
+SQLITE_DECODERS = {CRUSH_HARNESS: crush.decode_sessions, OPENCODE_HARNESS: opencode.decode_sessions}
 WAIT_TOOLS = {"AskUserQuestion", "EnterPlanMode", "ExitPlanMode"}
 AGY_WAIT_TOOLS = {"ask_question"}
 PI_WAIT_TOOLS: set[str] = set()   # pi has no built-in tool that asks the person
@@ -78,7 +81,7 @@ class Event:
     pending: tuple[str, ...] = ()
     interrupted: bool = False
     turn_id: str | None = None
-    native: crush.DecodedEvent | None = None
+    native: DecodedEvent | None = None
 
 
 @dataclass
@@ -92,7 +95,8 @@ class Session:
     events: list[Event]
     malformed: int
     skipped: str | None = None  # a prefilter reason from scan_stores: the body was never parsed
-    crush_metadata: crush_store.CrushSession | None = None
+    native_parent: str | None = None
+    native_channel: str | None = None
 
 
 def at_ms(text: str) -> int:
@@ -834,7 +838,7 @@ def _codex_turn(session: Session, anchor_index: int) -> Turn:
     return Turn(ended_at, "unknown", last_index)
 
 
-def _crush_turn(session: Session, anchor_index: int) -> Turn:
+def _sqlite_turn(session: Session, anchor_index: int) -> Turn:
     last_index = anchor_index
     ended_at = session.events[anchor_index].at_ms
     for index in range(anchor_index + 1, len(session.events)):
@@ -850,8 +854,8 @@ def _crush_turn(session: Session, anchor_index: int) -> Turn:
 
 
 def turn_after(session: Session, anchor_index: int) -> Turn:
-    if session.harness == CRUSH_HARNESS:
-        return _crush_turn(session, anchor_index)
+    if session.harness in SQLITE_DECODERS:
+        return _sqlite_turn(session, anchor_index)
     return READERS[session.harness][2](session, anchor_index)
 
 
@@ -937,9 +941,9 @@ def task_ref(prefix: str, note: Note) -> str:
 
 
 def session_key(session: Session) -> str:
-    if session.harness == CRUSH_HARNESS:
+    if session.harness in SQLITE_DECODERS:
         path = quote_from_bytes(os.fsencode(session.path), safe="")
-        return f"crush:{quote(session.session_id, safe='')}:{path}"
+        return f"{session.harness}:{quote(session.session_id, safe='')}:{path}"
     return f"{session.harness}:{session.session_id}"
 
 
@@ -973,8 +977,8 @@ def _result_for(session: Session, index: int) -> Event | None:
     return None
 
 
-def _crush_evidence_sha256(session: Session, index: int) -> str | None:
-    if session.harness != CRUSH_HARNESS:
+def _sqlite_evidence_sha256(session: Session, index: int) -> str | None:
+    if session.harness not in SQLITE_DECODERS:
         return None
     events = session.events
     first = index
@@ -990,8 +994,8 @@ def _crush_evidence_sha256(session: Session, index: int) -> str | None:
     end = next((i for i in range(turn.end_index + 1, len(events)) if events[i] is nxt), len(events) - 1)
     result = _result_for(session, index)
     evidence = {
-        "session": session_key(session), "channel": session.crush_metadata.channel,
-        "parent": session.crush_metadata.parent_session_id,
+        "session": session_key(session), "channel": session.native_channel,
+        "parent": session.native_parent,
         "call": source_ref(session, events[index]),
         "result": asdict(result.native) if result else None,
         "outcome": turn.outcome, "end": source_ref(session, events[turn.end_index]),
@@ -1031,7 +1035,7 @@ def _collect_anchors(inputs: Inputs, summary: dict) -> tuple[dict[tuple, _Anchor
         excluded = None
         if s.subagent:
             excluded = "subagent"
-        elif s.harness != CRUSH_HARNESS and s.entrypoint not in INTERACTIVE[s.harness]:
+        elif s.harness not in SQLITE_DECODERS and s.entrypoint not in INTERACTIVE[s.harness]:
             excluded = "non-interactive"
         if excluded:
             summary["excluded"][excluded] += 1
@@ -1069,7 +1073,7 @@ def _collect_anchors(inputs: Inputs, summary: dict) -> tuple[dict[tuple, _Anchor
 
 
 def _confirm(anchor: _Anchor, record: TaskRecord | None, inputs: Inputs, summary: dict,
-             holder: tuple[Session, int], crush_digest: str | None = None) -> tuple[str | None, str | None, str | None]:
+             holder: tuple[Session, int], native_digest: str | None = None) -> tuple[str | None, str | None, str | None]:
     """(anchor_source, reason, stamped_session): how this start is corroborated docs/sessions.md.
     Order: the call's own output; this session's lifecycle note; a reviewed confirmation.
     Any error line blocks the automatic routes, and the started: stamp alone is only a hint."""
@@ -1091,7 +1095,7 @@ def _confirm(anchor: _Anchor, record: TaskRecord | None, inputs: Inputs, summary
         reason = verdict
     else:
         reason = "no-id-line"
-    if (session.harness != CRUSH_HARNESS and record is not None
+    if (session.harness not in SQLITE_DECODERS and record is not None
             and not has_error_line(text) and not anchor.nested):
         candidates = {session_key(s) for s, _ in anchor.holders}
         for n in record.notes:
@@ -1102,7 +1106,7 @@ def _confirm(anchor: _Anchor, record: TaskRecord | None, inputs: Inputs, summary
     if review is not None:
         evidence = digest("\n".join(call.commands) + call.raw + "\n" + text)
         if (review.get("evidence_digest") != evidence
-                or (crush_digest is not None and review.get("crush_evidence_sha256") != crush_digest)):
+                or (native_digest is not None and review.get(f"{session.harness}_evidence_sha256") != native_digest)):
             summary["stale_confirmations"] += 1
         elif review.get("confirmed"):
             return "reviewed", None, None
@@ -1199,9 +1203,9 @@ def build_episodes(inputs: Inputs) -> tuple[list[dict], list[dict], dict]:
             summary["turns"]["ambiguous"] += 1
             continue
         session, index = chosen
-        crush_digest = _crush_evidence_sha256(session, index)
-        crush_binding = {"crush_evidence_sha256": crush_digest} if crush_digest is not None else {}
-        source, reason, stamped = _confirm(anchor, record, inputs, summary, chosen, crush_digest)
+        native_digest = _sqlite_evidence_sha256(session, index)
+        native_binding = {f"{harness}_evidence_sha256": native_digest} if native_digest is not None else {}
+        source, reason, stamped = _confirm(anchor, record, inputs, summary, chosen, native_digest)
         call = session.events[index]
         holder_keys = {session_key(s) for s, _ in anchor.holders}
         if stamped is None and record is not None:  # origin is a fact about the notes, whatever confirmed the start
@@ -1215,14 +1219,14 @@ def build_episodes(inputs: Inputs) -> tuple[list[dict], list[dict], dict]:
                 summary["retired"] += 1
             elif reason in summary["unconfirmed"]:
                 summary["unconfirmed"][reason] += 1
-                candidates.append({**crush_binding, "id": eid, "task_id": task_id, "reason": reason,
+                candidates.append({**native_binding, "id": eid, "task_id": task_id, "reason": reason,
                                    "sessions": sorted({session_key(s) for s, _ in anchor.holders}),
                                    "call_at": call.at_ms, "stamp_delta_s": _stamp_delta_s(record, call.at_ms),
                                    "source_refs": [source_ref(session, call)] +
                                                   [source_ref(s, s.events[i]) for s, i in anchor.holders if s is not session]})
             continue
         turn = turn_after(session, index)
-        store_key = session_key(session) if harness == CRUSH_HARNESS else session.path
+        store_key = session_key(session) if harness in SQLITE_DECODERS else session.path
         collapse_key = (store_key, task_id, turn.end_index)
         if collapse_key in collapsed:
             summary["anchors_collapsed"] += 1
@@ -1254,7 +1258,7 @@ def build_episodes(inputs: Inputs) -> tuple[list[dict], list[dict], dict]:
             refs.append(source_ref(session, nxt))
             review = inputs.labels.get(eid)
             if (review is not None and review.get("message_digest") == digest(nxt.text)
-                    and (crush_digest is None or review.get("crush_evidence_sha256") == crush_digest)):
+                    and (native_digest is None or review.get(f"{session.harness}_evidence_sha256") == native_digest)):
                 status, label_source = bool(review["status_question"]), "reviewed"
             else:
                 if review is not None:
@@ -1281,9 +1285,9 @@ def build_episodes(inputs: Inputs) -> tuple[list[dict], list[dict], dict]:
         window = (record is not None and not record.unreadable and inputs.now_ms >= cutoff
                   and join_class != "unknown" and not uncertain)
         next_at = nxt.at_ms if nxt else None
-        if next_at is not None and harness == CRUSH_HARNESS:
+        if next_at is not None and harness in SQLITE_DECODERS:
             next_at = max(next_at, turn.ended_at)
-        episodes.append({**crush_binding, "id": eid, "task_id": task_id, "session_key": key_out, "started_at": call.at_ms,
+        episodes.append({**native_binding, "id": eid, "task_id": task_id, "session_key": key_out, "started_at": call.at_ms,
                          "ended_at": turn.ended_at, "parked_at": parked_at, "closed_at": closed_at,
                          "next_human_at": next_at, "status_question": status,
                          "label_source": label_source, "anchor_source": source, "closure_source": closure_source,
@@ -1350,10 +1354,15 @@ READERS: dict[str, tuple[Callable[[Path], Session | None], Callable[[Path], Sess
 }
 
 
-def _crush_session(path: Path, decoded: crush.DecodedSession, cwd: Path | None = None) -> Session:
+def _sqlite_session(harness: str, path: Path, decoded, cwd: Path | None = None) -> Session:
     metadata = decoded.metadata
-    session = Session(CRUSH_HARNESS, path, metadata.id, str(cwd) if cwd is not None else None,
-                      None, bool(metadata.parent_session_id), [], 0, crush_metadata=metadata)
+    if harness == CRUSH_HARNESS:
+        parent, channel = metadata.parent_session_id, metadata.channel
+    else:
+        parent, channel = metadata.parent_id, None
+        cwd = Path(metadata.directory)
+    session = Session(harness, path, metadata.id, str(cwd) if cwd is not None else None,
+                      None, bool(parent), [], 0, native_parent=parent, native_channel=channel)
     key = session_key(session)
     for line, event in enumerate(decoded.events):
         position = event.position if event.kind == "tool_call" else event.call_position
@@ -1364,30 +1373,35 @@ def _crush_session(path: Path, decoded: crush.DecodedSession, cwd: Path | None =
     return session
 
 
-def _scan_crush(root: Path, coverage: dict) -> list[Session]:
+def _scan_sqlite(harness: str, root: Path, coverage: dict) -> list[Session]:
     sessions = []
-    coverage.update(registry="searched", databases=0, sessions=0, absent=0, unreadable=0,
+    coverage.update(databases=0, sessions=0, absent=0, unreadable=0,
                     malformed=0, unsupported=0, unknown_origin=0, errors=[])
     try:
-        registry = crush_adapter.discover(root)
-    except crush_store.CrushStoreError as error:
-        coverage.update(registry="unreadable", unreadable=1, errors=[str(error)])
+        if harness == CRUSH_HARNESS:
+            registry = crush_adapter.discover(root)
+            coverage["registry"] = "searched" if registry.present else "absent"
+            stores = [(store.database, store.identity, store.cwd) for store in registry.stores]
+        else:
+            stores = [(path, identity, None) for path, identity in opencode_store.discover(root).items()]
+    except sqlite_store.SQLiteStoreError as error:
+        if harness == CRUSH_HARNESS:
+            coverage["registry"] = "unreadable"
+        coverage.update(unreadable=1, errors=[str(error)])
         return sessions
-    if not registry.present:
-        coverage["registry"] = "absent"
-    for store in registry.stores:
-        if store.identity is None:
+    for path, identity, cwd in stores:
+        if identity is None:
             coverage["absent"] += 1
             continue
         try:
-            decoded = crush.decode_sessions(store.database, identity=store.identity)
-        except crush_store.CrushStoreError as error:
+            decoded = SQLITE_DECODERS[harness](path, identity=identity)
+        except sqlite_store.SQLiteStoreError as error:
             coverage["unreadable"] += 1
             coverage["errors"].append(str(error))
             continue
         coverage["databases"] += 1
         for row in decoded:
-            sessions.append(_crush_session(store.database, row, store.cwd))
+            sessions.append(_sqlite_session(harness, path, row, cwd))
             coverage["sessions"] += 1
             coverage["malformed"] += row.malformed
             coverage["unsupported"] += row.unsupported
@@ -1396,14 +1410,13 @@ def _scan_crush(root: Path, coverage: dict) -> list[Session]:
 
 
 def scan_stores(roots: dict[str, Path], since_ms: int | None = None,
-                crush_coverage: dict | None = None) -> list[Session]:
-    """Every file in the given stores (slug -> root, in that order) as a Session: parsed, or a
-    header carrying its skip reason. Skipped files still count in the summary's files and
-    excluded, since the header settles subagent and entrypoint the way the full read does."""
+                sqlite_coverage: dict | None = None) -> list[Session]:
+    """Read selected stores, using file headers to prefilter where available."""
     sessions = []
     for slug, root in roots.items():
-        if slug == CRUSH_HARNESS:
-            sessions.extend(_scan_crush(root, crush_coverage if crush_coverage is not None else {}))
+        if slug in SQLITE_DECODERS:
+            coverage = sqlite_coverage.setdefault(slug, {}) if sqlite_coverage is not None else {}
+            sessions.extend(_scan_sqlite(slug, root, coverage))
             continue
         header_of, read, _ = READERS[slug]
         for path in consumer.paths(root, slug):
@@ -1448,9 +1461,10 @@ def _roots(env: dict, harnesses: tuple[str, ...]) -> dict[str, Path]:
         override = env.get(adapter.episode_env)
         if override:
             roots[slug] = Path(override)
-        elif slug == CRUSH_HARNESS:
+        elif slug in SQLITE_DECODERS:
             home = Path(env["HOME"]) if env.get("HOME") else Path.home()
-            roots[slug] = crush_store.registry_dir(home, env)
+            locate = crush_store.registry_dir if slug == CRUSH_HARNESS else opencode_store.root
+            roots[slug] = locate(home, env)
         elif env.get("HOME"):
             roots[slug] = adapter.episode_root(Path(env["HOME"]))
         else:
@@ -1466,10 +1480,10 @@ def cmd_extract(args, env: dict) -> int:
     roots = _roots(env, harnesses)
     now = int(dt.datetime.now(dt.timezone.utc).timestamp() * 1000)
     since = now - args.since * 86_400_000 if args.since is not None else None
-    crush_coverage = {}
-    sessions = scan_stores(roots, since, crush_coverage)
-    if crush_coverage.get("unreadable"):
-        print(json.dumps({"crush": crush_coverage}, sort_keys=True), file=sys.stderr)
+    sqlite_coverage = {}
+    sessions = scan_stores(roots, since, sqlite_coverage)
+    if any(coverage["unreadable"] for coverage in sqlite_coverage.values()):
+        print(json.dumps(sqlite_coverage, sort_keys=True), file=sys.stderr)
         return 1
     records, canonical = resolve_ids(anchor_ids(sessions) + ([args.project] if args.project else []), env)
     project = canonical.get(args.project) if args.project else None
@@ -1483,8 +1497,7 @@ def cmd_extract(args, env: dict) -> int:
     inputs = Inputs(sessions, records, read_jsonl_map(labels_path), read_jsonl_map(anchors_path),
                     now, args.window_minutes * 60_000, since, project, canonical)
     episodes, candidates, summary = build_episodes(inputs)
-    if crush_coverage:
-        summary["crush"] = crush_coverage
+    summary.update(sqlite_coverage)
     summary["roots"] = {harness_stores.by_slug(slug).alias: str(root) for slug, root in roots.items()}
     summary["missing_roots"] = [str(root) for root in roots.values() if not root.is_dir()]
     write_jsonl(out, episodes)
@@ -1515,34 +1528,35 @@ def _session_for(ref: str, cache: dict) -> Session:
     return cache[path]
 
 
-def _open_crush_ref(ref: str, cache: dict) -> tuple[Session, tuple[str, int]]:
+def _open_sqlite_ref(ref: str, cache: dict) -> tuple[Session, tuple[str, int]]:
     try:
         head, separator, position = ref.rpartition("#M")
-        _, sid, db = head.split(":")
+        harness, sid, db = head.split(":")
         message, dot, part = position.rpartition(".")
         if not separator or not dot or not message or not sid:
-            raise ValueError("malformed Crush reference")
+            raise ValueError("malformed SQLite reference")
         path = Path(os.fsdecode(unquote_to_bytes(db)))
         if not path.is_absolute() or path.resolve() != path:
-            raise ValueError("Crush reference requires a canonical absolute database path")
+            raise ValueError("SQLite reference requires a canonical absolute database path")
         sid = unquote(sid, errors="strict")
-        key = (CRUSH_HARNESS, path, sid)
+        key = (harness, path, sid)
         if key not in cache:
-            rows = crush.decode_sessions(path, sid)
+            rows = SQLITE_DECODERS[harness](path, sid)
             if len(rows) != 1:
                 raise ValueError("native session is absent")
-            cache[key] = _crush_session(path, rows[0])
+            cache[key] = _sqlite_session(harness, path, rows[0])
         return cache[key], (unquote(message, errors="strict"), int(part))
-    except (ValueError, OSError, RuntimeError, crush_store.CrushStoreError) as error:
+    except (ValueError, OSError, RuntimeError, sqlite_store.SQLiteStoreError) as error:
         raise SystemExit(f"session-episodes: cannot reopen {ref}: {error}; re-run extract") from None
 
 
 def _evidence(row: dict, kind: str, cache: dict) -> tuple[str, str, str, str]:
     """(anchor commands, result text, last assistant text, next human text) for show/confirm/label."""
     anchor_ref = row["source_refs"][0]
-    native_ref = anchor_ref.startswith(f"{CRUSH_HARNESS}:")
+    harness = anchor_ref.partition(":")[0]
+    native_ref = harness in SQLITE_DECODERS
     if native_ref:
-        session, position = _open_crush_ref(anchor_ref, cache)
+        session, position = _open_sqlite_ref(anchor_ref, cache)
     else:
         session = _session_for(anchor_ref, cache)
         line = _parse_ref(anchor_ref)[2]
@@ -1559,8 +1573,9 @@ def _evidence(row: dict, kind: str, cache: dict) -> tuple[str, str, str, str]:
                   and any(episode_id(session.harness, e.call_id, t) == row["id"] for t in written(i))), None)
     if index is None:
         raise SystemExit(f"session-episodes: {row['source_refs'][0]} no longer holds the call behind {row['id']}; re-run extract")
-    if native_ref and row.get("crush_evidence_sha256") != _crush_evidence_sha256(session, index):
-        raise SystemExit(f"session-episodes: Crush evidence changed behind {row['id']}; re-run extract")
+    if native_ref and row.get(f"{harness}_evidence_sha256") != _sqlite_evidence_sha256(session, index):
+        label = "Crush" if harness == CRUSH_HARNESS else "OpenCode"
+        raise SystemExit(f"session-episodes: {label} evidence changed behind {row['id']}; re-run extract")
     call = session.events[index]
     result = _result_for(session, index)
     turn = turn_after(session, index)
@@ -1589,7 +1604,7 @@ def cmd_confirm(args, env: dict) -> int:
     anchors_path = Path(args.anchors) if args.anchors else sidecar(episodes_path, "anchors")
     read_jsonl_map(anchors_path)  # validates the file before appending
     anchors_path.parent.mkdir(parents=True, exist_ok=True)
-    binding = {"crush_evidence_sha256": row["crush_evidence_sha256"]} if "crush_evidence_sha256" in row else {}
+    binding = {key: row[key] for slug in SQLITE_DECODERS if (key := f"{slug}_evidence_sha256") in row}
     with open(anchors_path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps({**binding, "id": row["id"], "confirmed": args.verdict == "yes",
                                  "evidence_digest": digest(commands + "\n" + result),
@@ -1607,7 +1622,7 @@ def cmd_label(args, env: dict) -> int:
     labels_path = Path(args.labels) if args.labels else sidecar(episodes_path, "labels")
     read_jsonl_map(labels_path)
     labels_path.parent.mkdir(parents=True, exist_ok=True)
-    binding = {"crush_evidence_sha256": row["crush_evidence_sha256"]} if "crush_evidence_sha256" in row else {}
+    binding = {key: row[key] for slug in SQLITE_DECODERS if (key := f"{slug}_evidence_sha256") in row}
     with open(labels_path, "a", encoding="utf-8") as handle:
         handle.write(json.dumps({**binding, "id": row["id"], "status_question": args.verdict == "yes",
                                  "message_digest": digest(human),
@@ -1622,7 +1637,7 @@ def main(argv: list[str], env: dict) -> int:
     ex = sub.add_parser("extract")
     # append to None, not to a default list: argparse would keep the default beside agy
     ex.add_argument("--harness", action="append", default=None, metavar="SLUG",
-                    choices=(*READERS, CRUSH_HARNESS),
+                    choices=(*READERS, *SQLITE_DECODERS),
                     help="a store to read, one of %(choices)s; repeatable (default: claude-code and codex)")
     ex.add_argument("--since", type=int, metavar="DAYS")
     ex.add_argument("--project", metavar="PREFIX")

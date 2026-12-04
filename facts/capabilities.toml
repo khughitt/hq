@@ -1141,6 +1141,10 @@ date = 2026-11-01
 evidence = "hq-57d68e"
 note = "The session_meta source (cli, exec and others) separates interactive from headless runs, per records@261a2e0bd94ebd1871ccaa9b15d5014ba8484375:hq/docs/notes/2026-10-15-session-discovery-contract.md. A live sample on this host shows source cli."
 
+[facts.session-metadata-marks-headless.harness.opencode]
+status = "unknown"
+note = "The observed v2 and legacy session tables do not supply an explicit interactive/headless field. No controlled native comparison was run. The picker excludes children using parent_id."
+
 [facts.session-metadata-marks-headless.harness.pi]
 status = "probed"
 value = false
@@ -1185,6 +1189,14 @@ date = 2026-12-03
 evidence = "hq-ce3ab4"
 note = "The protected read of Crush v0.104.0 needs the projects registry for workspace attribution. The DB carries session and message identity and may be shared by several workspaces."
 
+[facts.transcript-self-describing.harness.opencode]
+status = "probed"
+value = true
+version = "2.4.3"
+date = 2026-12-04
+evidence = "hq-aafc2a"
+note = "The two observed SQLite stores contain transcript data and the session directory in the same database. HQ reads directory from session_v2 or session without a separate project store."
+
 [facts.transcript-self-describing.harness.pi]
 status = "probed"
 value = true
@@ -1220,6 +1232,14 @@ version = "0.104.0"
 date = 2026-12-03
 evidence = "hq-ce3ab4"
 note = "The capture proof covers the normalized project registry and independently readable per-project SQLite snapshots. External attachments, project settings, and remote stores need separate custody."
+
+[facts.session-archive-complete.harness.opencode]
+status = "probed"
+value = false
+version = "2.4.3"
+date = 2026-12-04
+evidence = "hq-aafc2a"
+note = "The archive captures independently readable transcript snapshots for both observed channel databases. Provider credentials, accounts and other native runtime data are outside the archive. A snapshot is for transcript recovery. HQ qualifies the v2 resume route on the native database; legacy-only rows remain read-only through HQ."
 
 [facts.session-archive-complete.harness.pi]
 status = "probed"

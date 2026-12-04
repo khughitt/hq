@@ -1207,7 +1207,7 @@ def test_tracked_launch_config_matches_the_users_aliases():
     codex = ["--no-daemon", "--dangerously-bypass-approvals-and-sandbox"]
     assert {home: entry["flags"] for home, entry in data["homes"].items()} == {
         "claude": claude, "claude-work": claude, "codex": codex, "codex-work": codex,
-        "agy": ["--dangerously-skip-permissions"], "pi": [], "crush": []}
+        "agy": ["--dangerously-skip-permissions"], "pi": [], "crush": [], "opencode": []}
 
 
 # --- agy ----------------------------------------------------------------------------------
@@ -1342,7 +1342,7 @@ def test_absent_agy_home_is_named_not_an_error(env):
     claude_session(env.home / ".claude", SID, project)
     result = env.run("sessions")
     assert len(rows(result)) == 1
-    assert footer(result).endswith("absent: agy, pi, crush")
+    assert footer(result).endswith("absent: agy, pi, crush, opencode")
 
 
 def test_launch_agy_passes_flags_and_conversation_id(env):

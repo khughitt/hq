@@ -28,21 +28,28 @@ def test_aliases_and_slugs_are_unique():
     assert len({a.slug for a in harness_stores.ADAPTERS}) == len(harness_stores.ADAPTERS)
 
 
-def test_registry_order_is_claude_codex_agy_pi_crush():
+def test_registry_order_follows_the_display_order():
     assert [(a.alias, a.slug) for a in harness_stores.ADAPTERS] == [
-        ("claude", "claude-code"), ("codex", "codex"), ("agy", "agy"), ("pi", "pi"), ("crush", "crush")]
+        ("claude", "claude-code"), ("codex", "codex"), ("agy", "agy"), ("pi", "pi"),
+        ("crush", "crush"), ("opencode", "opencode"),
+    ]
 
 
 def test_homes_follow_registry_order(tmp_path, monkeypatch):
     monkeypatch.delenv("CRUSH_GLOBAL_DATA", raising=False)
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
-    assert [(h.name, h.harness, h.kind) for h in harness_stores.homes(tmp_path)] == [
+    homes = harness_stores.homes(tmp_path)
+    assert [(h.name, h.harness, h.kind) for h in homes] == [
         ("claude", "claude", "personal"), ("claude-work", "claude", "work"),
         ("codex", "codex", "personal"), ("codex-work", "codex", "work"),
-        ("agy", "agy", "personal"), ("pi", "pi", "personal"), ("crush", "crush", "personal")]
-    assert harness_stores.homes(tmp_path)[-3].path == tmp_path / ".gemini" / "antigravity-cli"
-    assert harness_stores.homes(tmp_path)[-2].path == tmp_path / ".pi" / "agent"
-    assert harness_stores.homes(tmp_path)[-1].path == tmp_path / ".local/share/crush"
+        ("agy", "agy", "personal"), ("pi", "pi", "personal"),
+        ("crush", "crush", "personal"), ("opencode", "opencode", "personal"),
+    ]
+    paths = {home.name: home.path for home in homes}
+    assert paths["agy"] == tmp_path / ".gemini/antigravity-cli"
+    assert paths["pi"] == tmp_path / ".pi/agent"
+    assert paths["crush"] == tmp_path / ".local/share/crush"
+    assert paths["opencode"] == tmp_path / ".local/share/opencode"
 
 
 def test_unknown_adapter_names_raise_key_error():

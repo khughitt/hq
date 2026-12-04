@@ -39,14 +39,14 @@ def parser() -> argparse.ArgumentParser:
     commands = top.add_subparsers(dest="command", required=True)
     listing = commands.add_parser(
         "sessions", help="list recent agent sessions; -i resumes one",
-        description="Recent Claude Code, Codex, agy, pi and Crush sessions across personal and work homes, newest first.")
+        description="Recent Claude Code, Codex, agy, pi, Crush and OpenCode sessions across personal and work homes, newest first.")
     listing.add_argument("-i", "--interactive", action="store_true",
                          help="pick a session (fzf when on PATH, else a numbered prompt) and resume it")
     listing.add_argument("--harness", choices=tuple(adapter.alias for adapter in harness_stores.ADAPTERS))
     listing.add_argument("--home", choices=("personal", "work"))
     listing.add_argument("--here", action="store_true",
                          help="only sessions whose cwd is in this checkout or one of its worktrees")
-    listing.add_argument("--archived", action="store_true", help="include archived Codex threads")
+    listing.add_argument("--archived", action="store_true", help="include archived Codex and OpenCode sessions")
     listing.add_argument("-n", "--limit", type=positive, default=20, help="rows to show (default 20)")
     listing.add_argument("--color", choices=("auto", "always", "never"), default="auto",
                          help="colour classes and age: auto (when stdout is a terminal and NO_COLOR "

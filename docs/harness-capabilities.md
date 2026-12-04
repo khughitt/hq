@@ -19,7 +19,7 @@ reader, refusal channel, durable runtime or automatic controller wake.
 | agy | Two home/config roots; anchored atomic-save adoption; relay translation; session adapter with store limits |
 | pi | Pinned CLI/RPC runtime and picker extension; native skill discovery |
 | pi-durable | Separate pinned SDK runtime; caller-supplied context and lifecycle |
-| opencode | Declared fact slug and configured home surface; relay server bridge is observational |
+| opencode | Configured home surface, session picker, transcript snapshots and opt-in episodes |
 
 Crush is not currently declared in harnesses.toml. Pi CLI and pi-durable are
 separate fact columns: an SDK recovery guarantee never applies to the CLI merely
@@ -198,6 +198,16 @@ supplies workspace attribution. The archive covers the registry and database
 snapshots, while external files need separate custody. Headless classification
 and actual resume observations remain unknown in the capability facts.
 [Crush picker and reader](sessions.md#crush-registry-protected-reads-and-resume)
+
+## Re-probing OpenCode
+
+For a new CLI version, check `opencode --version`, source-qualified
+`debug paths db` resolution and the semantics of `--standalone --session`.
+Read each supported database through the protected worker. Check native row
+shapes and the archived table and column inventory. Run recovery and resume
+routing fixtures with synthetic data and use separate authority for an actual
+native resume. Treat credentials and account state as outside the transcript
+archive. [OpenCode picker and reader](sessions.md#opencode-database-discovery-and-resume)
 
 ## Re-probing pi
 

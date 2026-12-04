@@ -2,13 +2,13 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from . import agy, claude, codex, crush, pi
+from . import agy, claude, codex, crush, opencode, pi
 from .model import Adapter, Home, Session, SourceError
 
 if TYPE_CHECKING:
     from session_archive.config import SnapshotSource
 
-ADAPTERS: tuple[Adapter, ...] = (claude.ADAPTER, codex.ADAPTER, agy.ADAPTER, pi.ADAPTER, crush.ADAPTER)
+ADAPTERS: tuple[Adapter, ...] = (claude.ADAPTER, codex.ADAPTER, agy.ADAPTER, pi.ADAPTER, crush.ADAPTER, opencode.ADAPTER)
 
 __all__ = [
     "ADAPTERS", "Adapter", "Home", "Session", "SourceError",
