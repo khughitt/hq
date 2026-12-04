@@ -136,13 +136,23 @@ def test_nested_hosted_without_force_refuses(world, target):
     assert world.markers() == []
 
 
-def test_focused_args_are_literal(world):
+@pytest.mark.parametrize(("override", "expected_python"), [
+    (None, "/usr/bin/python3"),
+    ("", "/usr/bin/python3"),
+    ("/alternate Python with 'quotes' $ and */bin/python", "/alternate Python with 'quotes' $ and */bin/python"),
+])
+def test_focused_args_are_literal(world, override, expected_python):
     world.policy(False)
     args = ["a file 'with quotes' $ and *.py", "-k", 'a or "b"', "$HOME"]
-    result = world.run("test-one", *args)
+    env = {"UV_PYTHON": "ambient-python"}
+    if override is not None:
+        env["HQ_TEST_PYTHON"] = override
+    result = world.run("test-one", *args, env=env)
     assert result.returncode == 0, result.stderr
     assert [m["kind"] for m in world.markers()] == ["budget", "runner"]
     runner_argv = world.markers()[-1]["argv"]
+    assert runner_argv[runner_argv.index("--python") + 1] == expected_python
+    assert "--no-python-downloads" in runner_argv[:runner_argv.index("pytest")]
     assert runner_argv[runner_argv.index("pytest") + 1:runner_argv.index("pytest") + 3] == ["-p", "no:httpbin"]
     assert runner_argv[-len(args):] == args
     assert world.rows()[-1]["target"] == "test-one"

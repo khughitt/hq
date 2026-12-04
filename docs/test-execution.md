@@ -24,7 +24,22 @@ starts neither a runner nor host-budget,
 records null outcomes, and supplies no correctness evidence. A hosted would-be
 skip without force is an error, including through nested wrappers.
 
-All test processes use the system Python, pytest 9.2.0 and pytest-xdist 3.8.0.
+Test recipes pin pytest 9.2.0 and pytest-xdist 3.8.0. The full suite uses
+`/usr/bin/python3`. Focused runs also default to `/usr/bin/python3` when
+`HQ_TEST_PYTHON` is unset or empty, even with `UV_PYTHON` set.
+
+Select an installed interpreter for one focused run, for example:
+
+```sh
+HQ_TEST_PYTHON=3.12 just test-one tools/test_test_execution.py -k focused
+```
+
+The focused recipe disables Python downloads. To run offline with `UV_OFFLINE=1`,
+uv needs a warm cache for the pinned test dependencies under the selected Python.
+Pytest imports and subprocesses launched via `sys.executable` use that interpreter.
+Absolute Python launches and fixtures that replace `PATH` can still use the
+system interpreter.
+
 The suite first validates capability facts, then collects all tests under agents/bin,
 .githooks, tools and tests, and executes these two partitions serially:
 
