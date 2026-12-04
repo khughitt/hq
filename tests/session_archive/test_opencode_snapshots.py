@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from harness_evidence import sqlite_store
+from harness_evidence import opencode, sqlite_store
 from session_archive import cli
 from session_archive.testing import write_config
 
@@ -34,6 +34,18 @@ def test_captures_both_transcript_stores_without_native_credentials(home, archiv
             db.execute("INSERT INTO message VALUES ('msg_a', ?, 10, '{\"role\":\"user\"}')", (session,))
             db.execute("INSERT INTO part VALUES ('prt_a', ?, 10, '{\"type\":\"text\",\"text\":\"hello\"}', 'msg_a')",
                        (session,))
+            if name == "opencode.db":
+                db.executescript("""
+                    CREATE TABLE session_v2 AS SELECT id, parent_id, directory, title, time_created,
+                        time_updated, time_archived FROM session;
+                    CREATE TABLE session_message (id, session_id, time_created, data, type, seq);
+                    INSERT INTO session_message VALUES
+                        ('msg_v2', 'ses_release', 11, '{"content":[],"finish":"stop"}', 'assistant', 1);
+                    CREATE TABLE session_part
+                        (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data);
+                    INSERT INTO session_part VALUES
+                        ('msg_v2', 'ses_release', 0, 'text', NULL, 11, 11, '{"type":"text","text":"split assistant"}');
+                """)
             db.commit()
     original = {p.name: p.read_bytes() for p in data.iterdir()}
     rc = cli.main(["capture"])
@@ -48,9 +60,13 @@ def test_captures_both_transcript_stores_without_native_credentials(home, archiv
         with closing(sqlite3.connect(target.as_uri() + "?mode=ro", uri=True)) as db:
             assert db.execute("SELECT id FROM session").fetchall() == [(session,)]
             assert db.execute("SELECT json_extract(data, '$.text') FROM part").fetchall() == [("hello",)]
-            assert db.execute("SELECT name FROM sqlite_schema WHERE type='table' ORDER BY name").fetchall() == [
-                ("message",), ("part",), ("session",),
-            ]
+            tables = {table for table, in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")}
+            expected = {"message", "part", "session"}
+            if name == "opencode.db":
+                expected.update(("session_message", "session_part", "session_v2"))
+                decoded, = opencode.decode_sessions(target)
+                assert [e.text for e in decoded.events if e.kind == "assistant"] == ["split assistant"]
+            assert tables == expected
             assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     assert {p.name: p.read_bytes() for p in data.iterdir()} == original
     assert cli.main(["capture"]) == 0

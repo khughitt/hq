@@ -168,7 +168,7 @@ the protected Linux reader. Inspect an independently copied archived version
 when exploring arbitrary SQL queries.
 
 OpenCode stores cwd and parent identity in `session_v2` or `session` rows.
-The two transcript layouts are ordered `session_message` rows and legacy
+The two transcript layouts are ordered `session_message` and `session_part` rows and legacy
 `message` and `part` rows. Use `hq sessions --harness opencode` for metadata and
 `session-episodes extract --harness opencode --out FILE` for lifecycle evidence.
 Use `show` on the extracted episode or candidate to reopen its database.
@@ -221,7 +221,7 @@ absent finish leaves the outcome unknown.
 In OpenCode, visible root user text is a human candidate by convention. Native
 synthetic and system messages and legacy synthetic text carry no human
 attribution. A native shell tool part links its call and result. Require a
-successful native status and usable result text for task lifecycle evidence.
+recorded zero shell exit and usable result text for automatic lifecycle attribution.
 
 ## Finding the session behind a thing
 

@@ -17,6 +17,8 @@ TRANSCRIPT_COLUMNS = {
     "message": MESSAGE_COLUMNS,
     "part": (*MESSAGE_COLUMNS, ("message_id", "TEXT")),
     "session_message": (*MESSAGE_COLUMNS, ("type", "TEXT"), ("seq", "INTEGER")),
+    "session_part": (("message_id", "TEXT"), ("session_id", "TEXT"), ("ordinal", "INTEGER"),
+                     ("type", "TEXT"), ("data", "TEXT")),
 }
 
 
@@ -48,13 +50,25 @@ def _sessions(conn, tables, session_id):
     return result
 
 
-def _transcript(conn, session):
+def _transcript(conn, session, tables):
     parameters = (session["id"],)
     if session["schema"] == "session_v2":
-        return [dict(row) for row in conn.execute(
+        messages = [dict(row) for row in conn.execute(
             "SELECT id, type, time_created, data FROM session_message WHERE session_id = ? ORDER BY seq, id",
             parameters,
         )]
+        if "session_part" in tables:
+            parts = {}
+            for row in conn.execute(
+                """SELECT message_id, type, data FROM session_part WHERE session_id = ?
+                   ORDER BY message_id, ordinal""",
+                parameters,
+            ):
+                parts.setdefault(row["message_id"], []).append(dict(row))
+            for row in messages:
+                if row["type"] == "assistant" and row["id"] in parts:
+                    row["parts"] = parts[row["id"]]
+        return messages
     messages = [dict(row) for row in conn.execute(
         "SELECT id, time_created, data FROM message WHERE session_id = ? ORDER BY id", parameters,
     )]
@@ -82,7 +96,8 @@ def _snapshot(conn, tables):
             declaration = ", ".join(f"{name} {kind}" for name, kind in columns)
             placeholders = ", ".join("?" for _ in columns)
             dest.execute(f"CREATE TABLE {table} ({declaration})")
-            rows = conn.execute(f"SELECT {_columns(table)} FROM {table} ORDER BY id")
+            order = "message_id, ordinal" if table == "session_part" else "id"
+            rows = conn.execute(f"SELECT {_columns(table)} FROM {table} ORDER BY {order}")
             dest.executemany(f"INSERT INTO {table} VALUES ({placeholders})", rows)
         if dest.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise SQLiteStoreError("format", "OpenCode transcript snapshot integrity check failed")
@@ -96,4 +111,4 @@ def read(conn, operation: str, session_id: str | None):
     sessions = _sessions(conn, tables, session_id)
     if operation == "sessions":
         return sessions
-    return [{"session": row, "messages": _transcript(conn, row)} for row in sessions]
+    return [{"session": row, "messages": _transcript(conn, row, tables)} for row in sessions]

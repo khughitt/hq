@@ -90,7 +90,7 @@ provider credential and account tables, other unrelated tables, and undeclared
 columns. Transcript text and tool payloads remain private data. Use the mapping
 and manifest to verify and copy a snapshot to a private directory for transcript
 recovery. If using episode extraction, give the copied file its original basename.
-Full native restore requires other OpenCode state. Snapshot versions are included
+Externalized media and full native restore require other OpenCode state. Snapshot versions are included
 in the replica and excluded from promote and prune.
 [OpenCode stores and reader](sessions.md#opencode-database-discovery-and-resume)
 

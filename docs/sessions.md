@@ -860,11 +860,13 @@ when it is unset. Coverage reports the database and session counts, missing or
 unreadable inputs, and malformed, unsupported and unknown-origin evidence.
 Unreadable inputs fail extraction before output is written.
 
-OpenCode v2 messages use `session_message.seq` order. Legacy messages and parts
-use their sortable IDs. Visible root user text is a human candidate by
+OpenCode v2 messages use `session_message.seq` order, with `session_part`
+rows read by ordinal before any remaining inline parts. Legacy messages
+and parts use their sortable IDs. Visible root user text is a human candidate by
 convention. Native synthetic and system inputs carry no human attribution.
 The episode reader takes shell input and its result from the same native tool
-part. A missing result or an error never confirms a lifecycle action.
+part. Automatic lifecycle attribution requires a recorded zero shell exit
+and usable result text. Running, interrupted and unknown executions require review.
 References use `opencode:<escaped-session-id>:<escaped-absolute-db-path>#M<escaped-message-id>.<part-index>`.
 The `opencode_evidence_sha256` field binds evidence for the same review commands
 as Crush. The generic OBS reader and index retain their file-store coverage.

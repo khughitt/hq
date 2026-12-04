@@ -64,6 +64,18 @@ def _result_text(state, v2):
     return "\n".join(parts) if parts and all(isinstance(part, str) for part in parts) else None
 
 
+def _shell_error(state) -> bool | None:
+    metadata = state.get("metadata")
+    if not isinstance(metadata, dict):
+        return None
+    if any(metadata.get(key) for key in ("signal", "timeout", "killed", "interrupted")):
+        return True
+    if metadata.get("status") == "running":
+        return None
+    exit_code = metadata.get("exit")
+    return exit_code != 0 if type(exit_code) is int else None
+
+
 def _tool(event, part, v2):
     name = part.get("name" if v2 else "tool")
     provider = part.get("id" if v2 else "callID")
@@ -82,7 +94,12 @@ def _tool(event, part, v2):
     if status not in ("completed", "error"):
         return [call]
     text = _result_text(state, v2)
-    error = (status == "error") if text is not None else None
+    if status == "error":
+        error = True
+    elif text is None:
+        error = None
+    else:
+        error = _shell_error(state) if name in ("bash", "shell") else False
     result = replace(event, kind="tool_result", provider_id=provider, tool=name, text=text or "",
                      error=error, call_position=call.position,
                      at_ms=max(call.at_ms, _time(clock.get("completed" if v2 else "end"), event.at_ms)))
@@ -94,7 +111,15 @@ def _parts(row, data, v2, role):
         return [_object(part["data"]) for part in row["parts"]]
     if role == "user":
         return [{"type": "text", "text": data.get("text")}]
-    return data.get("content")
+    inline = data.get("content")
+    if "parts" not in row:
+        return inline
+    parts = []
+    for record in row["parts"]:
+        part = _object(record["data"])
+        parts.append({**part, "type": record["type"]} if part is not None else None)
+    # Match OpenCode's read order for a message with split rows and later inline writes.
+    return parts + inline if isinstance(inline, list) else parts
 
 
 def _decode_message(row, metadata, v2):

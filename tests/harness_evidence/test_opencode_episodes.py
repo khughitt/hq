@@ -15,8 +15,17 @@ SCRIPT = Path(__file__).resolve().parents[2] / "agents/bin/session-episodes"
 TASK = "hq-000001"
 
 
-@pytest.mark.parametrize("v2", [True, False])
-def test_opencode_episode_reopens_and_refuses_edited_transcript(tmp_path, monkeypatch, capsys, v2):
+@pytest.mark.parametrize(("layout", "execution"), [
+    ("inline", {"exit": 0}),
+    ("parts", {"exit": 0}),
+    ("legacy", {"exit": 0}),
+    ("inline", {"exit": 1}),
+    ("inline", {"status": "running"}),
+    ("inline", {"signal": "SIGTERM"}),
+    ("inline", {}),
+])
+def test_opencode_uses_native_transcript_and_shell_evidence(tmp_path, monkeypatch, capsys, layout, execution):
+    v2 = layout != "legacy"
     if os.environ.get("HQ_CRUSH_TEST_NAMESPACE") != "1":
         monkeypatch.setattr(sqlite_store, "_worker_command", lambda *_: sqlite_store._python_command())
     namespace = runpy.run_path(str(SCRIPT))["main"].__globals__
@@ -32,7 +41,7 @@ def test_opencode_episode_reopens_and_refuses_edited_transcript(tmp_path, monkey
     env = {"HOME": str(tmp_path / "home"), "SESSION_LOGS_OPENCODE": str(store)}
     now = int(time.time() * 1000) - 1000
     result = json.dumps({"id": TASK, "warnings": []})
-    state = {"status": "completed", "input": {"command": f"tasks start {TASK}"}}
+    state = {"status": "completed", "input": {"command": f"tasks start {TASK}"}, "metadata": execution}
     path = store / ("opencode.db" if v2 else "opencode-local.db")
     with closing(sqlite3.connect(path)) as db:
         table = "session_v2" if v2 else "session"
@@ -49,6 +58,18 @@ def test_opencode_episode_reopens_and_refuses_edited_transcript(tmp_path, monkey
                 ]}),
                 ("msg_c", "assistant", {"finish": "stop", "content": [{"type": "text", "text": "Done."}]}),
             ]
+            if layout == "parts":
+                db.execute("""CREATE TABLE session_part
+                            (message_id, session_id, ordinal, type, call_id, time_created, time_updated, data)""")
+                tool = messages[1][2]["content"].pop()
+                parts = [
+                    ("msg_b", 1, "text", {"text": "After call."}),
+                    ("msg_b", 0, "tool", tool),
+                    ("msg_c", 0, "text", {"text": "Before inline text."}),
+                ]
+                db.executemany("INSERT INTO session_part VALUES (?, 'ses_root', ?, ?, NULL, ?, ?, ?)",
+                               [(mid, ordinal, kind, now, now, json.dumps(part))
+                                for mid, ordinal, kind, part in parts])
             db.executemany("INSERT INTO session_message VALUES (?, 'ses_root', ?, ?, ?, ?)",
                            [(mid, now + i, json.dumps(data), kind, i) for i, (mid, kind, data) in enumerate(messages)])
         else:
@@ -73,8 +94,13 @@ def test_opencode_episode_reopens_and_refuses_edited_transcript(tmp_path, monkey
     assert namespace["main"](extract, env) == 0
     stats = json.loads(capsys.readouterr().err)
     assert stats["opencode"]["sessions"] == 1 and stats["opencode"]["absent"] == 1
+    if execution.get("exit") != 0:
+        assert stats["episodes"] == 0
+        assert out.read_text() == ""
+        return
     row = json.loads(out.read_text())
     assert row["source_refs"][0].startswith("opencode:ses_root:")
+    assert row["source_refs"][0].endswith("#Mmsg_b.0")
     assert stats["turns"]["completed"] == 1
     show = ["show", row["id"], "--episodes", str(out)]
     assert namespace["main"](show, env) == 0
