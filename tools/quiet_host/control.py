@@ -2,7 +2,7 @@
 competing work. Only an exact hold-command form counts; anything compound is competing."""
 import re
 import shlex
-from typing import NamedTuple
+from collections import namedtuple
 
 __all__ = ['Call', 'admitted_under_hold', 'classify', 'hold_command']
 
@@ -36,10 +36,8 @@ _CONTROL_TOOLS = {'codex': frozenset({'collaborationwait_agent', 'clocksleep'}),
 _SHELL_TOOLS = {'claude-code': frozenset({'Bash'}), 'codex': frozenset({'Bash'})}
 
 
-class Call(NamedTuple):
-    kind: str                 # 'hold' | 'control' | 'competing'
-    verb: str | None = None   # a hold command's verb
-    request_id: str | None = None
+# kind 'hold' | 'control' | 'competing'; verb and request_id for a hold command.
+Call = namedtuple('Call', 'kind verb request_id', defaults=(None, None))
 
 
 COMPETING = Call('competing')

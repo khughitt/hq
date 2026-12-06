@@ -1,0 +1,129 @@
+"""Test doubles for the quiet-host tests: a fake Relay socket that speaks the documented
+`quiet-host.lookup` frame, a fake registry, and hook-call helpers. Never imported by the
+guard or the verifier."""
+import io
+import json
+import os
+import shutil
+import socket
+import tempfile
+import threading
+import time
+
+U = '73fc91e0-2c05-45a5-a048-1768fb18099b'
+V = '11111111-2222-4333-8444-555555555555'
+HANDLE = {'platform': 'linux', 'host': 'test-host', 'bootId': 'boot-1', 'pid': 4242, 'start': '123456'}
+
+
+class FakeRelay:
+    """A Unix-socket server answering `quiet-host.lookup` per `mode`.
+
+    modes: 'answer' (obligations), 'unknown-op', 'silent', 'mismatch', 'oversize', 'push-first'.
+    `obligations` is a list of (id, expiresAt). `on_answer(request)` runs before each reply."""
+
+    def __init__(self, state_dir: str):
+        self.state_dir = state_dir
+        self.path = os.path.join(state_dir, 'serve.sock')
+        self.mode = 'answer'
+        self.obligations: list[tuple[str, int]] = []
+        self.requests: list[dict] = []
+        self.on_answer = None
+        self._server: socket.socket | None = None
+        self._threads: list[threading.Thread] = []
+        self._stop = threading.Event()
+
+    def start(self):
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(self.path)
+        server.listen(16)
+        server.settimeout(0.05)
+        self._server = server
+        thread = threading.Thread(target=self._serve, daemon=True)
+        thread.start()
+        self._threads.append(thread)
+        return self
+
+    def stop(self):
+        self._stop.set()
+        for thread in self._threads:
+            thread.join(2)
+        if self._server is not None:
+            self._server.close()
+            self._server = None
+        if os.path.exists(self.path):
+            os.unlink(self.path)
+        self._stop.clear()
+        self._threads = []
+
+    def _serve(self):
+        while not self._stop.is_set():
+            try:
+                conn, _ = self._server.accept()
+            except (TimeoutError, OSError):
+                continue
+            threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
+
+    def _handle(self, conn):
+        with conn:
+            data = b''
+            while b'\n' not in data:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    return
+                data += chunk
+            request = json.loads(data.split(b'\n', 1)[0])
+            self.requests.append(request)
+            if self.on_answer:
+                self.on_answer(request)
+            rid = request.get('reqId')
+            if self.mode == 'silent':
+                time.sleep(0.5)
+                return
+            if self.mode == 'oversize':
+                conn.sendall(b'{"pad":"' + b'x' * (65 * 1024) + b'"}\n')
+                return
+            if self.mode == 'unknown-op':
+                reply = {'reqId': rid, 'ok': False, 'error': {'code': 'UNKNOWN_OP', 'message': 'unknown op'}}
+            else:
+                reply = {'reqId': rid + 1 if self.mode == 'mismatch' else rid, 'ok': True,
+                         'obligations': [{'id': i, 'expiresAt': e} for i, e in self.obligations]}
+            if self.mode == 'push-first':
+                conn.sendall(b'{"type":"quiet-host.status","status":{}}\n')
+            conn.sendall(json.dumps(reply).encode() + b'\n')
+
+
+class World:
+    """A short temporary root (Unix socket paths are limited to 108 bytes) with HOME,
+    XDG_STATE_HOME and RELAY_STATE_DIR, a fake registry and a fake Relay."""
+
+    def __init__(self):
+        self.root = tempfile.mkdtemp(prefix='qh-', dir='/tmp')
+        for name in ('home', 'state', 'relay'):
+            os.makedirs(os.path.join(self.root, name))
+        self.env = {'PATH': os.defpath, 'HOME': os.path.join(self.root, 'home'),
+                    'XDG_STATE_HOME': os.path.join(self.root, 'state'),
+                    'RELAY_STATE_DIR': os.path.join(self.root, 'relay')}
+        self.relay = FakeRelay(self.env['RELAY_STATE_DIR'])
+        self.agents: dict[str, dict] = {}
+
+    def register(self, agent_id: str, handle: dict | None = None):
+        self.agents[agent_id] = {'id': agent_id, 'process': dict(handle or HANDLE)}
+        with open(os.path.join(self.env['RELAY_STATE_DIR'], 'agents.json'), 'w') as f:
+            json.dump({'schema': 2, 'generation': U, 'revision': len(self.agents), 'agents': self.agents}, f)
+
+    def close(self):
+        self.relay.stop()
+        shutil.rmtree(self.root, ignore_errors=True)
+
+
+def fire(guard_main, env, harness: str, event: str, payload: dict):
+    """Run one hook call through `guard_main`; the parsed output or None, and stderr."""
+    out, err = io.StringIO(), io.StringIO()
+    code = guard_main(['--harness', harness, event], io.BytesIO(json.dumps(payload).encode()), out, err, env)
+    assert code == 0
+    text = out.getvalue().strip()
+    return (json.loads(text) if text else None), err.getvalue()
+
+
+def denied(output) -> bool:
+    return bool(output) and output.get('hookSpecificOutput', {}).get('permissionDecision') == 'deny'

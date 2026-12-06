@@ -1,0 +1,421 @@
+"""The quiet-host guard: a fresh Relay lookup before each competing start, failing open."""
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from quiet_host import guard, relay_socket, store
+from quiet_host.testing import HANDLE, U, V, World, denied, fire
+
+TOOLS = Path(__file__).resolve().parent
+FAR = 4_000_000_000_000
+ROOT = 'claude-code:s1'
+
+
+class Clock:
+    def __init__(self):
+        self.t = 1_800_000_000_000
+
+    def __call__(self):
+        return self.t
+
+    def tick(self, ms=1000):
+        self.t += ms
+
+
+@pytest.fixture
+def world(monkeypatch):
+    w = World()
+    w.relay.start()
+    w.register(ROOT)
+    clock = Clock()
+    monkeypatch.setattr(guard, 'now_ms', clock)
+    w.clock = clock
+    yield w
+    w.close()
+
+
+def call(w, event, harness='claude-code', **payload):
+    base = {'session_id': 's1', 'hook_event_name': event}
+    base.update(payload)
+    output, _ = fire(guard.main, w.env, harness, event, base)
+    w.clock.tick()
+    return output
+
+
+def bash(w, command, tool_use_id='t1', **extra):
+    return call(w, 'PreToolUse', tool_name='Bash', tool_input={'command': command}, tool_use_id=tool_use_id, **extra)
+
+
+def record(w, key=ROOT):
+    return store.read_binding(w.env, key)
+
+
+def hold(w, *pairs):
+    w.relay.obligations = list(pairs)
+
+
+# relay_socket.lookup
+
+def test_lookup_known_filters_expired(world):
+    hold(world, (U, FAR), (V, 1000))
+    result = relay_socket.lookup(ROOT, world.env, 2000)
+    assert result.state == 'known'
+    assert result.obligations == ((U, FAR),)
+    assert world.relay.requests[-1] == {'reqId': world.relay.requests[-1]['reqId'], 'op': 'quiet-host.lookup',
+                                        'agentId': ROOT}
+
+
+@pytest.mark.parametrize('mode', ['absent', 'refused', 'silent', 'unknown-op', 'mismatch', 'oversize'])
+def test_lookup_unknown_cases(world, mode):
+    if mode in ('absent', 'refused'):
+        world.relay.stop()
+        if mode == 'refused':
+            import socket
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.bind(world.relay.path)
+            s.close()   # the file stays; nothing listens
+    else:
+        world.relay.mode = mode
+    hold(world, (U, FAR))
+    started = time.monotonic()
+    result = relay_socket.lookup(ROOT, world.env, 1000)
+    assert time.monotonic() - started < 0.35
+    assert result.state == 'unknown' and result.obligations == () and result.reason
+
+
+def test_lookup_skips_pushes(world):
+    world.relay.mode = 'push-first'
+    hold(world, (U, FAR))
+    assert relay_socket.lookup(ROOT, world.env, 1000).obligations == ((U, FAR),)
+
+
+def test_registry_process(world):
+    assert relay_socket.registry_process(ROOT, world.env) == HANDLE
+    assert relay_socket.registry_process('codex:none', world.env) is None
+    os.unlink(os.path.join(world.env['RELAY_STATE_DIR'], 'agents.json'))
+    assert relay_socket.registry_process(ROOT, world.env) is None
+
+
+def test_state_dir_resolution():
+    assert relay_socket.state_dir({'RELAY_STATE_DIR': '/r', 'XDG_STATE_HOME': '/x', 'HOME': '/h'}) == '/r'
+    assert relay_socket.state_dir({'XDG_STATE_HOME': '/x', 'HOME': '/h'}) == '/x/relay'
+    assert relay_socket.state_dir({'HOME': '/h'}) == '/h/.local/state/relay'
+
+
+# the guard
+
+def test_guard_allows_when_socket_absent(world):
+    world.relay.stop()
+    assert bash(world, 'pytest') is None
+    assert record(world).lastLookup == 'unknown'
+
+
+def test_guard_allows_on_unknown_op_error(world):
+    world.relay.mode = 'unknown-op'
+    hold(world, (U, FAR))
+    assert bash(world, 'pytest') is None
+
+
+def test_guard_refuses_competing_under_hold(world):
+    hold(world, (U, FAR))
+    output = bash(world, 'pytest')
+    assert denied(output)
+    reason = output['hookSpecificOutput']['permissionDecisionReason']
+    assert reason.startswith(f'A quiet-host hold ({U}) is active on this host until ')
+    assert f'hq quiesce wait {U}' in reason
+    rec = record(world)
+    assert rec.requests[U]['refused'] is not None
+    assert rec.inFlight == {}
+
+
+def test_guard_admits_wait_under_hold(world):
+    hold(world, (U, FAR))
+    assert bash(world, f'hq quiesce wait {U}') is None
+    assert record(world).inFlight == {}
+
+
+def test_guard_refuses_wait_for_other_request(world):
+    hold(world, (U, FAR))
+    assert denied(bash(world, f'hq quiesce wait {V}'))
+
+
+def test_claude_subagent_call_refused_under_root(world):
+    assert bash(world, 'make', tool_use_id='sub-1', agent_id='a1') is None
+    assert record(world).inFlight['sub-1']['agent'] == 'a1'
+    hold(world, (U, FAR))
+    assert denied(bash(world, 'pytest', tool_use_id='sub-2', agent_id='a1'))
+    assert world.relay.requests[-1]['agentId'] == ROOT
+    assert set(record(world).inFlight) == {'sub-1'}
+
+
+def test_codex_worker_keyed_by_agent_id(world):
+    world.register('codex:w1')
+    hold(world, (U, FAR))
+    out = call(world, 'PreToolUse', harness='codex', session_id='r1', agent_id='w1', tool_name='Bash',
+               tool_input={'command': 'pytest'}, tool_use_id='c1')
+    assert denied(out)
+    assert world.relay.requests[-1]['agentId'] == 'codex:w1'
+    assert record(world, 'codex:w1').process == HANDLE
+
+
+def test_guard_never_caches_positive(world):
+    hold(world, (U, FAR))
+    assert denied(bash(world, 'pytest'))
+    hold(world)
+    assert bash(world, 'pytest', tool_use_id='t2') is None
+    assert len(world.relay.requests) == 2
+
+
+def refuse_then_close(w):
+    hold(w, (U, FAR))
+    assert denied(bash(w, 'pytest'))
+    hold(w)
+
+
+def test_discharge_then_prior_work_continuation(world):
+    refuse_then_close(world)
+    assert bash(world, 'pytest', tool_use_id='t2') is None
+    req = record(world).requests[U]
+    assert req['discharged'] is not None and req['continued'] == 'prior-work'
+
+
+def test_prompt_between_close_and_start(world):
+    refuse_then_close(world)
+    call(world, 'UserPromptSubmit', prompt='carry on')
+    assert bash(world, 'pytest', tool_use_id='t2') is None
+    assert record(world).requests[U]['continued'] == 'after-prompt'
+
+
+def test_continuation_latched_at_first_start(world):
+    refuse_then_close(world)
+    bash(world, 'pytest', tool_use_id='t2')
+    for i in range(5):
+        call(world, 'UserPromptSubmit', prompt=f'next {i}')
+        bash(world, 'ls', tool_use_id=f'x{i}')
+    assert record(world).requests[U]['continued'] == 'prior-work'
+
+
+def test_unknown_prompt_latches_unknown(world):
+    hold(world, (U, FAR))
+    assert denied(bash(world, 'pytest'))
+    world.relay.stop()
+    call(world, 'UserPromptSubmit', prompt='hello')
+    world.relay.start()
+    hold(world)
+    bash(world, 'pytest', tool_use_id='t2')
+    assert record(world).requests[U]['continued'] == 'unknown'
+
+
+def test_hold_commands_after_close_not_admitted(world):
+    refuse_then_close(world)
+    for command in (f'hq quiesce wait {U}', f'relay quiet-host received {U}', f'hq quiesce status {U}'):
+        assert bash(world, command) is None
+    req = record(world).requests[U]
+    assert req['discharged'] is not None and req['continued'] is None
+    assert record(world).inFlight == {}
+
+
+def test_refusal_records_every_obligation(world):
+    hold(world, (V, FAR + 5), (U, FAR))
+    output = bash(world, 'pytest')
+    assert f'({U})' in output['hookSpecificOutput']['permissionDecisionReason']
+    rec = record(world)
+    assert rec.requests[U]['refused'] is not None and rec.requests[V]['refused'] is not None
+
+
+def test_lookup_state_recorded(world):
+    world.relay.stop()
+    bash(world, 'pytest')
+    assert record(world).lastLookup == 'unknown'
+    world.relay.start()
+    bash(world, 'pytest', tool_use_id='t2')
+    assert record(world).lastLookup == 'known'
+
+
+def test_background_wait_sets_stop_with_wait(world):
+    hold(world, (U, FAR))
+    bash(world, f'hq quiesce wait {U}')
+    call(world, 'Stop')
+    assert record(world).stopWithWait is True
+    call(world, 'UserPromptSubmit', prompt='hi')
+    call(world, 'Stop')
+    assert record(world).stopWithWait is False
+
+
+def test_denied_by_other_hook_clears_on_stop(world):
+    bash(world, 'pytest', tool_use_id='r1')
+    bash(world, 'make', tool_use_id='s1', agent_id='a1')
+    assert set(record(world).inFlight) == {'r1', 's1'}
+    call(world, 'SubagentStop', agent_id='a1', agent_type='general')
+    assert set(record(world).inFlight) == {'r1'}
+    call(world, 'Stop')
+    assert record(world).inFlight == {}
+    bash(world, 'pytest', tool_use_id='r2')
+    call(world, 'UserPromptSubmit', prompt='next')
+    assert record(world).inFlight == {}
+
+
+def test_post_tool_use_clears_call(world):
+    bash(world, 'pytest', tool_use_id='r1')
+    call(world, 'PostToolUse', tool_name='Bash', tool_use_id='r1')
+    assert record(world).inFlight == {}
+    bash(world, 'pytest', tool_use_id='r2')
+    call(world, 'PostToolUseFailure', tool_name='Bash', tool_use_id='r2')
+    assert record(world).inFlight == {}
+
+
+def test_attempt_recorded_before_lookup(world):
+    seen = []
+    world.relay.on_answer = lambda request: seen.append(dict(store.read_binding(world.env, ROOT).inFlight))
+    bash(world, 'pytest', tool_use_id='r1')
+    assert 'r1' in seen[-1]
+
+
+def test_new_incarnation_resets_record(world):
+    hold(world, (U, FAR))
+    assert denied(bash(world, 'pytest'))
+    world.register(ROOT, dict(HANDLE, pid=5555))
+    hold(world)
+    call(world, 'SessionStart', source='resume')
+    rec = record(world)
+    assert rec.process['pid'] == 5555
+    assert rec.requests == {}
+
+
+def test_prompt_never_blocked(world):
+    hold(world, (U, FAR))
+    out = call(world, 'UserPromptSubmit', prompt='do the thing')
+    assert out['hookSpecificOutput']['hookEventName'] == 'UserPromptSubmit'
+    assert U in out['hookSpecificOutput']['additionalContext']
+    assert 'decision' not in out and not denied(out)
+
+
+def test_session_start_notice(world):
+    hold(world, (U, FAR))
+    out = call(world, 'SessionStart', source='startup')
+    assert out['hookSpecificOutput']['hookEventName'] == 'SessionStart'
+    assert U in out['hookSpecificOutput']['additionalContext']
+    assert U in record(world).requests
+
+
+def test_session_start_payload_read_directly(world, monkeypatch):
+    from turn_pause import adapters
+
+    def boom(*args, **kwargs):
+        raise AssertionError('normalize must not be called')
+
+    monkeypatch.setattr(adapters, 'normalize', boom)
+    assert call(world, 'SessionStart', source='startup') is None
+    assert record(world).process == HANDLE
+
+
+def test_guard_crash_allows(world, monkeypatch):
+    hold(world, (U, FAR))
+
+    def boom(*args, **kwargs):
+        raise RuntimeError('broken')
+
+    monkeypatch.setattr(guard, 'handle', boom)
+    output, err = fire(guard.main, world.env, 'claude-code', 'PreToolUse',
+                       {'session_id': 's1', 'tool_name': 'Bash', 'tool_input': {'command': 'x'}})
+    assert output is None and 'broken' in err and err.count('\n') == 1
+
+
+def test_guard_bad_payload_allows(world):
+    import io
+    out, err = io.StringIO(), io.StringIO()
+    assert guard.main(['--harness', 'claude-code', 'PreToolUse'], io.BytesIO(b'{not json'), out, err, world.env) == 0
+    assert out.getvalue() == '' and err.getvalue()
+
+
+def launcher_env(w):
+    return {'PATH': os.defpath, 'HOME': w.env['HOME'], 'XDG_STATE_HOME': w.env['XDG_STATE_HOME'],
+            'RELAY_STATE_DIR': w.env['RELAY_STATE_DIR']}
+
+
+def test_launcher_refuses_under_hold(world):
+    hold(world, (U, FAR))
+    payload = b'{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"pytest"},"tool_use_id":"t"}'
+    out = subprocess.run([str(TOOLS / 'quiet-host-guard'), '--harness', 'claude-code', 'PreToolUse'],
+                         input=payload, capture_output=True, env=launcher_env(world))
+    assert out.returncode == 0 and b'"deny"' in out.stdout
+
+
+def test_launcher_import_failure_allows(world, tmp_path):
+    fake = tmp_path / 'tools'
+    fake.mkdir()
+    (fake / 'quiet-host-guard').write_text((TOOLS / 'quiet-host-guard').read_text())
+    (fake / 'quiet_host').mkdir()
+    (fake / 'quiet_host' / '__init__.py').write_text('raise ImportError("half installed")\n')
+    out = subprocess.run([sys.executable, '-S', str(fake / 'quiet-host-guard'), '--harness', 'claude-code',
+                          'PreToolUse'], input=b'{}', capture_output=True, env=launcher_env(world))
+    assert out.returncode == 0 and out.stdout == b'' and b'half installed' in out.stderr
+
+
+def test_guard_import_set(world):
+    out = subprocess.run([sys.executable, '-S', '-X', 'importtime', str(TOOLS / 'quiet-host-guard'),
+                          '--harness', 'claude-code', 'PreToolUse'],
+                         input=b'{"session_id":"s1","tool_name":"Read","tool_input":{},"tool_use_id":"t"}',
+                         capture_output=True, env=launcher_env(world))
+    assert out.returncode == 0
+    imported = {line.split('|')[-1].strip() for line in out.stderr.decode().splitlines() if 'import time:' in line}
+    forbidden = {'json', 'subprocess', 'tomllib', 'dataclasses', 'hashlib', 'turn_pause.hook', 'turn_pause.engine',
+                 'turn_pause.state', 'quiet_host.verifier', 'quiet_host.coverage', 'quiet_host.process', 'typing'}
+    assert not imported & forbidden, imported & forbidden
+
+
+def test_store_bounds(world):
+    for i in range(store.BINDING_LIMIT):
+        assert store.update(world.env, f'codex:k{i}', lambda b: None, guard.now_ms()) is not None
+    assert store.update(world.env, ROOT, lambda b: None, guard.now_ms()) is None
+    hold(world, (U, FAR))
+    assert denied(bash(world, 'pytest'))   # the store is full: the guard still refuses
+
+
+def test_store_in_flight_overflow(world):
+    for i in range(store.IN_FLIGHT_LIMIT + 1):
+        bash(world, 'pytest', tool_use_id=f'c{i}')
+    rec = record(world)
+    assert len(rec.inFlight) == store.IN_FLIGHT_LIMIT and rec.overflow is True
+    for name in list(rec.inFlight):
+        call(world, 'PostToolUse', tool_name='Bash', tool_use_id=name)
+    assert record(world).overflow is False
+
+
+def test_store_prunes_idle_records(world):
+    store.update(world.env, 'codex:old', lambda b: None, guard.now_ms())
+    path = store.binding_path(world.env, 'codex:old')
+    old = time.time() - 8 * 86400
+    os.utime(path, (old, old))
+    store.update(world.env, ROOT, lambda b: None, guard.now_ms())
+    assert not os.path.exists(path)
+
+
+def test_binding_keys():
+    assert store.binding_key('claude-code', {'session_id': 's', 'agent_id': 'a'}) == 'claude-code:s'
+    assert store.binding_key('codex', {'session_id': 's', 'agent_id': 'w'}) == 'codex:w'
+    assert store.binding_key('codex', {'session_id': 's'}) == 'codex:s'
+    with pytest.raises(ValueError):
+        store.binding_key('pi', {'session_id': 's'})
+
+
+def test_no_tasks_invocation(world, tmp_path):
+    stub = tmp_path / 'bin'
+    stub.mkdir()
+    marker = tmp_path / 'ran'
+    (stub / 'tasks').write_text(f'#!/bin/sh\ntouch {marker}\nexit 1\n')
+    (stub / 'tasks').chmod(0o755)
+    env = dict(launcher_env(world), PATH=f'{stub}:{os.defpath}')
+    hold(world, (U, FAR))
+    for event, payload in (('SessionStart', {}), ('UserPromptSubmit', {'prompt': 'x'}),
+                           ('PreToolUse', {'tool_name': 'Bash', 'tool_input': {'command': 'pytest'}}),
+                           ('PostToolUse', {'tool_use_id': 't'}), ('Stop', {}), ('SubagentStop', {'agent_id': 'a'})):
+        body = dict({'session_id': 's1', 'hook_event_name': event, 'tool_use_id': 't'}, **payload)
+        import json
+        subprocess.run([str(TOOLS / 'quiet-host-guard'), '--harness', 'claude-code', event],
+                       input=json.dumps(body).encode(), capture_output=True, env=env, check=True)
+    assert not marker.exists()
