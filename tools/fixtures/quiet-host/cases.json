@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "hqRevision": "bec40f23edd187e8caad8c467662303d2421d70d",
+  "cases": [
+    {"id":"Q01","input":"covered-fenced-and-drained","guard":"hold","verdict":"all quiet","row":"quiet"},
+    {"id":"Q02","input":"test-still-running","guard":"hold","verdict":"not quiet","row":"busy"},
+    {"id":"Q03","input":"idle-root-with-running-child","guard":"hold","verdict":"not quiet","row":"busy"},
+    {"id":"Q04","input":"two-known-control-waits","guard":"hold","verdict":"all quiet","row":"quiet"},
+    {"id":"Q05","input":"missing-process-inventory","guard":"hold","verdict":"quiet except unverifiable","row":"unverifiable"},
+    {"id":"Q06","input":"covered-entrant-first-lookup","guard":"hold","verdict":"all quiet","row":"quiet"},
+    {"id":"Q07","input":"uncovered-entrant-first-lookup","guard":"hold","verdict":"quiet except unverifiable","row":"unverifiable"},
+    {"id":"Q08","input":"admitted-prior-work-after-wait","guard":"admit","verdict":"released","row":"continued"},
+    {"id":"Q09","input":"another-hold-remains","guard":"hold","verdict":"released","row":"released with continuation withheld"},
+    {"id":"Q10","input":"turn-ended-without-wait","guard":"admit","verdict":"released","row":"needs a prompt"},
+    {"id":"Q11","input":"expiry-and-service-recovery","guard":"admit","verdict":"released","row":"nothing owed"},
+    {"id":"Q12","input":"close-races-refresh","guard":"admit","verdict":"released","row":"nothing owed"},
+    {"id":"Q13","input":"exempt-run-refused","guard":"admit","verdict":"released","row":"nothing owed"},
+    {"id":"Q14","input":"expiry-extended","guard":"hold","verdict":"all quiet","row":"quiet"},
+    {"id":"Q15","input":"receipt-after-release","guard":"admit","verdict":"released","row":"no action seen yet"},
+    {"id":"Q16","input":"lookup-outage-then-recovery","guard":"unknown permits start","verdict":"all quiet","row":"quiet"},
+    {"id":"Q17","input":"dead-parent-and-independent-live-child","guard":"hold","verdict":"all quiet","row":"gone"},
+    {"id":"Q18","input":"close-between-wait-slices","guard":"admit","verdict":"released","row":"no action seen yet"},
+    {"id":"Q19","input":"verifier-lost-and-replaced","guard":"hold","verdict":"all quiet","row":"quiet"},
+    {"id":"deny-open","input":"policy-denies-open","guard":"admit","verdict":"refused","row":null},
+    {"id":"deny-exempt-extension","input":"designated-exempt-tries-extend","guard":"hold","verdict":"all quiet","row":"quiet"},
+    {"id":"reconcile-entrant","input":"member-before-its-first-lookup","guard":"hold","verdict":"quiet except unverifiable","row":"unverifiable"}
+  ]
+}
