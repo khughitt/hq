@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 CHECKOUT = Path(__file__).resolve().parents[1]
-EXAMPLES = ("claude/settings.json", "codex/config.toml", "agy/settings.json", "pi/settings.json", "hook-routes.toml")
+EXAMPLES = ("claude/settings.json", "codex/config.toml", "agy/settings.json", "pi/settings.json", "hook-routes.toml",
+            "quiet-host-coverage.toml")
 OUTPUTS = ("harnesses/claude/settings.json", "harnesses/codex/hooks.json", "harnesses/agy/hooks.json")
 CODEX_HOME = "." + "codex"
 

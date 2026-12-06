@@ -20,6 +20,9 @@ USAGE = 'quiet-host-guard --harness claude-code|codex EVENT < native hook payloa
 EVENTS = frozenset({'PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'Stop', 'SubagentStop', 'UserPromptSubmit',
                     'SessionStart'})
 PAYLOAD_LIMIT = 1024 * 1024
+TOOLS_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+COVERAGE_PATH = os.path.join(os.path.dirname(TOOLS_DIR), 'local', 'harnesses', 'quiet-host-coverage.toml')
+PROC = '/proc'
 
 
 def now_ms() -> int:
@@ -128,8 +131,10 @@ def handle(harness: str, event: str, payload: dict, env, now: int) -> dict | Non
                 record.lastStopAt = now
                 record.stopWithWait = record.waitInTurn
                 record.waitInTurn = False
-        store.update(env, key, stopped, now)
-        return None
+        record = store.update(env, key, stopped, now)
+        if event != 'Stop' or record is None or payload.get('stop_hook_active') is not False:
+            return None
+        return _backstop(harness, key, record, env, now)
     result = relay_socket.lookup(key, env, now)
     if event == 'UserPromptSubmit':
         prompt = payload.get('prompt')
@@ -195,3 +200,21 @@ def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent) -
             _latch(record, now)
     store.update(env, key, admitted, now)
     return None
+
+
+def _backstop(harness: str, key: str, record: store.Binding, env, now: int) -> dict | None:
+    """Ruling 7: block one natural Stop of a session refused under a still-active hold that
+    is not waiting for it, only where qualification enables it (off in the seed)."""
+    pending = {rid for rid, entry in record.requests.items()
+               if entry['refused'] is not None and entry['discharged'] is None}
+    if not pending or record.process is None:
+        return None
+    from . import coverage, process
+    entry = coverage.load(COVERAGE_PATH).get(harness)
+    if entry is None or not entry.stop_backstop:
+        return None
+    held = sorted((pair for pair in relay_socket.lookup(key, env, now).obligations if pair[0] in pending),
+                  key=lambda pair: (pair[1], pair[0]))
+    if not held or any(process.has_wait(record.process, rid, PROC) for rid, _ in held):
+        return None
+    return {'decision': 'block', 'reason': text.stop_reason(harness, held[0][0], held[0][1])}

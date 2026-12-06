@@ -127,3 +127,29 @@ def fire(guard_main, env, harness: str, event: str, payload: dict):
 
 def denied(output) -> bool:
     return bool(output) and output.get('hookSpecificOutput', {}).get('permissionDecision') == 'deny'
+
+
+class FakeProc:
+    """A /proc tree: hostname, boot id, and per-pid stat and cmdline files."""
+
+    def __init__(self, root: str, host: str = 'test-host', boot: str = 'boot-1'):
+        self.root = root
+        os.makedirs(os.path.join(root, 'sys', 'kernel', 'random'), exist_ok=True)
+        with open(os.path.join(root, 'sys', 'kernel', 'hostname'), 'w') as f:
+            f.write(host + '\n')
+        with open(os.path.join(root, 'sys', 'kernel', 'random', 'boot_id'), 'w') as f:
+            f.write(boot + '\n')
+
+    def add(self, pid: int, ppid: int, argv: list[str], start: str = '1000', state: str = 'S') -> dict:
+        directory = os.path.join(self.root, str(pid))
+        os.makedirs(directory, exist_ok=True)
+        comm = os.path.basename(argv[0])[:15] if argv else 'x'
+        fields = [state, str(ppid)] + ['0'] * 17 + [start] + ['0'] * 30
+        with open(os.path.join(directory, 'stat'), 'w') as f:
+            f.write(f'{pid} ({comm}) ' + ' '.join(fields) + '\n')
+        with open(os.path.join(directory, 'cmdline'), 'wb') as f:
+            f.write(b''.join(a.encode() + b'\0' for a in argv))
+        return {'platform': 'linux', 'host': 'test-host', 'bootId': 'boot-1', 'pid': pid, 'start': start}
+
+    def remove(self, pid: int) -> None:
+        shutil.rmtree(os.path.join(self.root, str(pid)))

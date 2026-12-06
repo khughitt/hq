@@ -1,7 +1,7 @@
 """The refusal and notice copy a held session reads (the procedure until Lore teaches it)."""
 import time
 
-__all__ = ['notice', 'refusal']
+__all__ = ['notice', 'refusal', 'stop_reason']
 
 
 def _expiry(ms: int) -> str:
@@ -35,3 +35,9 @@ def notice(harness: str, request_ids: list[str], expires_at_ms: int) -> str:
             'Tool calls that start work will be refused; do not start new work. '
             'Let commands and child agents that are already running finish; do not stop them. '
             f'Then wait for release: {_wait_instruction(harness, request_ids[0])}')
+
+
+def stop_reason(harness: str, request_id: str, expires_at_ms: int) -> str:
+    return (f'A quiet-host hold ({request_id}) is still active on this host until {_expiry(expires_at_ms)}, '
+            'and this session was refused under it without waiting. Do not start other work. '
+            f'Wait for release: {_wait_instruction(harness, request_id)}')

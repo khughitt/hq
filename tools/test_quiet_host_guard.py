@@ -419,3 +419,61 @@ def test_no_tasks_invocation(world, tmp_path):
         subprocess.run([str(TOOLS / 'quiet-host-guard'), '--harness', 'claude-code', event],
                        input=json.dumps(body).encode(), capture_output=True, env=env, check=True)
     assert not marker.exists()
+
+
+# the Stop backstop (ruling 7): coded but off unless qualification enables it
+
+BACKSTOP = '''[claude-code]
+version = "2.1.0"
+mode = "interactive"
+configuration = "c"
+covered = true
+gaps = []
+stop_backstop = {on}
+resident = []
+'''
+
+
+@pytest.fixture
+def backstop(world, tmp_path, monkeypatch):
+    from quiet_host.testing import FakeProc
+    path = tmp_path / 'coverage.toml'
+    path.write_text(BACKSTOP.format(on='true'))
+    monkeypatch.setattr(guard, 'COVERAGE_PATH', str(path))
+    fake = FakeProc(str(tmp_path / 'proc'))
+    fake.add(HANDLE['pid'], 1, ['claude'], start=HANDLE['start'])
+    monkeypatch.setattr(guard, 'PROC', fake.root)
+    world.coverage, world.proc = path, fake
+    hold(world, (U, FAR))
+    assert denied(bash(world, 'pytest'))
+    return world
+
+
+def test_stop_backstop_blocks_when_enabled(backstop):
+    out = call(backstop, 'Stop', stop_hook_active=False)
+    assert out['decision'] == 'block' and f'hq quiesce wait {U}' in out['reason']
+
+
+def test_stop_backstop_off_by_default(backstop):
+    backstop.coverage.write_text(BACKSTOP.format(on='false'))
+    assert call(backstop, 'Stop', stop_hook_active=False) is None
+
+
+def test_stop_backstop_never_blocks_a_retry(backstop):
+    assert call(backstop, 'Stop', stop_hook_active=True) is None
+
+
+def test_stop_backstop_lets_a_waiting_session_stop(backstop):
+    backstop.proc.add(4300, HANDLE['pid'], ['node', 'relay.js', 'quiet-host', 'wait', U])
+    assert call(backstop, 'Stop', stop_hook_active=False) is None
+
+
+def test_stop_backstop_after_release(backstop):
+    hold(backstop)
+    assert call(backstop, 'Stop', stop_hook_active=False) is None
+
+
+def test_stop_backstop_missing_coverage_allows(backstop, tmp_path, monkeypatch):
+    monkeypatch.setattr(guard, 'COVERAGE_PATH', str(tmp_path / 'absent.toml'))
+    out, err = fire(guard.main, backstop.env, 'claude-code', 'Stop', {'session_id': 's1', 'stop_hook_active': False})
+    assert out is None and 'absent.toml' in err
