@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""quiet-host-relay-smoke: run HQ's quiet-host side against Relay's own code, isolated.
+
+    quiet-host-relay-smoke --relay-tree DIR [--replies FILE]
+
+DIR holds a Relay tree extracted read-only (`git -C <relay> archive <commit> | tar -x -C DIR`)
+with DIR/node_modules/jsonc-parser linked from an installed relay. Everything runs under a
+temporary HOME, XDG_STATE_HOME and RELAY_STATE_DIR: a `relay serve` started here with
+RELAY_HOLD_VERIFIER pointing at HQ's verifier, a registry holding one live member (a
+process this tool starts), the `hq quiesce` verbs, the guard and timed socket lookups.
+Every process it starts is reaped on exit. Relay's CLI treats a caller inside an agent
+session as that session, so the local-user calls run detached from this process tree.
+
+With --replies, it also passes each recorded verifier exchange (JSON lines of
+{"request", "reply"}, as the fixture tests write under QUIET_HOST_REPLY_LOG) through
+Relay's own reply validators. Exits nonzero on any failed check. docs/quiet-host.md.
+"""
+import argparse
+import json
+import os
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+TOOLS = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, TOOLS)
+
+from quiet_host import relay_socket  # noqa: E402
+
+MEMBER = 'claude-code:smoke-session'
+COVERAGE = '''[claude-code]
+version = "smoke"
+mode = "interactive"
+configuration = "smoke"
+covered = true
+gaps = []
+stop_backstop = false
+resident = []
+
+[codex]
+version = "smoke"
+mode = "interactive"
+configuration = "smoke"
+covered = false
+gaps = ["exec, write_stdin and wait run without hooks (hook-unhooked-tools, 0.166.0)"]
+stop_backstop = false
+resident = []
+'''
+# A member that holds one child until SIGUSR1, then idles until SIGTERM.
+MEMBER_SCRIPT = '''
+import signal, subprocess, time
+child = subprocess.Popen(['sleep', '900'])
+def drop(*_):
+    child.kill(); child.wait()
+signal.signal(signal.SIGUSR1, drop)
+signal.signal(signal.SIGTERM, lambda *_: (child.kill(), exit(0)))
+while True:
+    time.sleep(1)
+'''
+VALIDATOR = '''
+import { readFileSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
+const [holdPath, repliesPath] = process.argv.slice(2);
+const { holdFields, holdExemption, validObservation, validCoverage } = await import(holdPath);
+let ok = 0, bad = 0;
+for (const line of readFileSync(repliesPath, 'utf8').split('\\n').filter(Boolean)) {
+  const { request, reply, exemption } = JSON.parse(line);
+  if (exemption !== undefined) {
+    try { holdExemption(exemption); ok++; } catch { bad++; console.log('INVALID ' + line.slice(0, 400)); }
+    continue;
+  }
+  let valid = isDeepStrictEqual(reply.request, request);
+  if (request.call === 'authorize') valid &&= holdFields(reply, 'request authorized') && typeof reply.authorized === 'boolean';
+  else if (request.call === 'coverage') valid &&= holdFields(reply, 'request coverage') && validCoverage(reply.coverage);
+  else valid &&= holdFields(reply, 'request observation') && validObservation(reply.observation);
+  if (valid) ok++; else { bad++; console.log('INVALID ' + line.slice(0, 400)); }
+}
+console.log(JSON.stringify({ ok, bad }));
+process.exit(bad ? 1 : 0);
+'''
+
+
+class Smoke:
+    def __init__(self, tree: str):
+        self.tree = os.path.realpath(tree)
+        self.root = tempfile.mkdtemp(prefix='qhs-', dir='/tmp')   # Unix socket paths are limited to 108 bytes
+        self.children: list[subprocess.Popen] = []
+        self.detached: list[int] = []
+        self.failures = 0
+        for name in ('home', 'state', 'config', 'relay', 'run'):
+            os.makedirs(os.path.join(self.root, name), mode=0o700)
+        self.env = {'PATH': os.environ.get('PATH', os.defpath), 'LANG': 'C.UTF-8',
+                    'HOME': self.path('home'), 'XDG_STATE_HOME': self.path('state'),
+                    'XDG_CONFIG_HOME': self.path('config'), 'RELAY_STATE_DIR': self.path('relay'),
+                    'HQ_RELAY': self.path('relay-cli')}
+        self.coverage = self.path('coverage.toml')
+        with open(self.coverage, 'w') as f:
+            f.write(COVERAGE)
+        self.script('relay-cli', f'#!/bin/sh\nexec node {self.tree}/bin/relay.js "$@"\n')
+        self.script('verifier', '#!/usr/bin/env -S python3 -S\n'
+                    f'import os, sys; sys.path.insert(0, {TOOLS!r}); from quiet_host.verifier import main\n'
+                    f'sys.exit(main(sys.stdin, sys.stdout, {self.coverage!r}, os.environ))\n')
+
+    def path(self, *parts):
+        return os.path.join(self.root, *parts)
+
+    def script(self, name, text):
+        with open(self.path(name), 'w') as f:
+            f.write(text)
+        os.chmod(self.path(name), 0o755)
+
+    def check(self, label, ok, detail=''):
+        print(f'{"PASS" if ok else "FAIL"} {label}' + (f': {detail}' if detail and not ok else ''), flush=True)
+        if not ok:
+            self.failures += 1
+        return ok
+
+    def cleanup(self):
+        for pid in self.detached:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        for child in reversed(self.children):
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+                child.wait(5)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def start(self, argv, env, log):
+        child = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=open(log, 'w'),
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+        self.children.append(child)
+        return child
+
+    def outside(self, argv, timeout=30):
+        """Run argv detached from this process tree (reparented to the user's init), so
+        Relay's CLI resolves the caller as the local user; (rc, stdout, stderr)."""
+        tag = uuid.uuid4().hex
+        out, err, rc, pidfile = (self.path('run', f'{tag}.{k}') for k in ('out', 'err', 'rc', 'pid'))
+        pid = os.fork()
+        if pid == 0:
+            try:
+                os.setsid()
+                if os.fork():
+                    os._exit(0)
+                with open(pidfile, 'w') as f:
+                    f.write(str(os.getpid()))
+                fd_in = os.open(os.devnull, os.O_RDONLY)
+                fd_out = os.open(out, os.O_WRONLY | os.O_CREAT, 0o600)
+                fd_err = os.open(err, os.O_WRONLY | os.O_CREAT, 0o600)
+                os.dup2(fd_in, 0), os.dup2(fd_out, 1), os.dup2(fd_err, 2)
+                code = subprocess.run(argv, env=self.env).returncode
+                with open(rc + '.tmp', 'w') as f:
+                    f.write(str(code))
+                os.replace(rc + '.tmp', rc)
+            finally:
+                os._exit(0)
+        os.waitpid(pid, 0)
+        deadline = time.monotonic() + timeout
+        while not os.path.exists(rc):
+            if time.monotonic() > deadline:
+                if os.path.exists(pidfile):
+                    self.detached.append(int(open(pidfile).read()))
+                return 124, '', 'timed out'
+            time.sleep(0.02)
+        return int(open(rc).read()), open(out).read(), open(err).read()
+
+    def hq(self, *args, timeout=30):
+        return self.outside([sys.executable, os.path.join(TOOLS, 'hq'), 'quiesce', *args], timeout)
+
+    def guard(self, event, **payload):
+        body = json.dumps({'session_id': 'smoke-session', 'hook_event_name': event, **payload})
+        out = subprocess.run([os.path.join(TOOLS, 'quiet-host-guard'), '--harness', 'claude-code', event],
+                             input=body, capture_output=True, text=True, env=self.env, timeout=10)
+        return json.loads(out.stdout) if out.stdout.strip() else None
+
+
+def handle_of(pid: int) -> dict:
+    stat = open(f'/proc/{pid}/stat').read()
+    start = stat[stat.rfind(')') + 2:].split()[19]
+    return {'platform': 'linux', 'host': open('/proc/sys/kernel/hostname').read().strip(),
+            'bootId': open('/proc/sys/kernel/random/boot_id').read().strip(), 'pid': pid, 'start': start}
+
+
+def timed_lookups(env, count, expect):
+    times, wrong = [], 0
+    for _ in range(count):
+        started = time.perf_counter()
+        result = relay_socket.lookup(MEMBER, env, int(time.time() * 1000), timeout_s=2.0)
+        times.append((time.perf_counter() - started) * 1000)
+        if result.state != 'known' or len(result.obligations) != expect:
+            wrong += 1
+    times.sort()
+    return wrong, {'p50': statistics.median(times), 'p95': times[int(len(times) * 0.95) - 1], 'max': times[-1]}
+
+
+def run(smoke: Smoke) -> None:
+    env = smoke.env
+    member = smoke.start([sys.executable, '-c', MEMBER_SCRIPT], env, smoke.path('member.log'))
+    time.sleep(0.3)
+    handle = handle_of(member.pid)
+    now = int(time.time() * 1000)
+    registry = {'schema': 2, 'generation': str(uuid.uuid4()), 'revision': 1, 'agents': {MEMBER: {
+        'id': MEMBER, 'harness': 'claude-code', 'sessionId': 'smoke-session', 'scope': 'session', 'process': handle,
+        'cwd': smoke.root, 'repoRoot': None, 'remote': None, 'projectKey': smoke.root, 'project': 'smoke',
+        'state': 'working', 'updatedAt': now}}}
+    with open(os.open(smoke.path('relay', 'agents.json'), os.O_WRONLY | os.O_CREAT, 0o600), 'w') as f:
+        json.dump(registry, f)
+    serve_env = dict(env, RELAY_HOLD_VERIFIER=smoke.path('verifier'))
+    smoke.start(['node', f'{smoke.tree}/bin/relay.js', 'serve'], serve_env, smoke.path('serve.log'))
+    socket_path = smoke.path('relay', 'serve.sock')
+    deadline = time.monotonic() + 15
+    while not os.path.exists(socket_path) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    if not smoke.check('relay serve listening', os.path.exists(socket_path), open(smoke.path('serve.log')).read()):
+        return
+
+    wrong, idle = timed_lookups(env, 200, 0)
+    smoke.check('200 lookups with no hold answer known and empty', wrong == 0, f'{wrong} wrong')
+    holds = [str(uuid.uuid4()) for _ in range(4)]
+    u1 = holds[0]
+
+    rc, out, err = smoke.hq('request', '--id', u1, '--purpose', 'quiet-host', '--scope', 'host',
+                            '--reason', 'relay smoke', '--deadline', '10m', '--expires', '30m')
+    smoke.check('request queues (authorize accepted)', rc == 0 and 'queued' in out and 'acquired' not in
+                out.replace('not yet acquired', ''), out + err)
+    rc, out, err = smoke.hq('status', u1)
+    smoke.check('status renders the member row and the reason', rc == 0 and MEMBER in out and 'relay smoke' in out,
+                out + err)
+    smoke.guard('SessionStart', source='startup')
+
+    def row(verified=True):
+        rc, out, err = smoke.hq('verify' if verified else 'status', u1, '--json')
+        if rc != 0:
+            return None, err
+        view = json.loads(out)
+        return view, next((r for r in view.get('rows') or [] if r.get('agentId') == MEMBER), None)
+
+    view, first = row()
+    smoke.check('coverage accepted (claude-code covered, codex not)', view is not None and
+                {c['harness']: c['covered'] for c in view.get('coverage') or []} == {'claude-code': True,
+                                                                                    'codex': False}, str(view))
+    smoke.check('live observe: member with a child reads busy', first is not None and first.get('state') == 'busy',
+                str(first))
+    os.kill(member.pid, signal.SIGUSR1)
+    time.sleep(0.3)
+    _, second = row()
+    smoke.check('newer observation replaces the busy one (quiet)', second is not None and
+                second.get('state') == 'quiet' and second['observation']['revision'] >
+                first['observation']['revision'], str(second))
+    refusal = smoke.guard('PreToolUse', tool_name='Bash', tool_input={'command': 'pytest'}, tool_use_id='s1')
+    smoke.check('guard refuses a competing start under the hold',
+                bool(refusal) and refusal['hookSpecificOutput']['permissionDecision'] == 'deny', str(refusal))
+    smoke.check('guard admits the hold wait form', smoke.guard(
+        'PreToolUse', tool_name='Bash', tool_input={'command': f'hq quiesce wait {u1}'}, tool_use_id='s2') is None)
+    _, third = row()
+    smoke.check('verified read records stopped', third is not None and third['observation']['stopped'] is True,
+                str(third))
+    rc, out, err = smoke.hq('extend', u1, '--revision', '1', '--expires', '40m')
+    smoke.check('extend moves the expiry (revision 2)', rc == 0 and 'revision 2' in out, out + err)
+
+    exempt = []
+    for hid in holds[1:]:
+        extra = ['--exempt', MEMBER, '--exempt-reason', 'smoke exemption'] if hid == holds[-1] else []
+        rc, out, err = smoke.hq('request', '--id', hid, '--purpose', 'quiet-host', '--scope', 'host',
+                                '--reason', 'relay smoke', '--deadline', '10m', '--expires', '30m', *extra)
+        exempt.append(rc == 0)
+    smoke.check('three more holds open (one with an exemption file)', all(exempt), out + err)
+    wrong, loaded = timed_lookups(env, 200, 3)   # the member is exempt from the fourth
+    smoke.check('200 lookups with 4 open holds answer known on the bound path', wrong == 0, f'{wrong} wrong')
+    for hid in holds[1:]:
+        rc, out, err = smoke.hq('release', hid)
+        smoke.check(f'release {hid[:8]}', rc == 0 and 'release requested' in out, out + err)
+
+    rc, out, err = smoke.hq('release', u1)
+    smoke.check('release takes a verified read, closes and says discharge is unverified',
+                rc == 0 and 'not yet verified' in out and 'pre-release verified read failed' not in err, out + err)
+    smoke.check('guard admits the first start after release', smoke.guard(
+        'PreToolUse', tool_name='Bash', tool_input={'command': 'pytest'}, tool_use_id='s3') is None)
+    view, closed = row()
+    smoke.check('after release: discharged and continued (prior-work)',
+                closed is not None and closed['observation']['discharged'] is True and
+                closed['observation']['continued'] == 'prior-work' and closed.get('release') == 'continued',
+                str(closed))
+    smoke.check('release progress: all discharged and all continued', view is not None and view.get('release') ==
+                {'requested': True, 'allDischarged': True, 'allContinued': True}, str(view and view.get('release')))
+    rc, out, err = smoke.hq('wait', u1, '--slice', '5')
+    smoke.check('a late local-user wait reports its bound-member refusal', rc == 1 and 'bound member' in err,
+                f'rc {rc}: {out} {err}')
+    print(json.dumps({'relayTree': smoke.tree, 'lookupMs': {'noHold': idle, 'fourHolds': loaded}}), flush=True)
+
+
+def validate(smoke: Smoke, replies: str) -> None:
+    """Relay's validators over the recorded replies, plus one coverage reply from this run's
+    qualification file and one exemption in the shape `hq quiesce request --exempt` sends."""
+    from quiet_host import verifier
+    combined = smoke.path('replies.jsonl')
+    shutil.copyfile(replies, combined)
+    request = {'schema': 1, 'call': 'coverage', 'id': str(uuid.uuid4()), 'revision': 1,
+               'host': 'smoke-host', 'purpose': 'quiet-host'}
+    exemption = {'member': {'agentId': MEMBER, 'process': handle_of(os.getpid())}, 'reason': 'smoke exemption',
+                 'releaser': False}
+    with open(combined, 'a') as f:
+        f.write(json.dumps({'request': request, 'reply': verifier.answer(request, smoke.coverage, smoke.env,
+                                                                         int(time.time() * 1000))}) + '\n')
+        f.write(json.dumps({'exemption': exemption}) + '\n')
+    out = subprocess.run(['node', '--input-type=module', '-', f'{smoke.tree}/src/interaction/hold.js', combined],
+                         input=VALIDATOR, capture_output=True, text=True, timeout=60)
+    smoke.check("recorded verifier replies pass Relay's validators", out.returncode == 0, out.stdout + out.stderr)
+    print(out.stdout.strip().splitlines()[-1] if out.stdout.strip() else out.stderr, flush=True)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--relay-tree', required=True)
+    parser.add_argument('--replies')
+    args = parser.parse_args()
+    if not os.path.isfile(os.path.join(args.relay_tree, 'bin', 'relay.js')):
+        print(f'quiet-host-relay-smoke: {args.relay_tree} holds no bin/relay.js', file=sys.stderr)
+        return 2
+    smoke = Smoke(args.relay_tree)
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: sys.exit(130))
+    try:
+        run(smoke)
+        if args.replies:
+            validate(smoke, args.replies)
+    finally:
+        if smoke.failures:
+            for log in ('serve.log', 'member.log'):
+                if os.path.exists(smoke.path(log)):
+                    print(f'--- {log} (tail)\n' + open(smoke.path(log)).read()[-3000:], file=sys.stderr)
+        smoke.cleanup()
+    print(f'{smoke.failures} failed check(s)')
+    return 1 if smoke.failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

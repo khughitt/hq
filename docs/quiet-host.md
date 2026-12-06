@@ -80,7 +80,10 @@ PostToolUseFailure, UserPromptSubmit, SessionStart, Stop and SubagentStop.
   guard sends one `quiet-host.lookup` frame to Relay's socket. The socket is
   `$RELAY_STATE_DIR/serve.sock`, else `$XDG_STATE_HOME/relay/serve.sock`, else
   `~/.local/state/relay/serve.sock`. The lookup has a 0.25 s timeout and a 64 KiB reply
-  limit.
+  limit. The timeout is the larger of 0.25 s and three times the measured p95, capped at
+  1 s. Against Relay `d1a8f13` (`tools/quiet-host-relay-smoke`, two runs, 200 lookups
+  each, 2026-12-05) the p95 was 0.43-0.54 ms with no hold open and 2.1-2.2 ms with four
+  holds open (p50 0.24-1.3 ms, max 8.2 ms), so the 0.25 s floor applies.
 - **Fail open.** Anything but a positive answer allows the call: an absent socket, a
   refused connection, a timeout, a Relay without the producer (`UNKNOWN_OP`), a bad
   reply, a crash, or a launcher that cannot load. No positive answer is reused.
@@ -265,6 +268,22 @@ These are the plan's rulings (hq-5e94d4), as current behaviour.
 9. The incarnation is the registry's process handle.
 10. HQ sends no `quiet-host.check` on hook events; hq-50b5f3 owns that. Until then,
     observations reach Relay only through a verified read or a watch.
+
+## Checking against Relay
+
+`tools/quiet-host-relay-smoke --relay-tree DIR [--replies FILE]` runs HQ's side against
+Relay's own code, offline and isolated. `DIR` holds a Relay tree extracted with
+`git -C <relay> archive <commit> | tar -x -C DIR`, with `DIR/node_modules/jsonc-parser`
+linked from an installed relay. The tool starts `relay serve` under a temporary `HOME`,
+`XDG_STATE_HOME` and `RELAY_STATE_DIR`, with this verifier and a temporary qualification
+file. It registers one live member and drives the `hq quiesce` verbs and the guard
+through a hold's life, checking each reply. It times 200 lookups with no hold and 200
+with four holds, and reaps everything it started. Relay's CLI treats a caller inside an
+agent session as that session, so the tool runs the local-user calls detached from its
+own process tree. `--replies` takes the verifier exchanges the fixture tests record
+under `QUIET_HOST_REPLY_LOG=FILE` and passes them, with one coverage reply and one
+exemption, through Relay's `holdFields`, `validObservation`, `validCoverage` and
+`holdExemption`.
 
 ## Limits
 

@@ -91,7 +91,8 @@ The generated global Projects block is checked by lore.
   `hq quiesce` requests, waits on and releases a quiet-host hold (docs/quiet-host.md).
 - `tools/quiet_host/`, `tools/quiet-host-guard`, `tools/quiet-host-verifier` and
   `examples/harnesses/quiet-host-coverage.toml`: HQ's side of Relay's quiet-host hold,
-  implemented but not wired (docs/quiet-host.md).
+  implemented but not wired (docs/quiet-host.md). `tools/quiet-host-relay-smoke` runs it
+  against an extracted Relay tree in a temporary state directory.
 - `docs/`: current typed references and runbooks; historical sources and new working
   documents live in the private records directory (`tasks where`). `tools/ops-docs` and `tools/ops-check` are vendored from ops.
 

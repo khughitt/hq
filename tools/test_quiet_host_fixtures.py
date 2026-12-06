@@ -94,13 +94,23 @@ class Scene:
                    'purpose': 'quiet-host', 'member': {'agentId': agent, 'process': member}, 'root': None,
                    'waits': [{'id': V, 'process': w} for w in waits], 'slots': list(slots),
                    'evidenceRevision': evidence}
-        return verifier.answer(request, self.coverage, self.env, self.t, proc=self.proc.root)['observation']
+        return self.answer(request)['observation']
 
     def authorize(self, **fields):
         request = {'schema': 1, 'call': 'authorize', 'id': U, 'host': 'test-host', 'purpose': 'quiet-host',
                    'operationId': V, 'deadline': self.t + 60_000, 'expiresAt': self.t + 120_000,
                    'exemption': None, 'releaser': None, **fields}
-        return verifier.answer(request, self.coverage, self.env, self.t, proc=self.proc.root)['authorized']
+        return self.answer(request)['authorized']
+
+    def answer(self, request):
+        """The verifier's reply; with QUIET_HOST_REPLY_LOG set, also appended there as one JSON line for
+        tools/quiet-host-relay-smoke --replies, which passes it through Relay's own validators."""
+        reply = verifier.answer(request, self.coverage, self.env, self.t, proc=self.proc.root)
+        log = os.environ.get('QUIET_HOST_REPLY_LOG')
+        if log:
+            with open(log, 'a') as f:
+                f.write(json.dumps({'request': request, 'reply': reply}) + '\n')
+        return reply
 
     def close(self):
         self.world.close()
