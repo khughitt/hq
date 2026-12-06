@@ -90,7 +90,7 @@ class Smoke:
         self.tree = os.path.realpath(tree)
         self.root = tempfile.mkdtemp(prefix='qhs-', dir='/tmp')   # Unix socket paths are limited to 108 bytes
         self.children: list[subprocess.Popen] = []
-        self.detached: list[int] = []
+        self.detached: list[int] = []   # process groups of detached calls that timed out
         self.failures = 0
         for name in ('home', 'state', 'config', 'relay', 'run'):
             os.makedirs(os.path.join(self.root, name), mode=0o700)
@@ -121,9 +121,9 @@ class Smoke:
         return ok
 
     def cleanup(self):
-        for pid in self.detached:
+        for group in self.detached:
             try:
-                os.kill(pid, signal.SIGKILL)
+                os.killpg(group, signal.SIGKILL)
             except OSError:
                 pass
         for child in reversed(self.children):
@@ -155,7 +155,7 @@ class Smoke:
                 if os.fork():
                     os._exit(0)
                 with open(pidfile, 'w') as f:
-                    f.write(str(os.getpid()))
+                    f.write(str(os.getpgid(0)))   # the session's group: this process and its command
                 fd_in = os.open(os.devnull, os.O_RDONLY)
                 fd_out = os.open(out, os.O_WRONLY | os.O_CREAT, 0o600)
                 fd_err = os.open(err, os.O_WRONLY | os.O_CREAT, 0o600)

@@ -67,12 +67,12 @@ def _deny(reason: str) -> dict:
                                    'permissionDecisionReason': reason}}
 
 
-def _bind(record: store.Binding, key: str, env, force: bool) -> None:
-    """Ruling 9: the incarnation is the registry row's process handle."""
-    if record.process is None or force:
-        process = relay_socket.registry_process(key, env)
-        if process is not None and process != record.process:
-            record.reset(process)
+def _bind(record: store.Binding, key: str, env) -> None:
+    """Ruling 9: the incarnation is the registry row's process handle, re-read on every
+    event: a SessionStart can run before Relay's own hook rewrites the row."""
+    process = relay_socket.registry_process(key, env)
+    if process is not None and process != record.process:
+        record.reset(process)
 
 
 def _note_lookup(record: store.Binding, result, now: int) -> None:
@@ -116,7 +116,7 @@ def handle(harness: str, event: str, payload: dict, env, now: int) -> dict | Non
         call_id = payload.get('tool_use_id')
 
         def finished(record):
-            _bind(record, key, env, False)
+            _bind(record, key, env)
             record.drop_in_flight(lambda k, v: k != call_id)
         store.update(env, key, finished, now)
         return None
@@ -125,7 +125,7 @@ def handle(harness: str, event: str, payload: dict, env, now: int) -> dict | Non
             return None   # no agent id closes nothing (turn-pause's fallback)
 
         def stopped(record):
-            _bind(record, key, env, False)
+            _bind(record, key, env)
             record.drop_in_flight(lambda k, v: v.get('agent') != agent)
             if event == 'Stop':
                 record.lastStopAt = now
@@ -141,7 +141,7 @@ def handle(harness: str, event: str, payload: dict, env, now: int) -> dict | Non
         genuine = isinstance(prompt, str) and is_genuine(prompt, harness)
 
         def prompted(record):
-            _bind(record, key, env, False)
+            _bind(record, key, env)
             record.drop_in_flight(lambda k, v: v.get('agent') is not None)
             _note_lookup(record, result, now)
             if genuine:
@@ -157,7 +157,7 @@ def handle(harness: str, event: str, payload: dict, env, now: int) -> dict | Non
     else:   # SessionStart
 
         def started(record):
-            _bind(record, key, env, True)
+            _bind(record, key, env)
             _note_lookup(record, result, now)
         store.update(env, key, started, now)
     return _notice(harness, event, result.obligations) if result.obligations else None
@@ -173,7 +173,7 @@ def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent) -
         call_id = f'anonymous-{now}'
 
     def attempt(record):   # written before the lookup, so a drain read in between sees it
-        _bind(record, key, env, False)
+        _bind(record, key, env)
         record.lastActivityAt = now
         if call.kind == 'hold' and call.verb == 'wait':
             record.waitInTurn = True

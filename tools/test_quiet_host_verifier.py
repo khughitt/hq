@@ -237,6 +237,16 @@ def test_observe_busy_child(world):
     assert obs['load'] == 'busy' and any('pytest' in r for r in obs['refs'])
 
 
+def test_observe_refs_name_programs_not_arguments(world):
+    evidence(world)
+    world.proc.add(101, 100, ['/usr/bin/curl', '-H', 'Authorization: Bearer SECRET-TOKEN', 'https://x'])
+    world.proc.add(103, 100, ['/usr/bin/python3', '-u', '/opt/tools/train.py', '--key=SECRET-TOKEN'])
+    obs = observe(world)
+    assert obs['load'] == 'busy'
+    assert not any('SECRET' in r for r in obs['refs'])
+    assert {'pid 101: curl', 'pid 103: python3 train.py'} <= set(obs['refs'])
+
+
 def test_observe_drained_with_two_waits(world):
     evidence(world)
     waits = []

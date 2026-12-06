@@ -286,6 +286,16 @@ def test_new_incarnation_resets_record(world):
     assert rec.requests == {}
 
 
+def test_registry_reread_without_session_start(world):
+    """A SessionStart that raced Relay's registry hook stored the old handle; the next
+    event rebinds to the row Relay now holds."""
+    bash(world, 'ls')
+    assert record(world).process['pid'] == HANDLE['pid']
+    world.register(ROOT, dict(HANDLE, pid=5555))
+    bash(world, 'ls')
+    assert record(world).process['pid'] == 5555
+
+
 def test_prompt_never_blocked(world):
     hold(world, (U, FAR))
     out = call(world, 'UserPromptSubmit', prompt='do the thing')

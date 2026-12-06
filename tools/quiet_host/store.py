@@ -51,12 +51,23 @@ def _reason_path(env, request_id: str) -> str:
 
 
 def save_reason(env, request_id: str, reason: str) -> None:
-    """Store the request's reason; StoreFull when REASON_LIMIT other requests hold one."""
+    """Store the request's reason, dropping the oldest stored reasons so that at most
+    REASON_LIMIT remain (a dropped reason only leaves `status` without it)."""
     directory = _private_dir(os.path.join(_private_dir(quiesce_dir(env)), 'requests'))
     path = _reason_path(env, request_id)
-    held = [name for name in os.listdir(directory) if name.endswith('.json')]
-    if not os.path.exists(path) and len(held) >= REASON_LIMIT:
-        raise StoreFull(f'{directory} holds {REASON_LIMIT} request reasons')
+    others = []
+    for name in os.listdir(directory):
+        other = os.path.join(directory, name)
+        if name.endswith('.json') and other != path:
+            try:
+                others.append((os.stat(other).st_mtime, other))
+            except OSError:
+                pass
+    for _, other in sorted(others)[:max(0, len(others) - REASON_LIMIT + 1)]:
+        try:
+            os.unlink(other)
+        except OSError:
+            pass
     _write(path, jdumps({'id': request_id, 'reason': reason}))
 
 

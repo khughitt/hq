@@ -179,12 +179,19 @@ def test_request_relay_refusal_exits_1(relay, capsys):
     assert "FORBIDDEN" in capsys.readouterr().err
 
 
-def test_request_reason_bound(relay, capsys):
-    for i in range(store.REASON_LIMIT):
-        store.save_reason(relay.env, f"00000000-0000-4000-8000-{i:012d}", "r")
-    assert run(relay, *request_args()) == 1
-    assert relay.calls() == []
-    assert store.quiesce_dir(relay.env) in capsys.readouterr().err
+def test_request_reason_bound_evicts_oldest(relay):
+    old = [f"00000000-0000-4000-8000-{i:012d}" for i in range(store.REASON_LIMIT)]
+    for i, rid in enumerate(old):
+        store.save_reason(relay.env, rid, "r")
+        path = os.path.join(store.quiesce_dir(relay.env), "requests", f"{rid}.json")
+        os.utime(path, (1_000_000 + i, 1_000_000 + i))
+    relay.reply(open={"stdout": {"id": ID, "revision": 1, "expiresAt": NOW + 1_800_000, "snapshot": "g:1"}, "rc": 0})
+    assert run(relay, *request_args()) == 0
+    assert store.read_reason(relay.env, ID) == "benchmark"
+    assert store.read_reason(relay.env, old[0]) is None
+    assert store.read_reason(relay.env, old[1]) == "r"
+    held = os.listdir(os.path.join(store.quiesce_dir(relay.env), "requests"))
+    assert len(held) == store.REASON_LIMIT
 
 
 @pytest.mark.parametrize("outcome,code,line", [
@@ -336,6 +343,18 @@ def test_extend_argv(relay, capsys):
     assert relay.calls() == [["quiet-host", "extend", ID, "--revision", "2", "--expires-at", str(NOW + 3_600_000),
                               "--operation-id", op]]
     assert "revision 3" in out
+
+
+@pytest.mark.parametrize("verb", ["release", "extend"])
+def test_json_stdout_is_one_document(relay, capsys, verb):
+    relay.reply(**{"status --verified": {"stdout": aggregate(), "rc": 0},
+                   "close": {"stdout": {"id": ID, "close": {"at": NOW, "revision": 2}}, "rc": 0},
+                   "extend": {"stdout": {"id": ID, "revision": 3, "expiresAt": NOW + 3_600_000}, "rc": 0}})
+    extra = ["--revision", "2", "--expires", "1h"] if verb == "extend" else []
+    assert run(relay, verb, ID, *extra, "--json") == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["id"] == ID
+    assert "operation id" in captured.err
 
 
 def test_extend_past_expiry_is_usage(relay):

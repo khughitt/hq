@@ -16,6 +16,8 @@ from pathlib import Path
 
 from quiet_host import store
 
+__all__ = ["add_parser", "run"]
+
 GUIDANCE = ("A quiet-host hold refuses other agent sessions' competing starts until it is released "
             "or expires. A release never resets turn or spend pauses, task halts, approval gates "
             "or another hold.")
@@ -277,7 +279,7 @@ def wait(args, env) -> int:
 
 def release(args, env) -> int:
     operation = args.operation_id or str(uuid.uuid4())
-    print(f"operation id {operation}", flush=True)
+    print(f"operation id {operation}", file=sys.stderr if args.json else sys.stdout, flush=True)
     code, _, err = call_relay(env, ["quiet-host", "status", args.id, "--verified"])
     if code != 0:
         sys.stderr.write(err)
@@ -297,7 +299,7 @@ def extend(args, env) -> int:
     if args.revision < 1:
         raise UsageError("--revision must be at least 1")
     operation = args.operation_id or str(uuid.uuid4())
-    print(f"operation id {operation}", flush=True)
+    print(f"operation id {operation}", file=sys.stderr if args.json else sys.stdout, flush=True)
     reply = relay_json(env, ["quiet-host", "extend", args.id, "--revision", str(args.revision),
                              "--expires-at", str(expires), "--operation-id", operation])
     emit(args, reply, [f"extended to {iso(reply.get('expiresAt'))} (revision {reply.get('revision')})"])
@@ -318,6 +320,6 @@ def run(args, env: dict[str, str]) -> int:
     except UsageError as error:
         print(f"hq quiesce: {error}", file=sys.stderr)
         return 2
-    except (RelayError, store.StoreFull, OSError) as error:
+    except (RelayError, OSError) as error:
         print(f"hq quiesce: {error}", file=sys.stderr)
         return 1

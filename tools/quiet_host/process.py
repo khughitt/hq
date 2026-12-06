@@ -42,6 +42,21 @@ def _stat(proc: str, pid: int):
     return int(fields[1]), fields[19], fields[0]
 
 
+def _program(argv: list[str]) -> str:
+    """What a busy process runs, without its arguments (they can carry credentials, and
+    Relay keeps refs): the executable's name, and for an interpreter its module or script."""
+    if not argv:
+        return '?'
+    name = os.path.basename(argv[0])
+    if not _INTERPRETER.fullmatch(name):
+        return name
+    rest = argv[1:]
+    if '-m' in rest and rest.index('-m') + 1 < len(rest):
+        return f'{name} -m {rest[rest.index("-m") + 1]}'
+    script = next((arg for arg in rest if not arg.startswith('-')), None)
+    return f'{name} {os.path.basename(script)}' if script else name
+
+
 def _argv(proc: str, pid: int) -> list[str]:
     try:
         raw = _read(os.path.join(proc, str(pid), 'cmdline'), binary=True)
@@ -167,7 +182,7 @@ def competing(member: dict, waits: list[dict], resident: tuple[str, ...], proc: 
                 current = up
     refs = []
     for pid in sorted(set(descendants) - excluded):
-        text = _CONTROL.sub(' ', ' '.join(argvs[pid]) or '?')
+        text = _CONTROL.sub(' ', _program(argvs[pid]))
         refs.append(f'pid {pid}: {text}'.encode()[:200].decode('utf-8', 'ignore'))
         if len(refs) == REF_LIMIT:
             break

@@ -51,8 +51,8 @@ offset; there is no default. Each verb runs `relay quiet-host` (the checkout's
 It prints `request ID queued (revision N); not yet acquired`. Relay acquires the hold
 only once every row reads quiet before the deadline.
 
-`release` and `extend` print a generated operation id before they call Relay. Retry
-with that id. `release` first takes a verified read, then closes the hold. It then
+`release` and `extend` print a generated operation id before they call Relay (on stderr
+with `--json`, so stdout stays one JSON document). Retry with that id. `release` first takes a verified read, then closes the hold. It then
 prints `discharge and continuation not yet verified (run hq quiesce verify ID)`.
 
 `status` shows the following:
@@ -141,7 +141,7 @@ Request reasons live in `quiesce/requests/`.
 | Idle records | pruned after 7 days |
 | In-flight calls per binding | 64; at the bound `overflow` makes the binding unverifiable until its ledger empties |
 | Requests per binding | 8 |
-| Stored request reasons | 64 |
+| Stored request reasons | 64; a new request drops the oldest |
 
 **Incarnation.** The incarnation is the binding's Relay registry `process` handle,
 read from `agents.json` when the record has none and on every SessionStart. A changed
@@ -230,7 +230,9 @@ null, with `missing` set to `no guard evidence for this binding`.
 - The reply's `revision` is one more than the larger of the record's revision and the
   frame's `evidenceRevision`, so Relay always takes the newest reading.
 - `configuration` is the entry's, or `unqualified` for a harness with no entry.
-- `refs` hold at most four strings of at most 256 bytes.
+- `refs` hold at most four strings of at most 256 bytes. A busy process is named by pid
+  and program (an interpreter's module or script), never its arguments, which can carry
+  credentials and which Relay would keep.
 
 ## Qualification file
 
