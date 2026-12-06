@@ -27,7 +27,7 @@ sys.path.insert(0, str(TOOLS))
 from hook_routes import operator  # noqa: E402
 
 EXAMPLES = ("claude/settings.json", "codex/config.toml", "agy/settings.json", "pi/settings.json",
-            "hook-routes.toml")
+            "hook-routes.toml", "quiet-host-coverage.toml")
 
 
 def git_env():

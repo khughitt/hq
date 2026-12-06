@@ -1,0 +1,49 @@
+# Quiet-host qualification, per harness (docs/quiet-host.md). `just setup` seeds
+# local/harnesses/quiet-host-coverage.toml from this file; qualification (hq-50b5f3)
+# fills it in. Every harness starts uncovered, with the Stop backstop off and no
+# resident patterns (regular expressions over a child's command line).
+
+[claude-code]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified quiet-host route"
+covered = false
+gaps = ["no qualified quiet-host route"]
+stop_backstop = false
+resident = []
+
+[codex]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified quiet-host route"
+covered = false
+gaps = ["exec, write_stdin and wait run without hooks (hook-unhooked-tools, 0.166.0)"]
+stop_backstop = false
+resident = []
+
+[agy]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified quiet-host route"
+covered = false
+gaps = ["no qualified quiet-host route"]
+stop_backstop = false
+resident = []
+
+[pi]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified quiet-host route"
+covered = false
+gaps = ["no qualified quiet-host route"]
+stop_backstop = false
+resident = []
+
+[opencode]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified quiet-host route"
+covered = false
+gaps = ["no qualified quiet-host route"]
+stop_backstop = false
+resident = []

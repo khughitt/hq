@@ -4,7 +4,8 @@ Type: guide, data model; document types 1. The public history envelope and durab
 root records use version 1; the reader/converter also handles the original version-0
 active-state form. This describes current code, not every host's activation state.
 See [capabilities](harness-capabilities.md) for hook coverage and
-[test execution](test-execution.md) for the verification route.
+[test execution](test-execution.md) for the verification route. Quiet-host holds keep
+separate state, and their release never resets a pause ([quiet-host holds](quiet-host.md)).
 
 ## Limits and turn boundaries
 

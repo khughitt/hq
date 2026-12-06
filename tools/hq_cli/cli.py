@@ -16,7 +16,7 @@ from pathlib import Path
 import harness_stores
 from harness_stores import Session, SourceError
 
-from . import color, homes, launch, pause, projects, usage
+from . import color, homes, launch, pause, projects, quiesce, usage
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "hq.toml"
 LABEL_WIDTH = 60
@@ -54,6 +54,7 @@ def parser() -> argparse.ArgumentParser:
     pause.add_parser(commands)
     usage.add_parser(commands)
     homes.add_parser(commands)
+    quiesce.add_parser(commands)
     return top
 
 
@@ -324,6 +325,8 @@ def main(argv: list[str]) -> int:
         return pause.run(args)
     if args.command == "usage":
         return usage.run(args, Path.home(), dict(os.environ))
+    if args.command == "quiesce":
+        return quiesce.run(args, dict(os.environ))
     try:
         code = homes.run(Path.home()) if args.command == "homes" else sessions_command(args)
         sys.stdout.flush()   # inside the try: a short listing is otherwise written at exit

@@ -1,0 +1,18 @@
+usage: hq pause [-h] {status,limits,history,list} ...
+
+Turn pause: counters, limits and durable transition history. Calls count root attempts only;
+spawns count the whole tree; compactions count the root. Active time includes in-flight worker
+tools. Use the hook snapshot for counted metrics; keep unhooked counts separate. A warning calls
+for a concise status update and preparation while authorized work continues; it is not a pause or
+a new approval gate. A count pauses the turn only when strictly above its limit; reaching a limit
+is allowed. Other genuine human gates still apply.
+
+positional arguments:
+  {status,limits,history,list}
+    status              this tree's counts, limits, pause and notification state
+    limits              the default turn limits
+    history             bounded turn-pause transition events across local root records
+    list                root/generation/turn summaries across local root records
+
+options:
+  -h, --help            show this help message and exit
