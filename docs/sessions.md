@@ -22,6 +22,8 @@ declarations even when the directories are absent, and exits nonzero with a
 diagnostic on stderr if the manifest cannot be read or is invalid. Consumers can
 use the home keys and profiles directly.
 
+For checkout moves, see the [session-store remap runbook](remap.md).
+
 ## Find and resume
 
 ```sh
