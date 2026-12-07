@@ -16,7 +16,7 @@ from pathlib import Path
 import harness_stores
 from harness_stores import Session, SourceError
 
-from . import color, homes, launch, pause, projects, quiesce, usage
+from . import color, homes, launch, pause, projects, quiesce, remap, usage
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "hq.toml"
 LABEL_WIDTH = 60
@@ -55,6 +55,7 @@ def parser() -> argparse.ArgumentParser:
     usage.add_parser(commands)
     homes.add_parser(commands)
     quiesce.add_parser(commands)
+    remap.add_parser(commands)
     return top
 
 
@@ -325,6 +326,8 @@ def main(argv: list[str]) -> int:
         return pause.run(args)
     if args.command == "usage":
         return usage.run(args, Path.home(), dict(os.environ))
+    if args.command == "remap":
+        return remap.run(args)
     if args.command == "quiesce":
         return quiesce.run(args, dict(os.environ))
     try:
