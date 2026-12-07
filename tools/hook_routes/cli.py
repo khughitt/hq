@@ -16,7 +16,7 @@ from .preflight import installed_versions, run as preflight
 from .qualification import qualification_findings
 from .references import changed_codex_entries, donor_references
 from .render import check_live, render_candidate, render_live, render_next
-from .rules import route_status, validate
+from .rules import checkout_path_findings, route_status, validate
 from .table import HQ, load
 from .verify import verify_live
 
@@ -122,7 +122,9 @@ def main(argv):
         variant.add_argument("--out", type=Path, required=True)
         variant.add_argument("--home", type=Path, default=argparse.SUPPRESS)
     commands.add_parser("check", help="check rendered hook wiring against the table")
-    commands.add_parser("validate", help="validate the table and render it in memory, comparing no outputs")
+    validate_cmd = commands.add_parser("validate", help="validate the table and render it in memory, comparing no outputs")
+    validate_cmd.add_argument("--no-checkout-paths", action="store_true",
+                              help="refuse any checkout path in bindings, subscribers, or companion settings")
     commands.add_parser("verify-live", help="compare the render with the files the homes and relay serve now"
                         ).add_argument("--home", type=Path, default=Path.home())
     deploy_cmd = commands.add_parser("deploy", help="install live or reviewed target subscriber files")
@@ -156,6 +158,8 @@ def main(argv):
         table = load(path, source=HQ, launch=launch)
         if args.command == "validate":
             findings = validate(table)
+            if args.no_checkout_paths:
+                findings.extend(checkout_path_findings(table))
             if not findings:
                 render_live(table, Path.home())
             return _report(findings)

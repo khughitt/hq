@@ -1,5 +1,6 @@
 """Check the live and proposed policy paths independently."""
 from dataclasses import dataclass
+import json
 from pathlib import Path
 from posixpath import normpath
 import re
@@ -8,8 +9,9 @@ import shlex
 from .table import Finding, RouteState, Table
 
 __all__ = [
-    "PolicyRoute", "RELAY_BUILTINS", "ask_evidence_version", "fixed_tool",
-    "possible_entries", "route_status", "selected_entries", "validate",
+    "PolicyRoute", "RELAY_BUILTINS", "ask_evidence_version", "checkout_path_findings",
+    "fixed_tool", "possible_entries", "route_status", "selected_entries",
+    "settings_checkout_path_findings", "validate",
 ]
 
 _NOTIFICATION_MATCHERS = {"idle_prompt", "permission_prompt"}
@@ -372,4 +374,114 @@ def validate(table: Table, *, home: Path | None = None, records: bool = True) ->
         findings.extend(finding for finding in _check_subscriber_paths(table, home, target=True) if finding not in findings)
     findings.extend(_check_reconciliation(table, removals))
     findings.extend(_check_removals(table, removals))
+    return findings
+
+
+def _normalized_roots(roots):
+    normalized = set()
+    for root in roots:
+        if root is None:
+            continue
+        path = Path(root)
+        for variant in (path, path.resolve()):
+            text = normpath(str(variant)).replace("//", "/").rstrip("/")
+            if text and text != "/":
+                normalized.add(text)
+    return normalized
+
+
+def _is_checkout_token(token, render_home, roots):
+    if "@HQ@" in token:
+        return True
+    if _repository_paths(token, render_home):
+        return True
+    if not roots:
+        return False
+    expanded = token
+    for prefix in _HOME_PREFIXES:
+        if expanded.startswith(prefix):
+            expanded = f"{render_home}/{expanded[len(prefix):]}"
+            break
+    if not expanded.startswith("/"):
+        return False
+    path = normpath(expanded).replace("//", "/")
+    return any(path == root or path.startswith(f"{root}/") for root in roots)
+
+
+def _checkout_tokens(tokens, render_home, roots):
+    return [token for token in tokens if _is_checkout_token(token, render_home, roots)]
+
+
+def _split_command(command):
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return command.split()
+
+
+def settings_checkout_path_findings(paths, *, home: Path | None = None, roots=()) -> list[Finding]:
+    """Report checkout paths in harness settings files (such as statusLine.command)."""
+    render_home = Path.home() if home is None else home
+    normalized_roots = _normalized_roots(roots)
+    findings = []
+    for path in paths:
+        settings_path = Path(path)
+        if not settings_path.is_file():
+            continue
+        try:
+            doc = json.loads(settings_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            findings.append(Finding("settings-read", str(settings_path), str(error)))
+            continue
+        if not isinstance(doc, dict):
+            continue
+        status_line = doc.get("statusLine")
+        if isinstance(status_line, dict) and isinstance(status_line.get("command"), str):
+            for token in _checkout_tokens(_split_command(status_line["command"]), render_home, normalized_roots):
+                findings.append(Finding("checkout-path", f"{settings_path}:statusLine",
+                                        f"checkout path in statusLine command: {token}"))
+    return findings
+
+
+def checkout_path_findings(
+    table: Table,
+    *,
+    home: Path | None = None,
+    roots=(),
+    settings_paths=None,
+) -> list[Finding]:
+    """Report every checkout path in hook bindings, subscribers, and companion settings files."""
+    render_home = Path.home() if home is None else home
+    normalized_roots = _normalized_roots((*roots, table.launch))
+    findings = []
+    for name, settings, index, binding in table.bindings():
+        variants = [("state", binding.lines)]
+        if binding.next is not None:
+            variants.append(("next", binding.next))
+        for mode, lines in variants:
+            where = f"{_where(name, binding, index)}:{mode}"
+            for line in lines:
+                tokens = []
+                if line.command is not None:
+                    tokens.extend(_split_command(line.command))
+                for delegate in line.delegates:
+                    tokens.extend(delegate)
+                if line.kind in ("relay", "ask"):
+                    tokens.extend(table.runtimes[line.runtime].argv(render_home))
+                for token in _checkout_tokens(tokens, render_home, normalized_roots):
+                    findings.append(Finding("checkout-path", where, f"checkout path in hook command: {token}"))
+    for name, subscriber in sorted(table.subscribers.items()):
+        for token in _checkout_tokens(subscriber.argv, render_home, normalized_roots):
+            findings.append(Finding("checkout-path", f"subscribers.{name}",
+                                    f"checkout path in subscriber argv: {token}"))
+    if settings_paths is None:
+        discovered = []
+        for settings in table.homes.values():
+            target = table.root / settings.path
+            if settings.harness == "claude-code":
+                discovered.append(target)
+            elif settings.harness == "agy":
+                discovered.append(target.with_name("settings.json"))
+        settings_paths = tuple(dict.fromkeys(discovered))
+    findings.extend(settings_checkout_path_findings(settings_paths, home=render_home, roots=normalized_roots))
     return findings
