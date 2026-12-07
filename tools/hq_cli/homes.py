@@ -6,7 +6,7 @@ import tomllib
 
 from harness_evidence.homes import SLUG
 
-__all__ = ["RegistryError", "add_parser", "run"]
+__all__ = ["RegistryError", "add_parser", "load", "run"]
 
 REGISTRY = Path(__file__).resolve().parents[2] / "homes.toml"
 
@@ -63,10 +63,13 @@ def _load(path: Path, user_home: Path) -> dict:
     return {"schema": schema, "homes": homes}
 
 
-def run(user_home: Path) -> int:
+def load(user_home: Path) -> dict:
     try:
-        registry = _load(REGISTRY, user_home.absolute())
+        return _load(REGISTRY, user_home.absolute())
     except (OSError, ValueError) as error:
         raise RegistryError(f"{REGISTRY}: {error}") from error
-    print(json.dumps(registry))
+
+
+def run(user_home: Path) -> int:
+    print(json.dumps(load(user_home)))
     return 0

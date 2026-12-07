@@ -16,6 +16,7 @@ private work settings or apply another person's home layout without configuratio
 | Declared session homes | homes.toml | hq homes --json |
 | Operator configuration | `local/` (the operator's own repository), `examples/harnesses/` | `tools/setup-local`, `tools/check-local`, `.githooks/local/pre-commit` |
 | Capability observations | facts/capabilities.toml | tools/harness-facts and its lookup interface |
+| Session-store relocation | tools/harness_remap/ | hq remap, [relocation runbook](remap.md) |
 | Session discovery | tools/harness_stores/ | hq sessions, transcript archive and evidence tools |
 | Native transcript evidence | tools/harness_evidence/ | standalone harness-evidence decoder; shared home discovery |
 | Transcript custody | tools/session_archive/ | session-archive commands and optional user timers |
