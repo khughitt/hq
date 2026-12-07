@@ -373,7 +373,8 @@ def claude_credentials():
 
 def check_link(link, live):
     if link.is_symlink():
-        return "symlink intact"
+        link.unlink()
+        return "symlink intact; removed"
     if link.exists():
         shutil.copyfile(link, live)
         os.chmod(live, 0o600)

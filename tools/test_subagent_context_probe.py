@@ -123,3 +123,14 @@ def test_hook_replies_carry_the_planted_nonces(tmp_path, monkeypatch, capsys):
         f"{nonces['session-start-hooks']} conversation c-1")
     events = [json.loads(line)["event"] for line in (tmp_path / "hooks.jsonl").read_text().splitlines()]
     assert events == ["SubagentStart", "SessionStart"]
+
+
+def test_check_link_removes_an_intact_credentials_link(tmp_path):
+    live = tmp_path / "live.json"
+    live.write_text("{}")
+    link = tmp_path / "home" / ".credentials.json"
+    link.parent.mkdir()
+    link.symlink_to(live)
+    assert probe.check_link(link, live) == "symlink intact; removed"
+    assert not link.is_symlink() and not link.exists()
+    assert live.read_text() == "{}"
