@@ -6,8 +6,9 @@ An operator's route table, `local/harnesses/hook-routes.toml`, declares their Cl
 Code, Codex and agy hook wiring and relay subscriber templates; `tools/hook_routes/`
 renders it into the files under `local/` that the homes link to. `just setup` seeds the
 table from `examples/harnesses/hook-routes.toml`: native lines only (turn-pause and the
-agy settings heal), no relay. `@HQ@` in a command is the checkout the hooks run from,
-recorded with the home in `local/render.toml`. Every command takes `--table PATH` and
+agy settings heal, routed through the `~/.local/bin/` launchers `links.toml` declares),
+no relay. `@HQ@` in a custom table command expands to the checkout recorded with the home
+in `local/render.toml`. Every command takes `--table PATH` and
 `--launch PATH` to override those. The sections below on relay routes, qualification and
 cutovers describe a richer table, such as the frozen operator composition the tests use
 (`tools/fixtures/hook-routes/`).
@@ -47,8 +48,9 @@ the render for the current home. It compares Claude Code's parsed hook values by
 checks the other files byte for byte. Exit status 1 names the drift or table error on
 stderr. `local/`'s pre-commit runs it over the staged copies; `just check-local` runs it,
 with `preflight`, against the live home. `tools/hook-routes validate` validates a table
-and renders it in memory without comparing outputs; hq's own pre-commit uses it on the
-example table. `tools/hook-routes verify-live` compares the render with the files the home
+and renders it in memory without comparing outputs; `--no-checkout-paths` also refuses
+checkout paths in hook bindings, subscribers, and companion `statusLine` settings (hq's
+pre-commit runs `validate --no-checkout-paths` on the example table). `tools/hook-routes verify-live` compares the render with the files the home
 links resolve to and the subscriber files deployed under `~/.config/relay`.
 
 ## Proposed cutovers
