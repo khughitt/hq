@@ -1112,6 +1112,24 @@ def test_launch_codex_personal_puts_flags_before_resume(env):
                                 "cwd": str(project), "CLAUDE_CONFIG_DIR": None, "CODEX_HOME": None}
 
 
+def test_enrolled_resume_checks_recorded_workspace_before_native_launch(env):
+    project = env.project("beta")
+    codex_db(env.home / ".codex", [thread(env.home / ".codex", TID, project)])
+    config = env.home / ".config/tasks"
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "records-route.enrolled").write_text("1\n")
+    env.script("ops-policy", f"""#!{sys.executable}
+import sys
+assert sys.argv[1:4] == ["route-resume", {str(project)!r}, "codex"]
+assert sys.argv[-2:] == ["resume", {TID!r}]
+sys.exit("Records are on Titan. Start the project session there.")
+""")
+    result = env.run("sessions", "-i", input="1\n", XDG_CONFIG_HOME=str(config.parent))
+    assert result.returncode != 0, result
+    assert "Records are on Titan" in result.stderr
+    assert '"tool": "codex"' not in result.stdout
+
+
 def test_launch_codex_work_sets_codex_home(env):
     project = env.project("beta")
     codex_db(env.home / ".codex-work", [thread(env.home / ".codex-work", TID, project)])
