@@ -201,26 +201,43 @@ def test_link_check_needs_no_lore(world):
 
 
 def test_example_hooks_run_from_fresh_checkout(world):
-    """Every rendered hook command runs with only python3, git and just on PATH."""
+    """Every rendered hook runs through ~/.local/bin/ launchers with only python3, git and just on PATH,
+    and survives a checkout move after re-running `just link --apply` without re-rendering."""
     root, home = world
     assert setup(root, home).returncode == 0
-    payloads = {"Stop": {"hook_event_name": "Stop", "session_id": "fixture", "cwd": str(home)},
-                "PreToolUse": {"hook_event_name": "PreToolUse", "session_id": "fixture", "cwd": str(home),
-                               "tool_name": "Bash", "tool_input": {"command": "true"}}}
-    ran = 0
-    for output in OUTPUTS:
-        events = json.loads((root / "local" / output).read_text())
-        events = events.get("hooks", events.get("hq", {}))
-        for event, groups in events.items():
-            if not isinstance(groups, list):
-                continue
-            for group in groups:
-                for hook in group.get("hooks", [group]):
-                    payload = payloads.get(event, {"hook_event_name": event, "session_id": "fixture",
-                                                   "cwd": str(home)})
-                    done = subprocess.run(["sh", "-c", hook["command"]], input=json.dumps(payload), cwd=home,
-                                          env=env(home), text=True, capture_output=True, timeout=30)
-                    assert done.returncode == 0, (output, event, hook["command"], done.stderr)
-                    assert "Traceback" not in done.stderr, done.stderr
-                    ran += 1
-    assert ran >= 3
+    assert just(root, home, "link", "--apply").returncode == 0
+    assert (home / ".local/bin/turn-pause").resolve() == (root / "tools/turn-pause").resolve()
+    assert (home / ".local/bin/agy-hook").resolve() == (root / "harnesses/agy/hook").resolve()
+
+    def run_all_rendered_hooks(current_root):
+        payloads = {"Stop": {"hook_event_name": "Stop", "session_id": "fixture", "cwd": str(home)},
+                    "PreToolUse": {"hook_event_name": "PreToolUse", "session_id": "fixture", "cwd": str(home),
+                                   "tool_name": "Bash", "tool_input": {"command": "true"}}}
+        ran = 0
+        for output in OUTPUTS:
+            raw = (current_root / "local" / output).read_text()
+            assert str(root) not in raw and str(current_root) not in raw and "@HQ@" not in raw
+            events = json.loads(raw)
+            events = events.get("hooks", events.get("hq", {}))
+            for event, groups in events.items():
+                if not isinstance(groups, list):
+                    continue
+                for group in groups:
+                    for hook in group.get("hooks", [group]):
+                        payload = payloads.get(event, {"hook_event_name": event, "session_id": "fixture",
+                                                       "cwd": str(home)})
+                        done = subprocess.run(["sh", "-c", hook["command"]], input=json.dumps(payload), cwd=home,
+                                              env=env(home), text=True, capture_output=True, timeout=30)
+                        assert done.returncode == 0, (output, event, hook["command"], done.stderr)
+                        assert "Traceback" not in done.stderr, done.stderr
+                        ran += 1
+        return ran
+
+    assert run_all_rendered_hooks(root) >= 3
+
+    moved = root.parent / "moved-hq"
+    root.rename(moved)
+    assert just(moved, home, "link", "--apply").returncode == 0
+    assert (home / ".local/bin/turn-pause").resolve() == (moved / "tools/turn-pause").resolve()
+    assert (home / ".local/bin/agy-hook").resolve() == (moved / "harnesses/agy/hook").resolve()
+    assert run_all_rendered_hooks(moved) >= 3

@@ -53,7 +53,11 @@ separate; describe the new version/epoch requalification requirement.
 Inspect native stdin fields, tool names, stdout refusal/context schemas and timeout
 behavior. Verify cancellation, completion, worker identity and unhooked tools;
 never assume another harness's Stop semantics apply. Hq wiring calls owner tools;
-lore owns profile injection and ops/tasks own command/claim guard policy.
+lore owns profile injection and ops/tasks own command/claim guard policy. Route hook
+and statusline commands through declared `~/.local/bin/` links or commands on `PATH`
+rather than checkout paths; Antigravity CLI caches hook command strings in memory at
+session startup, so pointing a hook at a checkout path breaks running sessions when
+the checkout moves or the script relocates.
 
 In relay, add the canonical adapter/registry vocabulary, native translation and
 fixtures. Update consumers through their declared adapter interfaces. A guard

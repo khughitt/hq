@@ -460,3 +460,37 @@ def test_session_start_and_pre_tool_use_do_not_fail_when_detached_refresh_errors
         assert res.stdout == ""
     assert "does not parse" in res.stderr
     assert not link.is_symlink() and link.read_text() == "{corrupt\n"
+
+
+def test_symlinked_launcher_resolves_checkout_root_and_heals_detached_settings(tmp_path):
+    """Invoking harnesses/agy/hook through an external symlink (such as ~/.local/bin/agy-hook)
+    still resolves ROOT to the checkout and heals detached agy settings."""
+    repo, home, link, env = make_agy_checkout(tmp_path)
+    external_bin = tmp_path / "external-bin"
+    external_bin.mkdir()
+    launcher = external_bin / "agy-hook"
+    launcher.symlink_to(repo / "harnesses/agy/hook")
+
+    saved = '{"model": "symlink-saved"}\n'
+    link.unlink()
+    link.write_text(saved)
+
+    payload = {
+        "conversationId": CONV_ID,
+        "workspacePaths": [str(tmp_path)],
+        "toolCall": {"name": "run_command", "args": {"CommandLine": "true"}},
+    }
+    res = subprocess.run(
+        [str(launcher), "PreToolUse"],
+        input=json.dumps(payload),
+        cwd=str(tmp_path),
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert res.returncode == 0, res.stderr
+    assert res.stdout == ""
+    assert link.is_symlink()
+    assert link.resolve() == (repo / "local/harnesses/agy/settings.json").resolve()
+    assert (repo / "local/harnesses/agy/settings.json").read_text() == saved

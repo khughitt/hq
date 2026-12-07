@@ -137,7 +137,8 @@ def example_routes_check(tree):
     if not tool.is_file():
         return fail(f"{HOOK_ROUTES_TOOL} is not staged; this commit would leave {EXAMPLE_ROUTES} without its checker")
     launch = os.path.dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
-    done = subprocess.run([sys.executable, str(tool), "--table", EXAMPLE_ROUTES, "--launch", launch, "validate"],
+    done = subprocess.run([sys.executable, str(tool), "--table", EXAMPLE_ROUTES, "--launch", launch,
+                           "validate", "--no-checkout-paths"],
                           cwd=tree, text=True, capture_output=True)
     if done.returncode:
         sys.stderr.write(done.stdout.replace(f"{tree}/", "") + done.stderr.replace(f"{tree}/", ""))

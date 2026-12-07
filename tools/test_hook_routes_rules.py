@@ -589,3 +589,58 @@ def test_ask_route_requires_ask_state_owner_and_evidence(table, tmp_path):
     assert _findings(replace(valid, runtimes={**valid.runtimes, "v0.7.0": bad_rt})) == ["repository-path"]
     dropped = replace(claude, bindings=(Binding("PreToolUse", "AskUserQuestion", (line,), next=()),))
     assert _findings(replace(valid, homes={"claude": dropped})) == ["missing-route"]
+
+
+def test_example_route_table_has_no_checkout_paths():
+    from hook_routes.rules import checkout_path_findings
+
+    example = Path(__file__).resolve().parents[1] / "examples/harnesses/hook-routes.toml"
+    table = load(example, launch=Path(__file__).resolve().parents[1])
+    assert checkout_path_findings(table) == []
+
+
+def test_checkout_path_findings_catches_commands_subscribers_and_statusline(table, tmp_path):
+    from hook_routes.rules import checkout_path_findings, settings_checkout_path_findings
+    from hook_routes.table import Subscriber
+
+    home = tmp_path / "home"
+    checkout_root = tmp_path / "repos" / "proj"
+    checkout_root.mkdir(parents=True)
+    # Clean launcher paths pass.
+    clean = replace(
+        _stop(table, Binding("Stop", None, (Line(("guard",), command="~/.local/bin/turn-pause --harness codex Stop"),))),
+        subscribers={"obs": Subscriber("guard", "observer", ("familiar", "observe"), 500)},
+        launch=checkout_root,
+    )
+    assert checkout_path_findings(clean, home=home, roots=(checkout_root,), settings_paths=()) == []
+
+    # Native commands spelling a repository path, @HQ@, or an explicit checkout root are refused.
+    for bad_command in (
+        f"~/{Path('d', 'hq', 'tools', 'turn-pause')} --harness codex Stop",
+        "@HQ@/tools/turn-pause --harness codex Stop",
+        f"{checkout_root}/tools/turn-pause --harness codex Stop",
+    ):
+        bad = replace(clean, homes={"codex": replace(
+            clean.homes["codex"],
+            bindings=(Binding("Stop", None, (Line(("guard",), command=bad_command),)),),
+        )})
+        findings = checkout_path_findings(bad, home=home, roots=(checkout_root,), settings_paths=())
+        assert [f.code for f in findings] == ["checkout-path"], (bad_command, findings)
+
+    # Subscriber argv spelling a checkout path is refused.
+    bad_sub = replace(clean, subscribers={"obs": Subscriber(
+        "guard", "observer", ("env", f"~/{Path('d', 'familiar', 'bin', 'familiar')}", "observe"), 500,
+    )})
+    findings = checkout_path_findings(bad_sub, home=home, roots=(checkout_root,), settings_paths=())
+    assert [f.code for f in findings] == ["checkout-path"]
+
+    # Companion Claude and agy statusLine commands are checked, and malformed JSON fails explicitly.
+    claude_settings = tmp_path / "claude.json"
+    agy_settings = tmp_path / "agy.json"
+    bad_json = tmp_path / "bad.json"
+    claude_settings.write_text(json.dumps({"statusLine": {"type": "command", "command": "~/.local/bin/familiar statusline"}}))
+    agy_settings.write_text(json.dumps({"statusLine": {"type": "command", "command": f"~/{Path('d', 'familiar', 'bin', 'familiar')} statusline"}}))
+    bad_json.write_text("{broken\n")
+    assert settings_checkout_path_findings([claude_settings], home=home, roots=(checkout_root,)) == []
+    assert [f.code for f in settings_checkout_path_findings([agy_settings], home=home, roots=(checkout_root,))] == ["checkout-path"]
+    assert [f.code for f in settings_checkout_path_findings([bad_json], home=home, roots=(checkout_root,))] == ["settings-read"]

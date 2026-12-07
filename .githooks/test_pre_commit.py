@@ -18,7 +18,7 @@ def sh(cwd, env, *args):
 
 DOCS_OK = "#!/usr/bin/env python3\nimport sys\nassert sys.argv[1:] == ['check']\n"
 # The staged route check validates the example table, launched from the main checkout.
-ROUTES_OK = "#!/usr/bin/env python3\nimport os, sys\nargs = sys.argv[1:]\nassert args[:3] == ['--table', 'examples/harnesses/hook-routes.toml', '--launch'] and os.path.isabs(args[3]), args\nassert args[4:] == ['validate'], args\n"
+ROUTES_OK = "#!/usr/bin/env python3\nimport os, sys\nargs = sys.argv[1:]\nassert args[:3] == ['--table', 'examples/harnesses/hook-routes.toml', '--launch'] and os.path.isabs(args[3]), args\nassert args[4:] == ['validate', '--no-checkout-paths'], args\n"
 
 
 def docs_stub(repo, body=DOCS_OK):
@@ -264,6 +264,13 @@ def test_precommit_checks_example_routes(world):
     sh(repo, env, "git", "add", "tools", "examples")
     result = run_hook(repo, env)
     assert result.returncode == 0, result.stderr
+    example.write_text(example.read_text().replace('~/.local/bin/agy-hook PreToolUse', '@HQ@/harnesses/agy/hook PreToolUse'))
+    sh(repo, env, "git", "add", "examples")
+    result = run_hook(repo, env)
+    assert result.returncode == 1
+    assert "checkout-path" in result.stderr
+
+    example.write_text(example.read_text().replace('@HQ@/harnesses/agy/hook PreToolUse', '~/.local/bin/agy-hook PreToolUse'))
     example.write_text(example.read_text().replace('[states.agy-healing]\nstate = "native"\nowner = "hq"\n'
                                                    'reason = "heal detached agy settings"\n', ""))
     sh(repo, env, "git", "add", "examples")
