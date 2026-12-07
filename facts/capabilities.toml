@@ -971,6 +971,14 @@ date = 2026-11-01
 evidence = "hq-fe672f"
 note = "Runs main, spawn and spawn-direct: SubagentStart fired once per started worker (1, 1, 4), with agent_id, agent_type default and the root's session_id."
 
+[facts.hook-subagent-start.harness.agy]
+status = "probed"
+value = false
+version = "1.5.25"
+date = 2026-12-07
+evidence = "hq-b190ab; files:subagent-context-2026-12-07.json"
+note = "Probe harnesses/probes/subagent-context-probe.py, agy -p in a loopback-only namespace against a Gemini-compatible stub with a dummy key. A SubagentStart entry in hooks.json never fired, and the binary names no such event. For an invoke_subagent child (TypeName self), SessionStart, PreInvocation, PostInvocation and Stop fired in the child conversation, each with the child's conversationId and the root's rootConversationId; a hook tells a child from the root by those two differing."
+
 [facts.hook-stop-carries-agent]
 type = "boolean"
 description = "Stop and SubagentStop identify which agent stopped: SubagentStop carries the child's agent_id, and Stop the root's session alone."
@@ -1449,6 +1457,64 @@ date = 2026-11-25
 evidence = "hq-35df5d"
 note = "Ordinary home. Project memory is the working directory's, so a run started in the lead's project shares the memory the lead can write; CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 in the environment removes it (init's memory_paths null, its text absent from the transcript)."
 
+
+[facts.subagent-ambient-context]
+type = "set"
+description = "Context a harness's default subagent loaded at start without its parent passing it, seen in the child's first model request: global-instructions, project-memory (the working directory's auto memory), session-start-hooks (their additional context), skills (their listing) and connectors (account and configured MCP tools). headless-ambient-context's vocabulary."
+probe = "harnesses/probes/subagent-context-probe.py"
+
+[facts.subagent-ambient-context.harness.claude-code]
+status = "probed"
+value = ["connectors", "global-instructions", "project-memory", "skills"]
+version = "2.1.337"
+date = 2026-12-07
+evidence = "hq-b190ab; files:subagent-context-2026-12-07.json"
+note = "The general-purpose Agent child, in an isolated config directory signed in to the subscription, its requests recorded by a local proxy. Agent types that set omitClaudeMd load neither the global CLAUDE.md nor project memory: Explore and Plan were observed with connectors and skills only. A read of the 2.1.332 binary shows one more built-in agent with omitClaudeMd (maxTurns 15), not observed here, and an agent defined in settings may set it, so a selector must know the type it dispatches. The root's SessionStart context did not reach any child, and SessionStart does not fire for a child. Connectors are the account's claude.ai MCP tools, listed by name in each child's first request."
+
+[facts.subagent-ambient-context.harness.codex]
+status = "probed"
+value = ["connectors", "global-instructions", "skills"]
+version = "0.174.0"
+date = 2026-12-07
+evidence = "hq-b190ab; files:subagent-context-2026-12-07.json"
+note = "A spawn_agent worker (agent_type default) with fork_turns none, in a temporary CODEX_HOME on the ChatGPT sign-in, read from the worker's rollout up to its first model output (the rollout, not the wire request; the task message is encrypted there). The root's SessionStart context did not reach the worker, and SessionStart did not fire for it. Project memory was not tested. Connectors are the account's mcp__codex_apps__ tools, listed in the worker's tool namespaces."
+
+[facts.subagent-ambient-context.harness.agy]
+status = "probed"
+value = ["global-instructions", "session-start-hooks", "skills"]
+version = "1.5.25"
+date = 2026-12-07
+evidence = "hq-b190ab; files:subagent-context-2026-12-07.json"
+note = "An invoke_subagent child of TypeName self (the listed type that inherits the parent's tools, system prompt and model), agy -p against a loopback Gemini-compatible stub with a dummy key. Both ~/.gemini/GEMINI.md and ~/.gemini/config/AGENTS.md reached the child's systemInstruction. session-start-hooks: the child conversation runs its own SessionStart and PreInvocation hooks, and their injectSteps (naming the child's conversation) reached its first request. Connectors cannot be observed through the stub (no account, no MCP configuration); project memory was not tested."
+
+[facts.hook-subagent-start-context]
+type = "boolean"
+description = "Context a hook returns when a subagent or worker starts (SubagentStart's additional context, or the harness's equivalent route) reaches that child's first model request."
+probe = "harnesses/probes/subagent-context-probe.py"
+
+[facts.hook-subagent-start-context.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.337"
+date = 2026-12-07
+evidence = "hq-b190ab; files:subagent-context-2026-12-07.json"
+note = "SubagentStart's hookSpecificOutput.additionalContext arrived in the first request of general-purpose, Explore and Plan children, as a message, including for the types that omit CLAUDE.md. A 15,000-character context did not arrive whole: the child got a persisted-output block, 'Output too large (14.6KB). Full output saved to:' a hook additionalContext file under the session's tool-results directory, then 'Preview (first 2KB):' with about 2,000 characters. The head nonce arrived, the tail nonce did not, and the saved file held all 15,000 characters. That matches the documented 10,000-character cap per hook string."
+
+[facts.hook-subagent-start-context.harness.codex]
+status = "probed"
+value = true
+version = "0.174.0"
+date = 2026-12-07
+evidence = "hq-b190ab; files:subagent-context-2026-12-07.json"
+note = "SubagentStart's hookSpecificOutput.additionalContext arrived as a developer message (content kind hooks.additional_context) in the worker's rollout before its first model output. No size limit was tested."
+
+[facts.hook-subagent-start-context.harness.agy]
+status = "probed"
+value = true
+version = "1.5.25"
+date = 2026-12-07
+evidence = "hq-b190ab; files:subagent-context-2026-12-07.json"
+note = "agy has no SubagentStart event (hook-subagent-start). The equivalent route is the child conversation's own SessionStart and PreInvocation hooks: their injectSteps systemMessage reached the child's first request. No size limit was tested."
 
 [facts.headless-env-api-key-wins]
 type = "boolean"
