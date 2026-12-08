@@ -26,6 +26,12 @@ For checkout moves, see the [session-store remap runbook](remap.md).
 
 ## Find and resume
 
+On a records-enrolled host, resume checks the recorded checkout and configured
+workspace arguments through `ops-policy route-resume` before executing the
+harness. The native agy and Pi entry points also check their local workspace.
+When a checkout's records are served by another host, use an authenticated
+session on that host and resume there.
+
 ```sh
 tools/hq sessions -n 20
 tools/hq sessions --harness codex --home personal --here

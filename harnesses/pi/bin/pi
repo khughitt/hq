@@ -5,6 +5,12 @@
 # harnesses/pi/probes, and rerun and re-attach autonomy's E24 check on any pi, node,
 # bwrap, rg or fd change before relying on the new version.
 set -euo pipefail
+config_home=${XDG_CONFIG_HOME-}
+[[ $config_home == /* ]] || config_home=$HOME/.config
+route=$config_home/tasks/records-route
+if [[ -e $route.enrolled || -L $route.enrolled || -e $route.toml || -L $route.toml ]]; then
+    ops-policy route-session "$PWD" pi "$@"
+fi
 pin="$(dirname "$(readlink -f "$0")")/.."
 version=$(node -p 'require(process.argv[1]).dependencies["@earendil-works/pi-coding-agent"]' "$pin/package.json")
 dir="${PI_INSTALL_ROOT:-$HOME/.local/share/pi}/$version"

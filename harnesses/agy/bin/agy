@@ -5,6 +5,12 @@
 # harnesses/claude/settings.json env, harnesses/codex/config.toml and harnesses/pi/bin/pi
 # (tools/test_worker_defaults.py).
 set -euo pipefail
+config_home=${XDG_CONFIG_HOME-}
+[[ $config_home == /* ]] || config_home=$HOME/.config
+route=$config_home/tasks/records-route
+if [[ -e $route.enrolled || -L $route.enrolled || -e $route.toml || -L $route.toml ]]; then
+    ops-policy route-session "$PWD" agy "$@"
+fi
 bin="${AGY_BIN:-$HOME/.local/share/agy/agy}"
 if [[ -d $bin || ! -x $bin ]]; then
     echo "agy: binary not found at $bin; move the installed agy binary there or set AGY_BIN" >&2
