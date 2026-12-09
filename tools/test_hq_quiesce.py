@@ -267,6 +267,33 @@ def test_status_renders_rows_and_assumption(relay, capsys):
     assert "exec runs without hooks" in out and "uncovered" in out
 
 
+def test_status_renders_launches(relay, capsys):
+    launch = {"id": "2b4c7f0e-8a1d-4c55-9e3a-6f1b2d3c4e5f", "label": "band attempt worker 1", "enteredAt": NOW,
+              "live": "alive", "state": "busy", "reason": "admitted launch running"}
+    relay.reply(status={"stdout": aggregate(launches=[launch]), "rc": 0})
+    assert run(relay, "status", ID) == 0
+    out = capsys.readouterr().out
+    assert "launches:\n  band attempt worker 1 (2b4c7f0e-8a1d-4c55-9e3a-6f1b2d3c4e5f): busy (admitted launch running); " \
+           f"live alive, entered {quiesce.iso(NOW)}\n" in out
+
+
+@pytest.mark.parametrize("launches", [[], None])
+def test_status_without_launches_renders_none(relay, capsys, launches):
+    # None stands for a Relay older than launch admission, whose views have no launches field.
+    view = aggregate() if launches is None else aggregate(launches=launches)
+    relay.reply(status={"stdout": view, "rc": 0})
+    assert run(relay, "status", ID) == 0
+    assert "launches:\n  (none)\n" in capsys.readouterr().out
+
+
+def test_recipient_view_has_no_launches_block(relay, capsys):
+    row = aggregate()["rows"][0]
+    relay.reply(status={"stdout": {"id": ID, "revision": 1, "expiresAt": NOW + 60_000, "close": None, "row": row},
+                        "rc": 0})
+    assert run(relay, "status", ID) == 0
+    assert "launches:" not in capsys.readouterr().out
+
+
 def test_status_release_progress(relay, capsys):
     view = aggregate(close={"at": NOW, "revision": 2}, verdict="released",
                      release={"requested": True, "allDischarged": False, "allContinued": False})
