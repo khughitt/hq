@@ -11,6 +11,7 @@ import os
 import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import threading
 import time
@@ -1384,8 +1385,11 @@ def test_the_hook_keeps_nothing_but_state_in_the_state_dir(tmp_path):
     d = Driver(tmp_path, 'claude-code')
     d.prompt('work')
     d.bash('ls')
-    assert sorted(p.name for p in state_dir(d.env).iterdir()) == [f'claude-code-{CLAUDE_ROOT}.json',
-                                                                  f'claude-code-{CLAUDE_ROOT}.lock']
+    directory = state_dir(d.env)
+    assert sorted(p.name for p in directory.iterdir()) == [f'claude-code-{CLAUDE_ROOT}.json',
+                                                           f'claude-code-{CLAUDE_ROOT}.lock', 'links']
+    assert [p.name for p in (directory / 'links').iterdir()] == [f'claude-code-{CLAUDE_ROOT}.json']
+    assert stat.S_IMODE(directory.stat().st_mode) == stat.S_IMODE((directory / 'links').stat().st_mode) == 0o700
 
 
 def test_unknown_posttooluse_keeps_a_call_in_flight_until_the_agents_next_event():

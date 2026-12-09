@@ -17,6 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from turn_pause import adapters, history as hist_mod, limits, spend  # noqa: E402
+from turn_pause.link import Links  # noqa: E402
 from turn_pause.state import (  # noqa: E402
     ENDED_SECONDS,
     IDLE_SECONDS,
@@ -58,7 +59,7 @@ def add_parser(commands) -> None:
     sub = pause.add_subparsers(dest="pause_command", required=True)
     status = sub.add_parser("status", help="this tree's counts, limits, pause and notification state",
                             description=GUIDANCE)
-    status.add_argument("--session", help="root or worker session id (default: $CODEX_THREAD_ID, "
+    status.add_argument("--session", help="root, worker or shell-launched child session id (default: $CODEX_THREAD_ID, "
                                           "else $CLAUDE_CODE_SESSION_ID, else the newest state for the "
                                           "current directory or, from a linked worktree, its main checkout)")
     status.add_argument("--json", action="store_true")
@@ -87,28 +88,39 @@ def main_checkout(env, cwd: str) -> str | None:
 
 
 def find(store: Store, session: str | None, env, cwd: str):
-    """(state, what was looked for). A session id may be a root or a worker of a root.
+    """(state, what was looked for, linked). A session id may be a root, a worker of a root, or a
+    session launched from a root's shell tool; for the last, linked is {harness, session, via} of
+    that child and the state is its root's.
 
     Without --session the harness's own session id ($CODEX_THREAD_ID, $CLAUDE_CODE_SESSION_ID) wins;
     then the newest state for cwd, then for the main checkout when cwd is a linked worktree of it."""
     session = session or env.get("CODEX_THREAD_ID") or env.get("CLAUDE_CODE_SESSION_ID") or None
     if session is not None:
+        links = Links(store.dir)
+        for harness in HARNESSES:
+            found = links.read(harness, session)
+            if found is not None and found.root is not None:
+                state = store.read(*found.root)
+                if state is None:
+                    raise PauseError(f"{harness} session {session} is linked to {found.root[0]} session "
+                                     f"{found.root[1]}, which has ended")
+                return state, "", {"harness": harness, "session": session, "via": found.via}
         for harness in HARNESSES:
             root = store.root_for_agent(harness, session) or session
             state = store.read(harness, root)
             if state is not None:
-                return state, ""
-        return None, f"session {session!r}"
+                return state, "", None
+        return None, f"session {session!r}", None
     found = store.latest_for_cwd(cwd)
     if found is not None:
-        return store.read(*found), ""
+        return store.read(*found), "", None
     main = main_checkout(env, cwd)
     if main is None:
-        return None, f"a state for cwd {cwd!r}"
+        return None, f"a state for cwd {cwd!r}", None
     found = store.latest_for_cwd(main)
     if found is not None:
-        return store.read(*found), ""
-    return None, f"a state for cwd {cwd!r} or its main checkout {main!r}"
+        return store.read(*found), "", None
+    return None, f"a state for cwd {cwd!r} or its main checkout {main!r}", None
 
 
 def notify_text(state) -> str:
@@ -126,7 +138,7 @@ def counted(state) -> dict:
 def status(args, env) -> str:
     directory = str(state_dir(env))
     store = Store(directory)
-    state, looked = find(store, args.session, env, os.getcwd())
+    state, looked, linked = find(store, args.session, env, os.getcwd())
     if state is None:
         raise PauseError(f"no pause state in {directory} for {looked}")
     if state.turn is None:
@@ -177,6 +189,8 @@ def status(args, env) -> str:
                 "latch": None if latch.outage is None else dict(latch.outage),
             },
         )
+        if linked is not None:
+            data["linked"] = linked
         return json.dumps(data)
     compactions = (f"{turn.compactions}/{lim.compactions} (advisory)" if kept["compactions"]
                    else f"-/{lim.compactions} (advisory, unhooked)")
@@ -192,7 +206,9 @@ def status(args, env) -> str:
             spend_txt += " acked"
     return (f"active {limits.duration(turn.active)}/{limits.duration(lim.active_seconds)} root calls {turn.calls}/{lim.calls} "
             f"tree spawns {turn.spawns}/{lim.spawns} root compactions {compactions} "
-            f"paused:{state.paused or 'no'} budget:{state.budget_note or 'none'} notify:{notify_text(state)} {spend_txt}")
+            f"paused:{state.paused or 'no'} budget:{state.budget_note or 'none'} notify:{notify_text(state)} {spend_txt}"
+            + ("" if linked is None
+               else f" linked:{linked['harness']}:{linked['session']}->{state.harness}:{state.root}"))
 
 
 def show_limits(args) -> str:

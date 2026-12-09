@@ -7,7 +7,10 @@ with its grace. A PreToolUse
 the hook cannot judge is refused with the error; no other event is ever blocked or
 answered with a decision (a blocked Stop makes the agent continue). Slow work (the
 notification) runs after the state is written, and its result is recorded in a second
-short locked update. Spec: docs/turn-pause.md.
+short locked update. A session launched from another session's shell tool is a child of
+that session's root (link.py): its events go to the root's record under an agent name of
+its own, so it never starts a turn, sets a budget or counts a root call. Spec:
+docs/turn-pause.md.
 
 Every call pays for its imports (they were most of its latency), so this module and
 those it imports keep to _json, os, sys, time, stat, fcntl and _sha2: no json, re,
@@ -20,7 +23,7 @@ import os
 import sys
 import time
 
-from . import adapters, counters, engine, notify, spend
+from . import adapters, counters, engine, link, notify, spend
 from .engine import Decision
 from .events import Event
 from .limits import DEFAULTS_FILE, duration, file_sha256, load, with_budget
@@ -39,6 +42,7 @@ __all__ = (
     'GOAL_CLAUSE',
     'ROOT_TEXT',
     'CHILD_TEXT',
+    'CHILD_ENDED_TEXT',
     'LIMITS_CHANGED_HEAD',
     'SPEND',
     'SPEND_ROOT_TEXT',
@@ -61,6 +65,7 @@ __all__ = (
     'warning',
     'protected_paths',
     'find_harness_pid',
+    'harness_above',
     'is_ancestor',
     'current_harness_pid',
     'Judge',
@@ -160,6 +165,10 @@ ENDED_TEXT = ('turn-pause: root session ended; a genuine root prompt is required
               'Another process on the same session may have ended it. Until that prompt only '
               'single-line tasks feedback, tasks note, tasks park and hq pause status or limits run: '
               'report a wrong block with one, then tell the user what is unfinished and end the turn.')
+CHILD_ENDED_TEXT = ('turn-pause: the session that launched this one has ended, and this session stays '
+                    'under its turn. Only single-line tasks feedback, tasks note, tasks park and hq pause '
+                    'status or limits run: park any claim --waiting-on agent for the agent that launched '
+                    'you, return a short status (done, left, running) and stop.')
 NODES_TEXT = (f'turn-pause: the tool input has more than {MAX_NODES} JSON nodes, more than any real tool '
               'input needs and more than the hook can check in time, so the call is refused. Split the '
               'work into smaller calls.')
@@ -289,6 +298,12 @@ def find_harness_pid(start: int, proc='/proc') -> int | None:
     return node
 
 
+def harness_above(pid: int, proc='/proc') -> int | None:
+    """The nearest harness process above pid (find_harness_pid from its parent)."""
+    fields = _status(pid, proc)
+    return None if fields is None else find_harness_pid(_parent(fields), proc)
+
+
 def is_ancestor(pid: int, start: int, proc='/proc') -> bool:
     """Whether pid is start or one of its ancestors."""
     current, seen = start, set()
@@ -335,15 +350,16 @@ def _leave(rs: RootState, ending: int | None) -> bool:
     return bool(left)
 
 
-def _ended(harness: str, payload: dict, protected: list[str]) -> dict | None:
-    """The answer to a tool call on an ended root: bookkeeping passes, so a wrong block can
-    be reported; every other call is refused."""
+def _ended(harness: str, payload: dict, protected: list[str], child: bool = False) -> dict | None:
+    """The answer to a tool call on an ended root, from the root or (child) a session
+    linked to it: bookkeeping passes, so a wrong block can be reported; every other call
+    is refused."""
     from . import allowlist  # with shlex: only a paused or ended root needs it
     tool_input = payload.get('tool_input')
     owned = allowlist.Owned(frozenset(), frozenset(), None)
     verdict = allowlist.classify(harness, payload.get('tool_name'), tool_input, owned)
     if verdict.klass != 'bookkeeping':
-        return _deny(f'{ENDED_TEXT} This call: {verdict.reason}.')
+        return _deny(f'{CHILD_ENDED_TEXT if child else ENDED_TEXT} This call: {verdict.reason}.')
     return _deny(PROTECTED_TEXT) if touches_protected(tool_input, protected) else None
 
 
@@ -351,10 +367,13 @@ class Judge:
     """The real decision for one PreToolUse's tool_start."""
 
     def __init__(self, harness: str, payload: dict, limits_sha: str, protected: list[str],
-                 record=None, entry: Entry | None = None):
+                 record=None, entry: Entry | None = None, child: link.Link | None = None):
+        """harness: the calling session's, which shapes its tool input. child: the link of
+        a calling session that is a linked child of the root being judged."""
         self.harness, self.payload, self.limits_sha, self.protected = harness, payload, limits_sha, protected
         self.record = record
         self.entry = entry
+        self.child = child
 
     def __call__(self, rs: RootState, ev: Event) -> Decision:
         tool_input = self.payload.get('tool_input')
@@ -392,8 +411,13 @@ class Judge:
 
     def _paused(self, rs: RootState, ev: Event, tool_input) -> Decision:
         from . import allowlist  # with shlex: only a paused turn needs it
-        owned = allowlist.Owned(frozenset(rs.worker_names), frozenset(rs.cron_jobs),
-                                current_harness_pid(rs.harness_pid, os.getppid()))
+        if self.child is not None:
+            # A linked child stops only what runs under its own harness process: the
+            # root's workers, scheduled prompts and processes are not its to cancel.
+            owned = allowlist.Owned(frozenset(), frozenset(), self.child.pid)
+        else:
+            owned = allowlist.Owned(frozenset(rs.worker_names), frozenset(rs.cron_jobs),
+                                    current_harness_pid(rs.harness_pid, os.getppid()))
         verdict = allowlist.classify(self.harness, ev.tool, tool_input, owned)
         if verdict.klass in ('bookkeeping', 'cancellation'):
             return Decision(True, None, None)
@@ -576,26 +600,64 @@ def decide(harness: str, event: str, payload: dict, now: float, store: Store, li
         return _deny(f'turn-pause could not judge this call, so it is refused: {type(e).__name__}: {e}')
 
 
+def _owner(harness: str, session: str, store: Store, env: Mapping[str, str]) -> tuple[link.Link, bool]:
+    """The session's link for the harness process this call runs under, and whether this
+    call decided it. A link decided for another process (the session was resumed) is
+    decided again."""
+    pid = find_harness_pid(os.getppid())
+    links = link.Links(store.dir)
+    found = links.read(harness, session)
+    if found is not None and found.pid == pid:
+        return found, False
+    found = link.evaluate(store, links, harness, session, pid, env, above=lambda: harness_above(pid))
+    links.write(harness, session, found)
+    return found, True
+
+
+def _as_child(events: list[Event], tag: str) -> list[Event]:
+    """A linked child's events under its own names in the root's record: the session
+    itself is agent `tag`, its native subagents `tag/<agent_id>`, and its spawn keys
+    cannot meet the root's."""
+    return [Event(ev.t, tag if ev.agent is None else f'{tag}/{ev.agent}', ev.kind, ev.call_id, ev.tool,
+                  None if ev.key is None else f'{tag}/{ev.key}') for ev in events]
+
+
 def _decide(harness, event, payload, now, store, limits_path, env, oversized):
     facts = adapters.load_facts()
-    root, events = adapters.normalize(harness, event, payload, now, facts)
+    session, events = adapters.normalize(harness, event, payload, now, facts)
     agent = adapters.agent_of(payload)
-    counted = bool(facts.compact_events.get(harness))
+    owner, fresh = _owner(harness, session, store, env)
+    child = owner if owner.root is not None else None
+    if child is None:
+        root_harness, root = harness, session
+    else:
+        # The root's harness owns the record, its history, its compaction count and its
+        # spend signal; the payload is still read as the calling session's harness shapes it.
+        root_harness, root = child.root
+        tag = f'{harness}:{session}'
+        events = _as_child(events, tag)
+        agent = tag if agent is None else f'{tag}/{agent}'
+    counted = bool(facts.compact_events.get(root_harness))
     if event == 'SessionEnd':
+        # A child's end ends nothing: its calls were never in flight in the root's turn.
         if agent is None:
             ending = find_harness_pid(os.getppid())
             store.end(harness, root, now, compactions_counted=counted,
                       held=lambda rs: _leave(rs, ending))
             store.prune(now, compactions_counted={h: bool(v) for h, v in facts.compact_events.items()})
+            link.Links(store.dir).prune(now)
         return None
     limits_sha = file_sha256(limits_path) if event == 'PreToolUse' else None
     protected = protected_paths(store.dir, limits_path, env) if event == 'PreToolUse' else None
     pause = None
     sig = before_sig = None
     now_ms = int(now * 1000)
-    with store.locked(harness, root) as record:
-        rs = record.state
+    with store.locked(root_harness, root, create=child is None) as record:
+        rs = None if record is None else record.state
         if rs is None:
+            if child is not None:
+                # The root has ended (or its record is gone): the child stays under it.
+                return _ended(harness, payload, protected, child=True) if event == 'PreToolUse' else None
             if event == 'UserPromptSubmit':
                 from .prompt import guarded_prompt_kind, is_genuine
                 text = payload.get('prompt')
@@ -610,19 +672,23 @@ def _decide(harness, event, payload, now, store, limits_path, env, oversized):
                 return _ended(harness, payload, protected)
             else:
                 return None
-        if isinstance(payload.get('cwd'), str):
-            rs.cwd = payload['cwd']
-        if rs.harness_pid is None and (rs.turn is None or event == 'UserPromptSubmit'):
-            rs.harness_pid = find_harness_pid(os.getppid())
-        if rs.turn is None and event != 'UserPromptSubmit':
+        if child is None:
+            if isinstance(payload.get('cwd'), str):
+                rs.cwd = payload['cwd']
+            if rs.harness_pid is None and (rs.turn is None or event == 'UserPromptSubmit'):
+                rs.harness_pid = find_harness_pid(os.getppid())
+        if rs.turn is None and (event != 'UserPromptSubmit' or child is not None):
             from . import history
             engine.start_turn(rs, now, *load(limits_path))
             history.start_turn(record, now, origin='implicit', before=None,
                                after=history.snapshot(rs, compactions_counted=counted))
+        if child is not None and fresh:
+            # One spawn for each launched process, counted when its link is decided.
+            engine.feed(rs, [Event(now, tag, 'spawn', key=f'shell:{tag}:{child.pid}')], _never)
         entry = None
         if event in ('PreToolUse', 'UserPromptSubmit'):
             before_sig = rs.spend_cache
-            sig = spend.read(env, harness, root, before_sig)
+            sig = spend.read(env, root_harness, root, before_sig)
             rs.spend_cache = sig
             entry = spend.fresh_entry(sig, now_ms)
         output = None
@@ -632,7 +698,10 @@ def _decide(harness, event, payload, now, store, limits_path, env, oversized):
         elif event == 'PreToolUse':
             record.spend = spend.reconcile(record.spend, entry)
             warned = set(rs.turn.warned)
-            decision = engine.feed(rs, events, Judge(harness, payload, limits_sha, protected, record, entry))
+            # A child's calls are judged but not kept in flight: a child that is killed
+            # fires no hook, and a call left open would count idle time in full.
+            decision = engine.feed(rs, events, Judge(harness, payload, limits_sha, protected, record, entry, child),
+                                   in_flight=child is None)
             output, allowed = decision.output, decision.allow
             new_warned = rs.turn.warned - warned if rs.turn.warned != warned else None
             if new_warned or (decision.paused is not None and not rs.notified):
@@ -647,17 +716,22 @@ def _decide(harness, event, payload, now, store, limits_path, env, oversized):
                                   receipt='unknown', pause_sequence=record.event_serial + 1)
                     transition = history.append_event(record, 'enforced_pause', now, reason=decision.paused,
                                                       snapshot=snap, notification=notice)
-                    pause = (_notice(rs, harness, root, decision.paused), record.generation,
+                    pause = (_notice(rs, root_harness, root, decision.paused), record.generation,
                              record.turn_serial, transition['sequence'], snap)
         else:
-            engine.feed(rs, events, _never)
-        problems = _record(rs, harness, event, payload, now, allowed)
+            engine.feed(rs, events, _never, in_flight=child is None)
+        if child is None:
+            problems = _record(rs, harness, event, payload, now, allowed)
+        else:
+            # Only its names: the root's cwd, schedule and worker records stay the root's.
+            rs.workers.add(agent)
+            problems = []
         cwd = rs.cwd
     if pause is not None:
         from . import history
         message, generation, turn, sequence, snap = pause
-        error = notify.send(*message, env=env, agent=f'{harness}:{root}', cwd=cwd)
-        with store.locked(harness, root, create=False) as record:
+        error = notify.send(*message, env=env, agent=f'{root_harness}:{root}', cwd=cwd)
+        with store.locked(root_harness, root, create=False) as record:
             if record is None or record.generation != generation:
                 print('turn-pause: notification outcome unknown; original root generation unavailable', file=sys.stderr)
             else:

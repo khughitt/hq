@@ -29,10 +29,13 @@ class Decision(Frozen):
     __slots__ = _fields = ('allow', 'output', 'paused')
 
 
-def feed(rs: RootState, events: list[Event], decide: Callable[[RootState, Event], Decision]) -> Decision | None:
+def feed(rs: RootState, events: list[Event], decide: Callable[[RootState, Event], Decision], *,
+         in_flight: bool = True) -> Decision | None:
     """Apply events in order. A tool_start is attempted, decided, and only if allowed
     started, with the spawn events that follow it; a refused call is never in flight and
-    spawns nothing. Every other event is applied. Returns the tool_start's decision."""
+    spawns nothing. Every other event is applied. Returns the tool_start's decision.
+    in_flight=False: an allowed call is not kept in flight (a session whose end no hook
+    is sure to report)."""
     if rs.turn is None:
         raise ValueError('feed needs a turn')
     decision = None
@@ -42,7 +45,7 @@ def feed(rs: RootState, events: list[Event], decide: Callable[[RootState, Event]
             counters.attempt(rs.turn, ev)
             decision = decide(rs, ev)
             gate = decision.allow
-            if gate:
+            if gate and in_flight:
                 counters.started(rs.turn, ev)
         elif ev.kind == 'prompt':
             raise ValueError('a prompt is classified by prompt_kind, not fed')

@@ -187,6 +187,30 @@ answer and cancellation. Temporary Codex/Claude/OpenCode/agy state must not atta
 to live homes or daemons. An available route is probed true only if the answer
 actually reaches the waiting turn/continuation with the documented surface.
 
+## Re-probing shell-launched session linkage
+
+The turn-pause hook links a session launched from a shell tool to its launcher's
+root by the facts `shell-tool-session-env` and `shell-child-keeps-launcher-env`
+([shell-launched sessions](turn-pause.md#shell-launched-sessions)). From a session
+of the launching harness, run the probe's child verb once per child harness:
+
+```text
+harnesses/probes/child-linkage-probe.py child claude|codex OUT-DIR
+harnesses/probes/child-linkage-probe.py summarize OUT-DIR/hooks.jsonl
+```
+
+Each child runs in temporary home and config directories under OUT-DIR and its
+prompt is blocked by a hook, so it makes no model call. `PROBE_ENV=clean` launches
+with a named environment only. The `parent-codex` verb runs a Codex launcher, which
+makes model calls and links the live Codex login into a temporary home: it needs
+its own spend approval.
+
+With `PROBE_TURN_PAUSE` set to a `tools/turn-pause` entry and `XDG_STATE_HOME` set
+to a temporary directory, the child's prompt also runs that entry, so the link file
+and the launcher root's spawn count can be read from the temporary state. Seed the
+launcher's root there first with one `UserPromptSubmit` call of the same entry
+carrying the launching session's id. Never point this check at the live state.
+
 ## Re-probing Crush
 
 HQ's version check reads `crush --version` in the form `crush version vX.Y.Z`.
