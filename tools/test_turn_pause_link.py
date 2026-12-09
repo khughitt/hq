@@ -35,7 +35,7 @@ from test_turn_pause_hook import (
 )
 from turn_pause import hook, link
 from turn_pause.link import Link, Links
-from turn_pause.state import Store, state_dir
+from turn_pause.state import MAX_MAINTENANCE, Store, state_dir
 
 ROOT = '11111111-1111-4111-8111-111111111111'
 OTHER = '22222222-2222-4222-8222-222222222222'
@@ -136,6 +136,32 @@ def test_a_malformed_link_file_is_an_error_not_an_absent_link(store, text):
         links.read('codex', 's')
 
 
+@pytest.mark.parametrize('name,text', [
+    ('1-s.json', '{"version":1,"harness":1,"session":"s","pid":1,"root":null,"via":null}'),
+    ('codex-.json', '{"version":1,"harness":"codex","session":"","pid":1,"root":null,"via":null}'),
+])
+def test_a_link_file_whose_identity_is_no_session_name_is_an_error(store, name, text):
+    links = Links(store.dir)
+    links.write('codex', CHILD, Link(1, None, None))
+    with open(os.path.join(links.dir, name), 'w') as f:
+        f.write(text)
+    with pytest.raises(link.LinkError):
+        links.session_for_pid(1)
+
+
+@pytest.mark.parametrize('harness,session', [
+    ('codex', '../escape'), ('codex', ''), ('codex', '..'), ('co/dex', 's'), ('codex', 'a\0b'), ('codex', 's' * 129),
+    ('codex', None),
+])
+def test_a_name_that_could_leave_the_links_directory_is_refused(store, tmp_path, harness, session):
+    links = Links(store.dir)
+    with pytest.raises(link.LinkError):
+        links.read(harness, session)
+    with pytest.raises(link.LinkError):
+        links.write(harness, session, Link(1, None, None))
+    assert not os.path.exists(links.dir) and not (tmp_path / 'escape.json').exists()
+
+
 def test_the_session_of_a_harness_pid_is_found_among_the_links(store):
     links = Links(store.dir)
     links.write('claude-code', ROOT, Link(40, None, None))
@@ -154,6 +180,23 @@ def test_prune_removes_only_links_older_than_the_ended_retention(store):
     os.utime(path, (now - 31 * 86400, now - 31 * 86400))
     assert links.prune(now) == 1
     assert links.read('codex', 'old') is None and links.read('codex', 'new') == Link(2, None, None)
+
+
+def test_prune_removes_a_bounded_number_each_pass(store):
+    links = Links(store.dir)
+    now = time.time()
+    for n in range(MAX_MAINTENANCE + 3):
+        links.write('codex', f's{n}', Link(n + 1, None, None))
+        os.utime(os.path.join(links.dir, f'codex-s{n}.json'), (now - 31 * 86400, now - 31 * 86400))
+    assert links.prune(now) == MAX_MAINTENANCE
+    assert links.prune(now) == 3
+
+
+def test_a_link_removed_while_the_links_are_scanned_is_skipped(store, monkeypatch):
+    links = Links(store.dir)
+    links.write('codex', CHILD, Link(50, None, None))
+    monkeypatch.setattr(links, '_names', lambda: ['codex-gone.json', f'codex-{CHILD}.json'])
+    assert links.session_for_pid(50) == ('codex', CHILD)
 
 
 # --- the decision ------------------------------------------------------------------------
@@ -328,6 +371,10 @@ def test_a_childs_calls_are_judged_but_count_no_root_call_and_stay_out_of_flight
     turn = root.state().turn
     assert turn.calls == 0 and turn.spawns == 1 and turn.in_flight == {}
     assert turn.active == pytest.approx(kid.t - turn.started)
+    root.t = kid.t
+    assert root.bash('ls') is None
+    turn = root.state().turn
+    assert turn.calls == 1 and len(turn.in_flight) == 1
 
 
 def test_each_launched_process_is_one_spawn(tmp_path, host):
@@ -412,6 +459,7 @@ def test_children_over_the_spawn_limit_pause_the_tree(tmp_path, host):
 def test_a_child_changes_none_of_the_roots_own_records(tmp_path, host):
     root, kid = family(tmp_path, host, 'claude-code', 'claude-code')
     before = root.state()
+    assert before.cwd not in (None, '/elsewhere') and before.harness_pid == 40
     kid('UserPromptSubmit', dict(claude_prompt('review'), cwd='/elsewhere'))
     pre = dict(claude_pre('ScheduleWakeup', {'prompt': 'tick', 'delaySeconds': 60}, 'w1'), cwd='/elsewhere')
     assert kid('PreToolUse', pre) is None
@@ -420,6 +468,13 @@ def test_a_child_changes_none_of_the_roots_own_records(tmp_path, host):
     after = root.state()
     assert (after.cwd, after.harness_pid, after.other_pids) == (before.cwd, 40, set())
     assert after.wakeups == [] and after.cron_jobs == {} and after.worker_names == set()
+
+
+def test_a_root_first_seen_on_a_tool_call_still_records_its_harness_process(tmp_path, host):
+    root = Session(tmp_path, host, 'claude-code', ROOT, 40)
+    assert root.bash('ls') is None
+    assert root.state().harness_pid == 40 and root.state().cwd is not None
+    assert Links(root.store.dir).read('claude-code', ROOT) == Link(40, None, None)
 
 
 def test_a_childs_session_end_leaves_the_root_and_an_ended_root_keeps_its_child(tmp_path, host):
