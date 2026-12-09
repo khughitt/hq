@@ -1000,6 +1000,48 @@ date = 2026-11-01
 evidence = "hq-fe672f"
 note = "Runs main and spawn-direct: each SubagentStop carried the worker's agent_id and agent_transcript_path with the root's session_id; the root's Stop carried no agent_id."
 
+[facts.shell-tool-session-env]
+type = "set"
+description = "The environment variables the harness's shell tool exports to the commands it runs, each carrying the session id its hooks receive as session_id."
+probe = "harnesses/probes/child-linkage-probe.py"
+
+[facts.shell-tool-session-env.harness.claude-code]
+status = "probed"
+value = ["CLAUDE_CODE_SESSION_ID"]
+version = "2.1.340"
+date = 2026-12-09
+evidence = "hq-2bc2d6; files:child-linkage-matrix.md"
+note = "Bash exports CLAUDE_CODE_SESSION_ID (the session id) with CLAUDE_PID (the harness pid), CLAUDECODE, CLAUDE_CODE_CHILD_SESSION and CLAUDE_CODE_ENTRYPOINT; no CLAUDE_ENV_FILE. A Claude Code session's own hooks see CLAUDE_CODE_SESSION_ID equal to their session_id."
+
+[facts.shell-tool-session-env.harness.codex]
+status = "probed"
+value = ["CODEX_SESSION_ID", "CODEX_THREAD_ID"]
+version = "0.175.0"
+date = 2026-12-09
+evidence = "hq-2bc2d6; files:child-linkage-matrix.md"
+note = "exec_command exports both with the id hooks receive as session_id, and CODEX_TOOL_CALL_ID with the launching call. A Codex session started outside Codex sees no CODEX_THREAD_ID in its hooks. Probed under workspace-write."
+
+[facts.shell-child-keeps-launcher-env]
+type = "boolean"
+description = "A headless session of this harness launched from a shell tool keeps the launcher's session variable in the environment its harness process started with (/proc/<pid>/environ), so a hook in the child can read it there."
+probe = "harnesses/probes/child-linkage-probe.py"
+
+[facts.shell-child-keeps-launcher-env.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.340"
+date = 2026-12-09
+evidence = "hq-2bc2d6; files:child-linkage-matrix.md"
+note = "claude -p launched from Claude Code Bash and from Codex exec_command: the harness process's initial environment holds the launcher's variable in both. The environment its hooks see does not for a Claude Code launcher: Claude Code overwrites CLAUDE_CODE_SESSION_ID and CLAUDE_PID with its own. From Claude Code Bash the launcher's process is also above the child in /proc; under Codex workspace-write the child has its own pid namespace and the launcher is not visible."
+
+[facts.shell-child-keeps-launcher-env.harness.codex]
+status = "probed"
+value = true
+version = "0.175.0"
+date = 2026-12-09
+evidence = "hq-2bc2d6; files:child-linkage-matrix.md"
+note = "codex exec launched from Claude Code Bash and from Codex exec_command: the launcher's variable is in the harness process's initial environment and passes unchanged into the environment its hooks see (from a Codex launcher, CODEX_THREAD_ID differs from the child's own session_id)."
+
 [facts.hook-prompt-on-wake]
 type = "boolean"
 description = "UserPromptSubmit fires when a child's completion wakes the controller without human input, carrying the wake notification as its prompt."

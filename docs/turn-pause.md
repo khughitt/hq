@@ -27,9 +27,10 @@ a warning alone is not a pause or request for a new budget.
 
 Calls count the root controller's attempts, including refusals, not workers' tool
 calls. Spawns count started children across the tree, deduplicated by native keys.
-A session launched from the shell (`codex exec`, `claude -p`) is its own root with its
-own limits: it adds nothing to the launcher's calls or spawns, and the launcher counts
-it by hand, while the launcher's wait for it counts as the launcher's active time.
+A session launched from a hooked session's shell tool (`codex exec`, `claude -p`) counts
+under that session's root: one spawn for each launched process, no root calls, and the
+root's pause refuses its tool calls ([shell-launched sessions](#shell-launched-sessions)).
+The launcher's wait for it counts as the launcher's active time.
 Active time advances for in-flight work and short idle gaps; user-input waits are
 excluded. Countability depends on observed native hooks; an uncounted value is
 unknown/null, never a guessed zero. Record manual unhooked counts separately.
@@ -51,13 +52,97 @@ This is a prompt line, not a shell command. Budget text later in the prompt or
 inside quoted, fenced or pasted material sets no budget, and `budget:` lines
 neither scale nor lift spend pauses.
 
-Status first resolves an explicit/native session ID (workers map to their root),
+Status first resolves an explicit/native session ID (workers and linked
+shell-launched sessions map to their root; the line then ends with
+`linked:<harness>:<session>-><root harness>:<root>` and the JSON carries `linked`),
 then newest cwd state, then main-checkout state for a linked worktree, and
 includes a `spend` diagnostic read directly from the signal file, root record
 and host outage latch rather than the hook's active-state cache. Missing state
 fails with what was searched. History/list instead query all local roots without
 that cwd/session fallback. History is transition evidence, not proof of human
 receipt or full coverage of agent-initiated stops.
+
+## Shell-launched sessions
+
+Both harnesses export their session id to the commands their shell tools run
+(`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`), so a session launched there starts
+with its launcher's id in its harness process's environment. The hook decides once,
+for a session and the harness process it runs under, whether the session is a child
+of another session's root, and keeps the decision in `links/<harness>-<session>.json`
+below the state directory. A session that another process resumes is decided again.
+
+Candidates are read in this order:
+
+1. The session variables in the harness process's initial environment
+   (`/proc/<pid>/environ`). Claude Code overwrites its own variable in the
+   environment its hooks see, so only the initial environment names a Claude Code
+   launcher.
+2. The hook's own environment, only when that file cannot be read.
+3. When no token leads to a live root: the session whose link was decided for the
+   nearest harness process above this one. A launch with a stripped environment
+   keeps its place in the process tree.
+
+A token naming the session itself is no parent, and neither is a candidate that
+leads back to the session's own root. A candidate resolves through its own
+link (a child of a child lands in the same root), its root record, or the root that
+lists it as a native worker. The session links only when that root has active state
+at that moment; when several candidates resolve to different live roots, the most
+recently created root wins. Otherwise the session is its own root.
+
+A linked child's events go to its root's record under the agent name
+`<harness>:<session>` (its native subagents `<harness>:<session>/<agent_id>`). Its
+payloads are read as its own harness shapes them; the record, history, compaction
+count and spend signal are the root's. A new link is written once the root's record
+holds the child's spawn, so a first call that fails is decided again. For the root
+this means:
+
+| Root's record | Effect of a linked child |
+| --- | --- |
+| Turn, budget, pause, spend acknowledgement | None: its prompt is an injected prompt. |
+| Limit warnings | None: a due warning waits for a call that is not a linked child's. |
+| Root calls, compactions | None. |
+| Spawns | One for each launched process, counted when the link is decided, plus its native subagents. A child that outlives the turn is not counted again. |
+| Active time | Its hook events advance the turn's clock. Its tool calls are judged but not kept in flight: a killed child fires no hook, and an open call would count idle time in full. |
+| Cwd, harness pids, scheduled prompts, worker names | None. |
+| Session end | None. The root's end leaves the child bound to it. |
+
+While the root is paused, the child's calls get the child pause text and the paused
+allowlist, with its own harness process as the only process tree it may stop. After
+the root ends, the child's calls are refused except bookkeeping, until a genuine
+prompt resumes the root.
+
+obs measures a shell-launched session as a spend tree of its own, keyed by its own
+session. A spend signal for the root's tree pauses the tree, the child included. A
+fresh signal for the child's own tree refuses that child's calls under the paused
+allowlist, with its own measurement, for as long as the signal stays fresh; it does
+not pause the root, writes no history event and sends no notification of its own
+(obs alerts the desktop), and no prompt acknowledges it.
+
+Not linked, and so still roots with their own limits:
+
+- a launch with a stripped environment inside a pid namespace (a Codex
+  `workspace-write` sandbox), where neither a token nor the process tree shows the
+  launcher; a launch recipe keeps the launcher's session variable to stay linked;
+- a session whose launcher's root is unhooked or has no active state at launch;
+- a launch that resumes the launching session's own id;
+- a session started outside the launcher's process tree (`systemd-run`, a terminal
+  another process owns).
+
+Not probed: a Codex session hosted by the shared background server (started without
+`--no-daemon`). The harness process the hook finds would be the server, whose
+initial environment is that of whoever started it first, so every session it hosts
+would be decided from that environment.
+
+An interactive session a person starts in a shell that still carries a live root's
+session variable links like any other child: it sets no budget, is refused while
+that root is paused, and after that root ends is refused everything but bookkeeping
+for the life of its process. Start it with those variables unset to keep it a root.
+
+A link file that cannot be parsed, or is not a regular file, refuses its session's
+tool calls until it is removed. It also refuses every session whose decision has to
+scan the links (a stripped-environment launch, or any session with a harness
+process above it); an unreadable root record does the same for a session whose
+token names a session with no record of its own. The refusal names the file.
 
 ## Spend signals
 
@@ -154,7 +239,12 @@ version 1 compatible with pre-spend records and preserving the
 `prompt_guards`-immediately-before-`events` splice marker that `_LazyEvents` uses
 to avoid parsing historical events on hot calls. Generation distinguishes
 root-store lifetimes; serials order turns/events; dropped metadata records
-truncation instead of pretending full retention. Beside the root records, the
+truncation instead of pretending full retention. The `links/` directory holds one
+version-1 link per session seen (`harness`, `session`, the harness `pid` the decision
+was made for, `root` as `[harness, session]` or null, and `via`: `environ`,
+`hook-env` or `ancestry`, null without a root); links unwritten for 30 days are
+removed at a root's session end, at most 32 per pass, and root listing skips the
+directory. Beside the root records, the
 dot-prefixed `.spend-host.json` (locked via `.spend-host.lock`) holds host-level
 `seen_fresh` and the active `outage` latch (`{state, alerted_at, outcome, error}`
 or null); root listing, pruning and `history`/`list` skip dot-prefixed entries.
