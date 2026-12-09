@@ -61,6 +61,7 @@ prints `discharge and continuation not yet verified (run hq quiesce verify ID)`.
 - the state, deadline and expiry;
 - the verdict, with Relay's shared-installer assumption;
 - one line per row: state, live, fenced, load, stopped, waits and release outcome;
+- one line per launch Relay admitted before the hold opened (a Band worker, for example): label, launch id, state and reason, live, and entry time, or `(none)`. A running launch keeps the verdict `not quiet` until it ends, and Relay ends it when its launcher process dies;
 - coverage per harness, with tested version, mode, configuration and gaps;
 - release progress.
 

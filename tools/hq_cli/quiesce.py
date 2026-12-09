@@ -207,6 +207,11 @@ def _row(row: dict) -> str:
             f"stopped {_yes(obs.get('stopped'))}, waits {len(waits)}, release {outcome}")
 
 
+def _launch(launch: dict) -> str:
+    return (f"  {launch.get('label')} ({launch.get('id')}): {launch.get('state')} ({launch.get('reason')}); "
+            f"live {launch.get('live')}, entered {iso(launch.get('enteredAt'))}")
+
+
 def render(view: dict, reason: str | None) -> list[str]:
     state = "released" if view.get("close") else "active"
     lines = [f"request {view.get('id')}: quiet-host, {state}, revision {view.get('revision')}",
@@ -226,6 +231,9 @@ def render(view: dict, reason: str | None) -> list[str]:
         lines.append("inventory incomplete: some sessions may be missing from the rows")
     lines.append("rows:")
     lines += [_row(row) for row in view.get("rows") or []] or ["  (none)"]
+    # Relay counts each admitted launch as load in every active hold; an older Relay sends none.
+    lines.append("launches:")
+    lines += [_launch(launch) for launch in view.get("launches") or []] or ["  (none)"]
     lines.append("coverage:")
     coverage = view.get("coverage")
     if coverage is None:
