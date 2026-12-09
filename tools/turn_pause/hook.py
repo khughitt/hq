@@ -43,6 +43,7 @@ __all__ = (
     'ROOT_TEXT',
     'CHILD_TEXT',
     'CHILD_ENDED_TEXT',
+    'CHILD_SPEND_TEXT',
     'LIMITS_CHANGED_HEAD',
     'SPEND',
     'SPEND_ROOT_TEXT',
@@ -169,6 +170,12 @@ CHILD_ENDED_TEXT = ('turn-pause: the session that launched this one has ended, a
                     'under its turn. Only single-line tasks feedback, tasks note, tasks park and hq pause '
                     'status or limits run: park any claim --waiting-on agent for the agent that launched '
                     'you, return a short status (done, left, running) and stop.')
+CHILD_SPEND_TEXT = ("turn paused: spend. This session's own token spend is far outside its harness's "
+                    'normal range: {measurement}. Start nothing new and stop the work you already '
+                    'started (your background calls and processes), park any claim --waiting-on agent '
+                    'for the agent that launched you, and return a short status (done, left, running) '
+                    'that gives the signal (value, threshold, episode). Only bookkeeping, plain reads '
+                    'and stopping your own work are allowed now.')
 NODES_TEXT = (f'turn-pause: the tool input has more than {MAX_NODES} JSON nodes, more than any real tool '
               'input needs and more than the hook can check in time, so the call is refused. Split the '
               'work into smaller calls.')
@@ -367,13 +374,17 @@ class Judge:
     """The real decision for one PreToolUse's tool_start."""
 
     def __init__(self, harness: str, payload: dict, limits_sha: str, protected: list[str],
-                 record=None, entry: Entry | None = None, child: link.Link | None = None):
+                 record=None, entry: Entry | None = None, child: link.Link | None = None,
+                 own: Entry | None = None):
         """harness: the calling session's, which shapes its tool input. child: the link of
-        a calling session that is a linked child of the root being judged."""
+        a calling session that is a linked child of the root being judged. own: that
+        child's fresh spend entry for its own tree (obs measures a shell-launched session
+        as a tree of its own)."""
         self.harness, self.payload, self.limits_sha, self.protected = harness, payload, limits_sha, protected
         self.record = record
         self.entry = entry
         self.child = child
+        self.own = own
 
     def __call__(self, rs: RootState, ev: Event) -> Decision:
         tool_input = self.payload.get('tool_input')
@@ -401,9 +412,11 @@ class Judge:
                     return Decision(False, _deny(PROTECTED_TEXT), None)
         except TooManyNodes:
             return Decision(False, _deny(NODES_TEXT), None)
-        if rs.paused is not None:
+        if rs.paused is not None or self.own is not None:
             return self._paused(rs, ev, tool_input)
-        due = counters.due_warnings(turn)
+        # A warning is the controller's to act on: it waits for a call that is not a
+        # linked child's.
+        due = counters.due_warnings(turn) if self.child is None else None
         if due:
             turn.warned.update(due)
             return Decision(True, _context('PreToolUse', '\n'.join(warning(rs, n) for n in due)), None)
@@ -435,7 +448,13 @@ class Judge:
                 raise ValueError(f'{rs.harness} {rs.root} is spend-paused without spend_snapshot')
             if self.record.spend is not None and self.record.spend.episode == rs.spend_snapshot.episode:
                 self.record.spend = spend.deliver(self.record.spend, rs.spend_snapshot.value)
-        return Decision(False, _deny(f'{refusal(rs, ev.agent)} This call: {why}.'), None)
+        if rs.paused is None:
+            # Not a pause of the root: only this child's own tree is over its threshold,
+            # so only its calls are refused, for as long as the signal is fresh.
+            head = CHILD_SPEND_TEXT.format(measurement=spend_measurement(self.own, self.harness))
+        else:
+            head = refusal(rs, ev.agent)
+        return Decision(False, _deny(f'{head} This call: {why}.'), None)
 
 
 def _never(rs: RootState, ev: Event) -> Decision:
@@ -603,14 +622,16 @@ def decide(harness: str, event: str, payload: dict, now: float, store: Store, li
 def _owner(harness: str, session: str, store: Store, env: Mapping[str, str]) -> tuple[link.Link, bool]:
     """The session's link for the harness process this call runs under, and whether this
     call decided it. A link decided for another process (the session was resumed) is
-    decided again."""
+    decided again. A new link to a root is not written here: the caller writes it once
+    the root's record holds the child's spawn, so a call that fails is decided again."""
     pid = find_harness_pid(os.getppid())
     links = link.Links(store.dir)
     found = links.read(harness, session)
     if found is not None and found.pid == pid:
         return found, False
     found = link.evaluate(store, links, harness, session, pid, env, above=lambda: harness_above(pid))
-    links.write(harness, session, found)
+    if found.root is None:
+        links.write(harness, session, found)
     return found, True
 
 
@@ -685,12 +706,16 @@ def _decide(harness, event, payload, now, store, limits_path, env, oversized):
         if child is not None and fresh:
             # One spawn for each launched process, counted when its link is decided.
             engine.feed(rs, [Event(now, tag, 'spawn', key=f'shell:{tag}:{child.pid}')], _never)
-        entry = None
+        entry = own = None
         if event in ('PreToolUse', 'UserPromptSubmit'):
             before_sig = rs.spend_cache
             sig = spend.read(env, root_harness, root, before_sig)
             rs.spend_cache = sig
             entry = spend.fresh_entry(sig, now_ms)
+            if child is not None and event == 'PreToolUse' and sig.identity is not None:
+                # obs keys a shell-launched session as a tree of its own: its signal is
+                # read under its own name and refuses only its own calls.
+                own = spend.fresh_entry(spend.read(env, harness, session, None), now_ms)
         output = None
         allowed = False
         if event == 'UserPromptSubmit':
@@ -700,7 +725,8 @@ def _decide(harness, event, payload, now, store, limits_path, env, oversized):
             warned = set(rs.turn.warned)
             # A child's calls are judged but not kept in flight: a child that is killed
             # fires no hook, and a call left open would count idle time in full.
-            decision = engine.feed(rs, events, Judge(harness, payload, limits_sha, protected, record, entry, child),
+            decision = engine.feed(rs, events,
+                                   Judge(harness, payload, limits_sha, protected, record, entry, child, own),
                                    in_flight=child is None)
             output, allowed = decision.output, decision.allow
             new_warned = rs.turn.warned - warned if rs.turn.warned != warned else None
@@ -727,6 +753,8 @@ def _decide(harness, event, payload, now, store, limits_path, env, oversized):
             rs.workers.add(agent)
             problems = []
         cwd = rs.cwd
+    if child is not None and fresh:
+        link.Links(store.dir).write(harness, session, child)
     if pause is not None:
         from . import history
         message, generation, turn, sequence, snap = pause

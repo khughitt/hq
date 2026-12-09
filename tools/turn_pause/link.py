@@ -13,6 +13,7 @@ The hook imports this module on every call: os and the sibling modules only.
 from __future__ import annotations
 
 import os
+import stat
 
 from .record import Frozen, jencode_compact, jloads_strict
 from .state import ENDED_SECONDS, MAX_MAINTENANCE, StateError, write_atomic
@@ -104,12 +105,14 @@ class Links:
     @staticmethod
     def _text(path: str) -> str | None:
         try:
-            fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW)
+            fd = os.open(path, os.O_RDONLY | os.O_CLOEXEC | os.O_NOFOLLOW | os.O_NONBLOCK)
         except FileNotFoundError:
             return None
         except OSError as e:
             raise LinkError(f'cannot read {path}: {e}') from e
         try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise LinkError(f'cannot read {path}: not a regular file')
             return os.read(fd, 65536).decode()
         except (OSError, UnicodeDecodeError) as e:
             raise LinkError(f'cannot read {path}: {e}') from e
@@ -246,18 +249,20 @@ def evaluate(store, links: Links, harness: str, session: str, pid: int | None, e
     """The link of `session`, running under harness process `pid`. Candidates are the
     session tokens in that process's initial environment, or in the hook's own
     environment `env` when the former cannot be read; a token naming the session itself
-    is no parent. When no token leads to a live root, the session whose link was
-    decided for the harness process above (`above()`) is the candidate: a launch with a
-    stripped environment keeps its place in the process tree."""
+    is no parent, and neither is a candidate that leads back to the session's own root
+    (one of its own children). When no token leads to a live root, the session whose
+    link was decided for the harness process above (`above()`) is the candidate: a
+    launch with a stripped environment keeps its place in the process tree."""
     own = (harness, session)
     found = None if pid is None else environ_tokens(pid, proc)
     via = 'environ'
     if found is None:
         found, via = env_tokens(env), 'hook-env'
     root = _nearest(store, links, [c for c in found if c != own])
-    if root is None and pid is not None:
+    if root in (None, own) and pid is not None:
         up = above()
         launcher = None if up is None else links.session_for_pid(up)
-        if launcher is not None and launcher != own:
-            root, via = _nearest(store, links, [launcher]), 'ancestry'
+        root, via = (None if launcher in (None, own) else _nearest(store, links, [launcher])), 'ancestry'
+    if root == own:
+        root = None
     return Link(pid, root, via if root is not None else None)

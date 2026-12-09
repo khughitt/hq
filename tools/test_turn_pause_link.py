@@ -21,6 +21,8 @@ from test_turn_pause_hook import (
     T0,
     Driver,
     _proc,
+    _spend_entry,
+    _write_spend_signal,
     claude_bare,
     claude_pre,
     claude_prompt,
@@ -29,7 +31,9 @@ from test_turn_pause_hook import (
     codex_prompt,
     codex_subagent_start,
     denied,
+    desktop_alerts,  # noqa: F401  (a fixture)
     make_env,
+    notices,  # noqa: F401  (a fixture)
     reason,
     write_limits,
 )
@@ -162,6 +166,16 @@ def test_a_name_that_could_leave_the_links_directory_is_refused(store, tmp_path,
     assert not os.path.exists(links.dir) and not (tmp_path / 'escape.json').exists()
 
 
+def test_a_link_path_that_is_not_a_regular_file_is_an_error_at_once(store):
+    links = Links(store.dir)
+    links.write('codex', 'other', Link(1, None, None))
+    os.mkfifo(os.path.join(links.dir, f'codex-{CHILD}.json'))
+    os.mkdir(os.path.join(links.dir, f'codex-{GRAND}.json'))
+    for session in (CHILD, GRAND):
+        with pytest.raises(link.LinkError, match='not a regular file'):
+            links.read('codex', session)
+
+
 def test_the_session_of_a_harness_pid_is_found_among_the_links(store):
     links = Links(store.dir)
     links.write('claude-code', ROOT, Link(40, None, None))
@@ -216,6 +230,15 @@ def test_the_sessions_own_token_is_not_a_parent(store, proc):
     live(store, 'claude-code', CHILD)
     environ(proc, 50, CLAUDE_CODE_SESSION_ID=CHILD)
     assert evaluate(store, 'claude-code', CHILD, 50, proc) == Link(50, None, None)
+
+
+def test_a_candidate_that_resolves_to_the_sessions_own_root_is_no_parent(store, proc):
+    live(store, 'claude-code', ROOT)
+    Links(store.dir).write('codex', CHILD, Link(40, ('claude-code', ROOT), 'environ'))
+    environ(proc, 50, CODEX_THREAD_ID=CHILD)
+    assert evaluate(store, 'claude-code', ROOT, 50, proc) == Link(50, None, None)
+    environ(proc, 50, PATH='/bin')
+    assert evaluate(store, 'claude-code', ROOT, 50, proc, above=40) == Link(50, None, None)
 
 
 @pytest.mark.parametrize('prepare', [lambda store: None, lambda store: ended(store, 'claude-code', ROOT)])
@@ -629,6 +652,80 @@ def test_a_pause_reached_on_a_childs_call_notifies_for_the_root(tmp_path, host, 
     assert denied(out) and reason(out).startswith(CHILD_TEXT.format(limit='spawns'))
     assert [(title, kw['agent']) for title, _, kw in sent] == [('turn paused (spawns)', f'claude-code:{ROOT}')]
     assert f'claude-code session {ROOT}' in sent[0][1]
+
+
+def test_a_spend_signal_for_a_childs_own_tree_refuses_that_child_and_leaves_the_root(
+        tmp_path, host, notices, desktop_alerts):  # noqa: F811
+    root, kid = family(tmp_path, host, 'claude-code', 'codex')
+    kid.prompt('review')
+    entry = _spend_entry('codex', CHILD, episode='ep-child', now_s=kid.t)
+    _write_spend_signal(kid.env, [entry], now_s=kid.t)
+    out = kid.bash('touch x')
+    assert denied(out)
+    assert reason(out).startswith("turn paused: spend. This session's own token spend")
+    assert 'obs measured 500.0M tokens in 72 h against a threshold of 350.0M' in reason(out)
+    assert 'episode ep-child' in reason(out)
+    assert not denied(kid.bash('tasks note hq-123456 "spend signal ep-child"'))
+    state = root.state()
+    assert state.paused is None and state.spend_snapshot is None and state.turn.calls == 0
+    root.t = kid.t
+    assert root.bash('ls') is None
+    other = Session(tmp_path, host, 'codex', GRAND, 51)
+    host.tokens[51] = [('claude-code', ROOT)]
+    other.t = root.t
+    other.prompt('another review')
+    assert other.bash('ls') is None
+    assert notices == [] and desktop_alerts == []
+    _write_spend_signal(kid.env, [], now_s=other.t)
+    kid.t = other.t
+    assert kid.bash('touch x') is None
+
+
+def test_a_spend_signal_for_the_root_pauses_the_tree_on_a_childs_call(
+        tmp_path, host, notices, desktop_alerts):  # noqa: F811
+    root, kid = family(tmp_path, host, 'claude-code', 'codex')
+    kid.prompt('review')
+    _write_spend_signal(kid.env, [_spend_entry('claude-code', ROOT, episode='ep-root', now_s=kid.t)], now_s=kid.t)
+    out = kid.bash('touch x')
+    assert denied(out) and reason(out).startswith(CHILD_TEXT.format(limit='spend'))
+    assert root.state().paused == 'spend'
+    assert [title for title, _, _ in notices] == ['turn paused (spend)']
+
+
+def test_a_limit_warning_waits_for_the_roots_own_call(tmp_path, host):
+    root = Session(tmp_path, host, 'claude-code', ROOT, 40)
+    write_limits(root.limits, spawns=4)
+    root.prompt('work')
+    kid = None
+    for n, name in enumerate((CHILD, GRAND, OTHER)):
+        kid = Session(tmp_path, host, 'codex', name, 50 + n)
+        host.tokens[50 + n] = [('claude-code', ROOT)]
+        kid.t = root.t + n
+        kid.prompt('review')
+    assert kid.bash('ls') is None
+    assert root.state().turn.spawns == 3 and root.state().turn.warned == set()
+    root.t = kid.t
+    out = root.bash('ls')
+    assert 'tree spawns at 75%' in out['hookSpecificOutput']['additionalContext']
+    assert root.state().turn.warned == {'spawns'}
+
+
+def test_a_first_event_that_fails_leaves_the_spawn_to_the_next(tmp_path, host, monkeypatch):
+    root, kid = family(tmp_path, host)
+    real = hook._prompt
+
+    def fail(*args, **kwargs):
+        raise ValueError('interrupted')
+    monkeypatch.setattr(hook, '_prompt', fail)
+    with pytest.raises(ValueError):
+        kid.prompt('review')
+    assert Links(root.store.dir).read('codex', CHILD) is None and root.state().turn.spawns == 0
+    monkeypatch.setattr(hook, '_prompt', real)
+    assert kid.bash('ls') is None
+    assert root.state().turn.spawns == 1
+    assert Links(root.store.dir).read('codex', CHILD) == Link(50, ('claude-code', ROOT), 'environ')
+    assert kid.bash('ls') is None
+    assert root.state().turn.spawns == 1
 
 
 # --- the entry under stub harness processes ---------------------------------------------------

@@ -82,7 +82,8 @@ Candidates are read in this order:
    nearest harness process above this one. A launch with a stripped environment
    keeps its place in the process tree.
 
-A token naming the session itself is no parent. A candidate resolves through its own
+A token naming the session itself is no parent, and neither is a candidate that
+leads back to the session's own root. A candidate resolves through its own
 link (a child of a child lands in the same root), its root record, or the root that
 lists it as a native worker. The session links only when that root has active state
 at that moment; when several candidates resolve to different live roots, the most
@@ -91,11 +92,14 @@ recently created root wins. Otherwise the session is its own root.
 A linked child's events go to its root's record under the agent name
 `<harness>:<session>` (its native subagents `<harness>:<session>/<agent_id>`). Its
 payloads are read as its own harness shapes them; the record, history, compaction
-count and spend signal are the root's. For the root this means:
+count and spend signal are the root's. A new link is written once the root's record
+holds the child's spawn, so a first call that fails is decided again. For the root
+this means:
 
 | Root's record | Effect of a linked child |
 | --- | --- |
 | Turn, budget, pause, spend acknowledgement | None: its prompt is an injected prompt. |
+| Limit warnings | None: a due warning waits for a call that is not a linked child's. |
 | Root calls, compactions | None. |
 | Spawns | One for each launched process, counted when the link is decided, plus its native subagents. A child that outlives the turn is not counted again. |
 | Active time | Its hook events advance the turn's clock. Its tool calls are judged but not kept in flight: a killed child fires no hook, and an open call would count idle time in full. |
@@ -107,6 +111,13 @@ allowlist, with its own harness process as the only process tree it may stop. Af
 the root ends, the child's calls are refused except bookkeeping, until a genuine
 prompt resumes the root.
 
+obs measures a shell-launched session as a spend tree of its own, keyed by its own
+session. A spend signal for the root's tree pauses the tree, the child included. A
+fresh signal for the child's own tree refuses that child's calls under the paused
+allowlist, with its own measurement, for as long as the signal stays fresh; it does
+not pause the root, writes no history event and sends no notification of its own
+(obs alerts the desktop), and no prompt acknowledges it.
+
 Not linked, and so still roots with their own limits:
 
 - a launch with a stripped environment inside a pid namespace (a Codex
@@ -117,10 +128,21 @@ Not linked, and so still roots with their own limits:
 - a session started outside the launcher's process tree (`systemd-run`, a terminal
   another process owns).
 
+Not probed: a Codex session hosted by the shared background server (started without
+`--no-daemon`). The harness process the hook finds would be the server, whose
+initial environment is that of whoever started it first, so every session it hosts
+would be decided from that environment.
+
 An interactive session a person starts in a shell that still carries a live root's
-session variable links like any other child; start it with those variables unset to
-keep it a root. A link file that cannot be parsed refuses the session's tool calls
-until it is removed.
+session variable links like any other child: it sets no budget, is refused while
+that root is paused, and after that root ends is refused everything but bookkeeping
+for the life of its process. Start it with those variables unset to keep it a root.
+
+A link file that cannot be parsed, or is not a regular file, refuses its session's
+tool calls until it is removed. It also refuses every session whose decision has to
+scan the links (a stripped-environment launch, or any session with a harness
+process above it); an unreadable root record does the same for a session whose
+token names a session with no record of its own. The refusal names the file.
 
 ## Spend signals
 
