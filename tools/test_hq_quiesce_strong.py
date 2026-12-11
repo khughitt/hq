@@ -527,15 +527,57 @@ def test_status_renders_rows_gaps_and_joiners(relay, capsys):
                                                                           parked=True)])
     view["stdout"].update(missing=[{"agentId": AGENT, "process": MEMBER, "reason": "receipt pending"}],
                           lateJoiners=[{"agentId": "codex:late", "process": MEMBER}],
-                          gaps=["pi: no qualified strong-hold route"], externalGaps=["europa writes the same records"])
+                          gaps=["europa writes the same records"], coverageCurrent=False,
+                          coverage={"revision": 1, "observedAt": NOW, "complete": False, "refs": [],
+                                    "gaps": ["pi: no qualified strong-hold route"]})
     relay.reply(broadcast_status=view)
     assert run(relay, "status", ID) == 0
     out = capsys.readouterr().out
     for text in ("shared-subsystem", "records", "fence on this host: active", "verdict: incomplete",
                  f"{AGENT}: receipt pending", "codex:T: held; received, decision, parked", "late joiner: codex:late",
                  "external gap: europa writes the same records", "coverage gap: pi: no qualified strong-hold route",
-                 f"missing: {AGENT}: receipt pending"):
+                 f"missing: {AGENT}: receipt pending", "coverage: not current"):
         assert text in out, text
+    assert "coverage gap: europa" not in out
+
+
+def test_status_without_coverage_evidence_says_unknown(relay, capsys):
+    active_fence(relay)
+    relay.reply(broadcast_status=cohort_view([status_row()]))
+    assert run(relay, "status", ID) == 0
+    out = capsys.readouterr().out
+    assert "coverage: unknown" in out and "coverage gap:" not in out
+
+
+def test_release_reports_a_row_without_a_process_and_checks_the_rest(relay, capsys):
+    active_fence(relay)
+    unbound = {**status_row("codex:U"), "process": None}
+    relay.reply(broadcast_status=[cohort_view([status_row()]), closed_view([unbound, status_row("codex:T")])],
+                broadcast_close=CLOSED, broadcast_check=released("codex:T"))
+    assert run(relay, "release", ID) == 3
+    assert [c["recipient"]["agentId"] for c in checks(relay)] == ["codex:T"]
+    out = capsys.readouterr().out
+    assert "codex:U: no process binding; not checked" in out and "codex:T: released" in out
+
+
+def test_release_checks_every_row_when_one_check_fails(relay, capsys):
+    active_fence(relay)
+    relay.reply(broadcast_status=[cohort_view([status_row()]), closed_view([status_row(), status_row("codex:T")])],
+                broadcast_close=CLOSED,
+                broadcast_check=[{"stdout": None, "rc": 1, "stderr": "relay: UNAVAILABLE: x\n"}, released("codex:T")])
+    assert run(relay, "release", ID) == 1
+    assert [c["recipient"]["agentId"] for c in checks(relay)] == [AGENT, "codex:T"]
+    captured = capsys.readouterr()
+    assert "codex:T: released" in captured.out and "check failed" in captured.out + captured.err
+
+
+def test_verify_local_user_reports_a_row_without_a_process(relay, world, capsys):
+    unbound = {**row("codex:U"), "process": None}
+    relay.reply(whoami=OUTSIDE, broadcast_status=cohort_view([unbound, row()]), broadcast_check=checked())
+    world.guard_saw()
+    assert verify(relay, world) == 3
+    assert [c["recipient"]["agentId"] for c in checks(relay)] == [AGENT]
+    assert "codex:U: no process binding; not checked" in capsys.readouterr().out
 
 
 def test_status_without_relay_reports_fence(relay, capsys):

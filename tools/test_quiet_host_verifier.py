@@ -541,3 +541,15 @@ def test_within_member_descendant_or_cgroup(scoped):
     assert process.within(113, member, proc.root) is False
     assert process.within(999, member, proc.root) is None                 # gone: cannot place it
     assert process.within(113, dict(member, start='9'), proc.root) is None
+
+
+def test_accounted_reads_child_cgroups(tmp_path):
+    # Review impl round 1, M4: a process in a child cgroup of the session's cgroup is the
+    # session's (as `within` already says) and must be accounted.
+    proc, cgroups = FakeProc(str(tmp_path / 'proc')), FakeCgroup(str(tmp_path / 'cgroup'))
+    member = proc.add(4242, 1, ['claude'], start='123456', cgroup=SCOPE)
+    proc.add(6000, 1, ['cargo', 'build'], cgroup=SCOPE + '/delegated')
+    cgroups.set(SCOPE, [4242])
+    cgroups.set(SCOPE + '/delegated', [6000])
+    found = process.accounted(member, (), proc.root, cgroups.root)
+    assert found is not None and any('pid 6000' in ref for ref in found)

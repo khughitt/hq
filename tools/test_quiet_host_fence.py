@@ -132,3 +132,31 @@ def test_locked_is_exclusive_per_id(env):
 def test_non_uuid_id_is_refused(env):
     with pytest.raises(ValueError):
         fence.read(env, '../escape')
+
+
+def test_close_retry_after_an_interrupted_close_removes_the_active_file(env, monkeypatch):
+    # Review impl round 1, M1: a close stopped between publishing the closed copy and removing
+    # the active file must not leave the host refused once the close is retried.
+    fence.install(env, U, PROPOSAL, 'strong:c1', 1000)
+    fence.activate(env, U, 1)
+    real = fence._unlink
+
+    def interrupted(path):
+        raise OSError('interrupted')
+    monkeypatch.setattr(fence, '_unlink', interrupted)
+    with pytest.raises(OSError):
+        fence.close(env, U, 2, 2000)
+    monkeypatch.setattr(fence, '_unlink', real)
+    assert fence.close(env, U, 2, 3000).state == 'closed'
+    assert fence.read(env, U).state == 'closed' and fence.applicable(env) == [] and not fence.any_file(env)
+
+
+def test_private_dirs_leave_existing_ancestors_alone(tmp_path):
+    # Review impl round 1, M2: only directories HQ creates (and the fence directory) become 0700.
+    state = tmp_path / 'state'
+    state.mkdir(mode=0o755)
+    os.chmod(state, 0o755)
+    env = {'HOME': str(tmp_path / 'home'), 'XDG_STATE_HOME': str(state)}
+    fence.install(env, U, PROPOSAL, 'strong:c1', 1000)
+    assert stat.S_IMODE(os.stat(state).st_mode) == 0o755
+    assert stat.S_IMODE(os.stat(fence.fences_dir(env)).st_mode) == 0o700

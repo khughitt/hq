@@ -333,6 +333,28 @@ def _check(env, relay: str, request_id: str, revision, target: _Target, operatio
     return reply['outcome']
 
 
+UNBOUND = 'no process binding; not checked'
+
+
+def _checks(env, relay: str, request_id: str, revision, targets: list[_Target], operation: str | None,
+            out) -> tuple[dict[str, str], bool]:
+    """Each row's check outcome. Another agent's row without a process handle is reported,
+    not checked, and one row's failed check does not stop the others; the flag says whether
+    any check failed."""
+    outcomes, failed = {}, False
+    for target in targets:
+        if not target.own and not isinstance(target.handle, dict):
+            outcomes[target.agent] = UNBOUND
+            continue
+        try:
+            outcomes[target.agent] = _check(env, relay, request_id, revision, target,
+                                            operation or str(uuid.uuid4()), out)
+        except Failure as error:
+            print(f'hq quiesce: {error}', file=sys.stderr, flush=True)
+            outcomes[target.agent], failed = 'check failed', True
+    return outcomes, failed
+
+
 def _row(row: dict) -> str:
     """The row's open reason (Relay's), else held or released, then the milestones present."""
     label = row.get('reason') or ('released' if row.get('released') else 'held')
@@ -358,9 +380,14 @@ def render(view: dict, record: fence.Fence | None, reason: str | None) -> list[s
     lines += [f"missing: {item.get('agentId')}: {item.get('reason')}" for item in view.get('missing') or []
               if isinstance(item, dict)]
     lines += [f"late joiner: {item.get('agentId')}" for item in view.get('lateJoiners') or [] if isinstance(item, dict)]
-    external = view.get('externalGaps') or (record.externalGaps if record is not None else [])
+    external = view['gaps'] if isinstance(view.get('gaps'), list) else (
+        record.externalGaps if record is not None else [])
     lines += [f'external gap: {gap}' for gap in external]
-    lines += [f'coverage gap: {gap}' for gap in view.get('gaps') or []]
+    evidence = view.get('coverage')
+    if not isinstance(evidence, dict):
+        lines.append('coverage: unknown')
+        return lines
+    lines += [f'coverage gap: {gap}' for gap in evidence.get('gaps') or []]
     if view.get('coverageCurrent') is False:
         lines.append('coverage: not current')
     return lines
@@ -448,16 +475,16 @@ def _release(args, env, relay, clock, emit) -> int:
         if not isinstance(close, dict):
             raise Failure(f'relay broadcast close failed ({err.strip() or f"exit {code}"}); fence kept')
         record = fence.close(env, request_id, close.get('revision'), clock())
-    outcomes = []
-    for target in _rows(_status(env, relay, request_id)):
-        outcome = _check(env, relay, request_id, record.closeRevision, target, str(uuid.uuid4()), out)
-        outcomes.append((target.agent, outcome))
+    outcomes, failed = _checks(env, relay, request_id, record.closeRevision, _rows(_status(env, relay, request_id)),
+                               None, out)
     final = _status(env, relay, request_id)
     lines = render(final, record, store.read_reason(env, request_id))
-    lines += [f'{agent}: {outcome}' for agent, outcome in outcomes]
+    lines += [f'{agent}: {outcome}' for agent, outcome in outcomes.items()]
     lines.append('task parks remain; no task was resumed')
     emit(final, lines)
-    return 0 if all(outcome == 'released' for _, outcome in outcomes) else 3
+    if failed:
+        return 1
+    return 0 if all(outcome == 'released' for outcome in outcomes.values()) else 3
 
 
 def verify(args, env, relay: str, clock, emit, paths: strong_coverage.Paths, proc: str = '/proc',
@@ -486,10 +513,7 @@ def _verify(args, env, relay, clock, emit, paths, proc, cgroup_root) -> int:
     if record is not None and record.state == 'active':
         current = _collect(env, request_id, record, targets, paths, clock(), proc, cgroup_root)
     out = sys.stderr if getattr(args, 'json', False) else sys.stdout
-    outcomes = {}
-    for target in targets:
-        operation = args.operation_id or str(uuid.uuid4())
-        outcomes[target.agent] = _check(env, relay, request_id, view.get('revision'), target, operation, out)
+    outcomes, failed = _checks(env, relay, request_id, view.get('revision'), targets, args.operation_id, out)
     fresh = _status(env, relay, request_id)
     lines = render(fresh, fence.read(env, request_id), store.read_reason(env, request_id))
     if caller['status'] == 'resolved':
@@ -498,6 +522,13 @@ def _verify(args, env, relay, clock, emit, paths, proc, cgroup_root) -> int:
             lines.append(f"claims to park: {', '.join(current[own]) or 'none'}")
         lines.append(f'check: {outcomes[own]}')
         emit(fresh, lines)
+        if failed:
+            return 1
         return 0 if outcomes[own] in CHECK_HELD else 3
+    lines += [f'{agent}: {outcome}' for agent, outcome in outcomes.items()]
     emit(fresh, lines)
+    if failed:
+        return 1
+    if UNBOUND in outcomes.values():
+        return 3
     return 0 if fresh.get('verdict') in VERDICT_HELD else 3

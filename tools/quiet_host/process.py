@@ -217,6 +217,26 @@ def _ancestors(table, pid: int) -> set[int]:
     return seen
 
 
+def _cgroup_pids(directory: str, limit: int) -> list[str] | None:
+    """The pids in a cgroup and every cgroup below it (`cgroup.procs` lists only its own);
+    None when the top one cannot be read or the walk passes `limit` cgroups."""
+    try:
+        pids = _read(os.path.join(directory, 'cgroup.procs')).split()
+    except (OSError, UnicodeDecodeError):
+        return None
+    seen = 1
+    for parent, children, _ in os.walk(directory):
+        for child in children:
+            seen += 1
+            if seen > limit:
+                return None
+            try:
+                pids += _read(os.path.join(parent, child, 'cgroup.procs')).split()
+            except (OSError, UnicodeDecodeError):
+                return None
+    return pids
+
+
 def accounted(member: dict, resident: tuple[str, ...], proc: str = '/proc', cgroup_root: str = '/sys/fs/cgroup',
               limit: int = SCAN_LIMIT) -> list[str] | None:
     """Competing processes among the member's descendants and its cgroup's processes (which
@@ -228,9 +248,8 @@ def accounted(member: dict, resident: tuple[str, ...], proc: str = '/proc', cgro
     path = _cgroup(proc, root)
     if path is None:
         return None
-    try:
-        listed = _read(os.path.join(cgroup_root, path.lstrip('/'), 'cgroup.procs')).split()
-    except (OSError, UnicodeDecodeError):
+    listed = _cgroup_pids(os.path.join(cgroup_root, path.lstrip('/')), limit)
+    if listed is None:
         return None
     try:
         table = _table(proc, limit)

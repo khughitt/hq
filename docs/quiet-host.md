@@ -340,9 +340,9 @@ session (`relay whoami` answering `outside`) installs, completes or removes a fe
 | Verb | What it does | Exit |
 | --- | --- | --- |
 | `request` | Refuses `--expires`, `--exempt-releaser`, `--exempt` with `save-for-shutdown`, more than four `--external-gap` and bad text (exit 2). Then: `whoami` must be `outside`; the exempt row's handle from `relay list --json`; under a per-id lock, `broadcast status ID` must answer `NOT_FOUND` (or this host's matching pending fence, a retry); the fence is written and synced as `pending` with the configuration identity; `broadcast open ID --file`; the fence turns `active` at Relay's revision. A Relay refusal (`ADMISSION_DISABLED`, `BINDING_UNCONFIRMED`, `INVALID_INPUT`, `VERIFIER_UNAVAILABLE`, `FORBIDDEN`, `HOLD_CAPACITY`, `ACQUISITION_EXPIRED`, `ID_CONFLICT`) removes the pending fence; any other failure keeps it and says how to finish or remove it. A retry reopens the stored proposal. | 0 open; 1 refused or failed; 2 usage |
-| `status` | `broadcast status ID`: the fence state, the stored reason, purpose, scope, deadline, verdict, one line per row (Relay's reason or held/released, then the milestones present), `missing`, late joiners, external gaps and coverage gaps. Without Relay it prints the fence state and `Relay unavailable: the fence still refuses covered writes`. A pending fence also prints how to finish it. | 0; 1 |
-| `verify` | [Park evidence](#park-evidence), then `broadcast check ID --revision R --operation-id U` per row (`--recipient FILE` for a row other than the caller's), then a fresh status. An agent sees its own row and `claims to park: ...`; the local user checks every row. `--operation-id` replays one row's check. | 0 held (agent: `quiescent` or `released`; local user: `all-held`, `ready-for-shutdown` or `released`); 3 incomplete; 1 error |
-| `release` | Under the per-id lock: `broadcast status ID`, closing the fence from a `close` Relay already holds; a pending fence is activated when Relay has the hold, removed when Relay answers `NOT_FOUND` and the last open attempt is at least 30 s old, and otherwise kept (local user only). An active fence: `broadcast close ID --revision R --operation-id U`, then the fence closes at Relay's close revision. Then a discharge check per row, and `task parks remain; no task was resumed`. | 0 every row released; 3 otherwise; 1 error |
+| `status` | `broadcast status ID`: the fence state, the stored reason, purpose, scope, deadline, verdict, one line per row (Relay's reason or held/released, then the milestones present), `missing`, late joiners, the external gaps (Relay's `gaps`), and the coverage gaps from Relay's `coverage` evidence with `coverage: not current` when it is incomplete, or `coverage: unknown` when Relay holds none. Without Relay it prints the fence state and `Relay unavailable: the fence still refuses covered writes`. A pending fence also prints how to finish it. | 0; 1 |
+| `verify` | [Park evidence](#park-evidence), then `broadcast check ID --revision R --operation-id U` per row (`--recipient FILE` for a row other than the caller's), then a fresh status. An agent sees its own row and `claims to park: ...`; the local user checks every row and sees each row's outcome. Another agent's row with no process handle is reported `no process binding; not checked`, and one row's failed check does not stop the others. `--operation-id` replays one row's check. | 0 held (agent: `quiescent` or `released`; local user: `all-held`, `ready-for-shutdown` or `released`, every row checked); 3 incomplete; 1 error or a failed check |
+| `release` | Under the per-id lock: `broadcast status ID`, closing the fence from a `close` Relay already holds; a pending fence is activated when Relay has the hold, removed when Relay answers `NOT_FOUND` and the last open attempt is at least 30 s old, and otherwise kept (local user only). An active fence: `broadcast close ID --revision R --operation-id U`, then the fence closes at Relay's close revision. Then a discharge check per row (a row with no process handle is reported and not checked; a failed check does not stop the others), and `task parks remain; no task was resumed`. | 0 every row released; 3 otherwise; 1 error or a failed check |
 
 `wait` and `extend` refuse a strong id with exit 2: a strong hold has no expiry and no
 waiter.
@@ -353,7 +353,7 @@ waiter.
 else `~/.local/state`. Fields: `id`, `purpose`, `scope`, `deadline`, `exemption`,
 `externalGaps`, `configuration`, `state` (`pending`, `active` or `closed`), `revision`,
 `closeRevision`, `installedAt`, `attemptAt`, `closedAt`. Writes are durable (file
-synced, renamed, directory synced). At most eight fences exist. A closed fence moves to
+synced, renamed, directory synced). At most eight fences are pending or active at once; closed fences do not count. A closed fence moves to
 `fences/closed/` and is pruned after seven days. Per-id locks live in `fences/locks/`.
 
 **Removing a stuck fence by hand.** A fence Relay can no longer close (Relay's state
@@ -376,7 +376,9 @@ is refused before Relay is asked. The refusal names each applicable hold and the
 `relay broadcast received ID --revision N`, accept, close out, park with
 `hold:<id>` in the next step, then `hq quiesce verify ID`. On its first event under an
 active fence a binding registers with Relay (`broadcast.enter` on the socket, 0.25 s
-bound); the reply never changes the decision. Prompt and SessionStart events add a
+bound), and it asks again on every later event until Relay answers registered or exempt,
+so while Relay is down each event spends up to 0.25 s per active fence; the reply never
+changes the decision. Prompt and SessionStart events add a
 notice and never block.
 
 Closeout forms (one command, no `$`, backticks, newline or unquoted shell operators):
@@ -523,7 +525,9 @@ boot id, with the original request echoed.
 - **Park evidence age.** The verifier reads park evidence up to 20 s old.
 - **Takeovers.** A task released or closed by someone else while in a binding's claim
   list reads unlinked until the hold closes. A closeout write needs a verification at
-  most 120 s old, and a parked task takes no further note.
+  most 120 s old. A task parked since the last verification still takes notes until the
+  next `hq quiesce verify` or until that verification is 120 s old, because the claims it
+  found held still list it.
 - **Unattributed claims.** A live claim on this host that HQ cannot attribute withholds
   park evidence from every binding until it is parked or released. Codex workers and
   sessions of harnesses other than Claude Code and Codex cannot be attributed to Tasks

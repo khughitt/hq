@@ -109,17 +109,20 @@ def _sync_dir(path: str) -> None:
         os.close(fd)
 
 
-def _private_dir(path: str) -> str:
-    """Create a 0700 directory (and its parents) durably: a new entry is synced in its parent."""
+def _private_dir(path: str, target: bool = True) -> str:
+    """Create a 0700 directory (and its missing parents, also 0700) durably: a new entry is
+    synced in its parent. Only the target is chmodded; an ancestor that already existed keeps
+    its mode."""
     if not os.path.isdir(path):
         parent = os.path.dirname(path)
-        _private_dir(parent)
+        _private_dir(parent, target=False)
         try:
             os.mkdir(path, 0o700)
         except FileExistsError:
             pass
         _sync_dir(parent)
-    os.chmod(path, 0o700)
+    if target:
+        os.chmod(path, 0o700)
     return path
 
 
@@ -305,6 +308,8 @@ def close(env, request_id: str, close_revision: int, now_ms: int) -> Fence:
         if done is not None:
             if done.closeRevision != close_revision:
                 raise ValueError(f'fence {request_id} is closed at revision {done.closeRevision}')
+            if os.path.exists(fence_path(env, request_id)):   # a close interrupted before its unlink
+                _unlink(fence_path(env, request_id))
             return done
         record = _replace(_current(env, request_id), state='closed', closeRevision=close_revision,
                           closedAt=now_ms)
