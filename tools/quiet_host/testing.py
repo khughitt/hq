@@ -226,6 +226,14 @@ def strong_paths(directory: str, harnesses=('claude-code', 'codex'), quiet: str 
     return paths
 
 
+def with_boot(request: dict, boot_id: str) -> dict:
+    """A copy of a verifier request with `recipient.process.bootId` replaced: Relay's fixture
+    handles carry no boot identity, which this host's /proc evidence needs."""
+    copy = json.loads(json.dumps(request))
+    copy['recipient']['process']['bootId'] = boot_id
+    return copy
+
+
 class FakeCgroup:
     """A cgroup v2 tree: `cgroup.procs` per cgroup path."""
 
