@@ -17,12 +17,13 @@ from datetime import datetime, timezone
 from quiet_host import coverage, fence, parks, process, store, strong_coverage
 
 __all__ = ['CHECK_HELD', 'OPEN_REFUSALS', 'VERDICT_HELD', 'Failure', 'Usage', 'outside_agent', 'relay_code',
-           'render', 'request', 'verify']
+           'release', 'render', 'request', 'status', 'verify']
 
 OPEN_REFUSALS = frozenset({'ADMISSION_DISABLED', 'BINDING_UNCONFIRMED', 'INVALID_INPUT', 'VERIFIER_UNAVAILABLE',
                            'FORBIDDEN', 'HOLD_CAPACITY', 'ACQUISITION_EXPIRED', 'ID_CONFLICT'})
 CHECK_HELD = frozenset({'quiescent', 'released'})
 VERDICT_HELD = frozenset({'all-held', 'ready-for-shutdown', 'released'})
+MILESTONES = ('received', 'decision', 'parked', 'quiescent', 'released', 'observation', 'invalidation')
 GAP_LIMIT = 4
 TEXT_LIMIT = 256
 WHOAMI_TIMEOUT_S = 10
@@ -328,19 +329,16 @@ def _check(env, relay: str, request_id: str, revision, target: _Target, operatio
     return reply['outcome']
 
 
-def _stage(row: dict) -> str:
-    for key in ('released', 'quiescent', 'parked'):
-        if row.get(key):
-            return key
-    decision = row.get('decision')
-    if isinstance(decision, dict):
-        result = decision.get('result') or {}
-        return 'accepted' if result.get('accepted') else f"declined ({result.get('reason')})"
-    return 'received' if row.get('received') else 'not received'
+def _row(row: dict) -> str:
+    """The row's open reason (Relay's), else held or released, then the milestones present."""
+    label = row.get('reason') or ('released' if row.get('released') else 'held')
+    present = ', '.join(name for name in MILESTONES if row.get(name)) or 'no milestones'
+    return f'{label}; {present}'
 
 
 def render(view: dict, record: fence.Fence | None, reason: str | None) -> list[str]:
-    """The hold as Relay reports it, with this host's fence and the stored reason."""
+    """The hold as Relay reports it, with this host's fence, the stored reason, the rows and
+    every gap."""
     state = 'closed' if view.get('close') else 'open'
     lines = [f"request {view.get('id')}: {view.get('purpose')} ({view.get('scope')}), {state}, "
              f"revision {view.get('revision')}",
@@ -348,16 +346,114 @@ def render(view: dict, record: fence.Fence | None, reason: str | None) -> list[s
              f"deadline: {_iso(view.get('deadline'))}",
              f"fence on this host: {record.state if record is not None else 'none'}"]
     if 'rows' not in view:
-        row = view.get('row') or {}
-        lines.append(f"your row: {_stage(row)}")
+        lines.append(f"your row: {_row(view.get('row') or {})}")
         return lines
     lines.append(f"verdict: {view.get('verdict')}")
     lines.append('rows:')
-    lines += [f"  {row.get('agentId')}: {_stage(row)}" for row in view.get('rows') or []] or ['  (none)']
-    for name in ('missing', 'lateJoiners', 'gaps'):
-        for item in view.get(name) or []:
-            lines.append(f'{name}: {item}')
+    lines += [f"  {row.get('agentId')}: {_row(row)}" for row in view.get('rows') or []] or ['  (none)']
+    lines += [f"missing: {item.get('agentId')}: {item.get('reason')}" for item in view.get('missing') or []
+              if isinstance(item, dict)]
+    lines += [f"late joiner: {item.get('agentId')}" for item in view.get('lateJoiners') or [] if isinstance(item, dict)]
+    external = view.get('externalGaps') or (record.externalGaps if record is not None else [])
+    lines += [f'external gap: {gap}' for gap in external]
+    lines += [f'coverage gap: {gap}' for gap in view.get('gaps') or []]
+    if view.get('coverageCurrent') is False:
+        lines.append('coverage: not current')
     return lines
+
+
+def status(args, env, relay: str, emit) -> int:
+    """`hq quiesce status ID` for a strong hold: Relay's view and this host's fence; without
+    Relay, the fence alone (exit 1)."""
+    record = fence.read(env, args.id)
+    reason = store.read_reason(env, args.id)
+    pending = [_pending_message(env, args.id)] if record is not None and record.state == 'pending' else []
+    code, out, err = _call(relay, env, ['broadcast', 'status', args.id])
+    view = _json(out) if code == 0 else None
+    if view is None:
+        if relay_code(err) == 'NOT_FOUND':
+            tail = f'Relay has no hold {args.id}: the fence still refuses covered writes'
+        else:
+            tail = f'Relay unavailable: the fence still refuses covered writes ({err.strip() or f"exit {code}"})'
+        lines = [f'request {args.id}: fence on this host: {record.state if record is not None else "none"}',
+                 f"reason: {reason if reason is not None else 'not recorded by this host'}", *pending, tail]
+        emit({'id': args.id, 'fence': record.state if record is not None else None, 'relay': None}, lines)
+        return 1
+    emit(view, render(view, record, reason) + pending)
+    return 0
+
+
+def _rows(view: dict) -> list[_Target]:
+    return [_Target(row.get('agentId'), row.get('process'), _accepted(row), False)
+            for row in view.get('rows') or [] if isinstance(row, dict) and isinstance(row.get('agentId'), str)]
+
+
+def release(args, env, relay: str, clock, emit) -> int:
+    """`hq quiesce release ID` for a strong hold (plan Task 6): close it at Relay, close the
+    fence, then check every row's discharge. Task parks stay; no task is resumed."""
+    try:
+        with fence.locked(env, args.id):
+            return _release(args, env, relay, clock, emit)
+    except fence.FenceBusy:
+        raise Failure(f'another hq quiesce command is working on {args.id}; nothing changed') from None
+
+
+def _pending(env, relay: str, request_id: str, record: fence.Fence, view, err: str, code: int, clock):
+    """A pending fence: only the local user completes or removes it. Returns the activated
+    fence, or None when the fence was removed."""
+    path = fence.fence_path(env, request_id)
+    outside = outside_agent(env, relay)
+    if outside is None:
+        raise Failure(f'relay whoami did not answer; fence kept. If Relay never opened {request_id}, '
+                      f'remove {path} by hand')
+    if not outside:
+        raise Failure('only the local user outside every agent session releases a pending fence; fence kept')
+    if view is not None:
+        return fence.activate(env, request_id, view.get('revision'))
+    if relay_code(err) == 'NOT_FOUND':
+        since = record.attemptAt if record.attemptAt is not None else record.installedAt
+        if clock() - since >= fence.PENDING_SETTLE_MS:
+            fence.remove_pending(env, request_id)
+            return None
+        raise Failure('an open may still be in flight; retry in 30 s')
+    raise Failure(f'{err.strip() or f"relay broadcast status exited {code}"}; fence kept. If Relay never '
+                  f'opened {request_id}, remove {path} by hand')
+
+
+def _release(args, env, relay, clock, emit) -> int:
+    request_id = args.id
+    record = fence.read(env, request_id)
+    code, text, err = _call(relay, env, ['broadcast', 'status', request_id])
+    view = _json(text) if code == 0 else None
+    if view is not None and isinstance(view.get('close'), dict) and record.state != 'closed':
+        record = fence.close(env, request_id, view['close'].get('revision'), clock())
+    if record.state == 'pending':
+        record = _pending(env, relay, request_id, record, view, err, code, clock)
+        if record is None:
+            emit({'id': request_id, 'fence': None}, ['request never opened; fence removed'])
+            return 0
+    if view is None:
+        raise Failure(f'relay broadcast status failed ({err.strip() or f"exit {code}"}); fence kept')
+    out = sys.stderr if getattr(args, 'json', False) else sys.stdout
+    if record.state == 'active':
+        operation = args.operation_id or str(uuid.uuid4())
+        print(f'operation id {operation}', file=out, flush=True)
+        code, text, err = _call(relay, env, ['broadcast', 'close', request_id, '--revision',
+                                             str(view.get('revision')), '--operation-id', operation])
+        close = (_json(text) or {}).get('close') if code == 0 else None
+        if not isinstance(close, dict):
+            raise Failure(f'relay broadcast close failed ({err.strip() or f"exit {code}"}); fence kept')
+        record = fence.close(env, request_id, close.get('revision'), clock())
+    outcomes = []
+    for target in _rows(_status(env, relay, request_id)):
+        outcome = _check(env, relay, request_id, record.closeRevision, target, str(uuid.uuid4()), out)
+        outcomes.append((target.agent, outcome))
+    final = _status(env, relay, request_id)
+    lines = render(final, record, store.read_reason(env, request_id))
+    lines += [f'{agent}: {outcome}' for agent, outcome in outcomes]
+    lines.append('task parks remain; no task was resumed')
+    emit(final, lines)
+    return 0 if all(outcome == 'released' for _, outcome in outcomes) else 3
 
 
 def verify(args, env, relay: str, clock, emit, paths: strong_coverage.Paths, proc: str = '/proc',

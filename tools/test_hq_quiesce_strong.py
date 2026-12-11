@@ -6,7 +6,7 @@ import os
 import pytest
 
 from hq_cli import cli, quiesce, quiesce_strong
-from quiet_host import fence
+from quiet_host import fence, strong_coverage
 from quiet_host.testing import strong_paths
 
 NOW = 1_800_000_000_000
@@ -53,6 +53,11 @@ OPENED = {"stdout": {"id": ID, "revision": 1, "deadline": NOW + 600_000, "snapsh
 
 @pytest.fixture
 def relay(tmp_path):
+    return make_relay(tmp_path)
+
+
+def make_relay(tmp_path):
+    """A fake `relay` binary whose replies a test sets per verb; also used by the recovery tests."""
     (tmp_path / "home").mkdir()
     fake = tmp_path / "relay"
     fake.write_text(FAKE)
@@ -231,6 +236,10 @@ NEXT = f"rerun the import check hold:{ID}"
 
 @pytest.fixture
 def world(relay, tmp_path):
+    return make_world(relay, tmp_path)
+
+
+def make_world(relay, tmp_path):
     """An active fence, the member's process in its own scope, a binding the guard saw, and a
     tasks stub whose replies a test sets."""
     fence.install(relay.env, ID, {"purpose": "shared-subsystem", "deadline": NOW + 600_000, "scope": "records",
@@ -457,3 +466,207 @@ def test_verify_dispatches_for_a_strong_id(relay, world, monkeypatch):
     seen = []
     monkeypatch.setattr(quiesce_strong, "verify", lambda *a, **k: seen.append(a) or 0)
     assert run(relay, "verify", ID) == 0 and seen
+
+
+# status and release (Task 6)
+
+def pending_fence(relay, installed=NOW - 60_000, attempted=None):
+    fence.install(relay.env, ID, {"purpose": "shared-subsystem", "deadline": NOW + 600_000, "scope": "records",
+                                  "exemption": None, "externalGaps": []},
+                  strong_coverage.configuration(relay.paths), installed)
+    if attempted is not None:
+        fence.attempt(relay.env, ID, attempted)
+
+
+def active_fence(relay, gaps=()):
+    fence.install(relay.env, ID, {"purpose": "shared-subsystem", "deadline": NOW + 600_000, "scope": "records",
+                                  "exemption": None, "externalGaps": list(gaps)}, "strong:x", NOW - 60_000)
+    fence.activate(relay.env, ID, 1)
+
+
+def status_row(agent=AGENT, reason=None, **milestones):
+    row = {"agentId": agent, "process": MEMBER, "source": "issuance", "route": None, "attemptedAt": None,
+           "received": None, "decision": None, "parked": None, "quiescent": None, "released": None,
+           "observation": None, "invalidation": None, "reason": reason}
+    row.update({k: {"at": NOW} for k in milestones})
+    return row
+
+
+def closed_view(rows):
+    return cohort_view(rows, verdict="released", close={"revision": 2, "at": NOW})
+
+
+def released(agent=AGENT):
+    return {"stdout": {"id": ID, "recipient": {"agentId": agent, "process": MEMBER}, "outcome": "released",
+                       "observation": None}, "rc": 0}
+
+
+CLOSED = {"stdout": {"id": ID, "revision": 2, "close": {"revision": 2, "at": NOW}}, "rc": 0}
+
+
+def test_status_renders_rows_gaps_and_joiners(relay, capsys):
+    active_fence(relay, gaps=["europa writes the same records"])
+    view = cohort_view([status_row(reason="receipt pending"), status_row("codex:T", received=True, decision=True,
+                                                                          parked=True)])
+    view["stdout"].update(missing=[{"agentId": AGENT, "process": MEMBER, "reason": "receipt pending"}],
+                          lateJoiners=[{"agentId": "codex:late", "process": MEMBER}],
+                          gaps=["pi: no qualified strong-hold route"], externalGaps=["europa writes the same records"])
+    relay.reply(broadcast_status=view)
+    assert run(relay, "status", ID) == 0
+    out = capsys.readouterr().out
+    for text in ("shared-subsystem", "records", "fence on this host: active", "verdict: incomplete",
+                 f"{AGENT}: receipt pending", "codex:T: held; received, decision, parked", "late joiner: codex:late",
+                 "external gap: europa writes the same records", "coverage gap: pi: no qualified strong-hold route",
+                 f"missing: {AGENT}: receipt pending"):
+        assert text in out, text
+
+
+def test_status_without_relay_reports_fence(relay, capsys):
+    active_fence(relay)
+    relay.reply(broadcast_status={"stdout": None, "stderr": "relay: UNAVAILABLE: no service\n", "rc": 1})
+    assert run(relay, "status", ID) == 1
+    out = capsys.readouterr()
+    assert "fence on this host: active" in out.out
+    assert "Relay unavailable: the fence still refuses covered writes" in out.out + out.err
+
+
+def test_status_of_a_pending_fence_prints_the_request_message(relay, capsys):
+    pending_fence(relay)
+    relay.reply(broadcast_status=NOT_FOUND)
+    assert run(relay, "status", ID) == 1
+    out = capsys.readouterr()
+    assert f"fence for {ID} is pending and refuses agent work" in out.out + out.err
+
+
+def test_release_closes_then_checks_each_row(relay, capsys):
+    active_fence(relay)
+    relay.reply(broadcast_status=[cohort_view([status_row()]), closed_view([status_row(), status_row("codex:T")])],
+                broadcast_close=CLOSED, broadcast_check=released())
+    assert run(relay, "release", ID) == 0
+    assert relay.verbs() == ["broadcast status", "broadcast close", "broadcast status", "broadcast check",
+                             "broadcast check", "broadcast status"]
+    close = [c for c in relay.calls() if c["argv"][:2] == ["broadcast", "close"]][0]["argv"]
+    assert close[close.index("--revision") + 1] == "1" and "--operation-id" in close
+    assert fence.read(relay.env, ID).state == "closed" and fence.read(relay.env, ID).closeRevision == 2
+    checks_made = checks(relay)
+    assert [c["recipient"]["agentId"] for c in checks_made] == [AGENT, "codex:T"]
+    assert all(c["argv"][c["argv"].index("--revision") + 1] == "2" for c in checks_made)
+    out = capsys.readouterr().out
+    assert "operation id" in out and "task parks remain; no task was resumed" in out
+    assert f"{AGENT}: released" in out
+
+
+def test_release_exits_3_until_every_row_is_released(relay):
+    active_fence(relay)
+    relay.reply(broadcast_status=[cohort_view([status_row()]), closed_view([status_row()])],
+                broadcast_close=CLOSED, broadcast_check=checked("unknown"))
+    assert run(relay, "release", ID) == 3
+
+
+def test_release_after_lost_close_reply_reconciles_from_status(relay):
+    active_fence(relay)
+    relay.reply(broadcast_status=closed_view([status_row()]), broadcast_check=released())
+    assert run(relay, "release", ID) == 0
+    assert "broadcast close" not in relay.verbs()
+    assert fence.read(relay.env, ID).state == "closed" and fence.read(relay.env, ID).closeRevision == 2
+    assert len(checks(relay)) == 1
+
+
+def test_release_retry_after_close_skips_close(relay):
+    active_fence(relay)
+    fence.close(relay.env, ID, 2, NOW)
+    relay.reply(broadcast_status=closed_view([status_row()]), broadcast_check=released())
+    assert run(relay, "release", ID) == 0
+    assert "broadcast close" not in relay.verbs() and len(checks(relay)) == 1
+
+
+def test_release_failure_keeps_fence(relay, capsys):
+    active_fence(relay)
+    relay.reply(broadcast_status=cohort_view([status_row()]),
+                broadcast_close={"stdout": None, "stderr": "relay: FORBIDDEN: not the issuer\n", "rc": 1})
+    assert run(relay, "release", ID) == 1
+    assert fence.read(relay.env, ID).state == "active" and checks(relay) == []
+    assert "FORBIDDEN" in capsys.readouterr().err
+
+
+def test_release_removes_never_opened_fence(relay, capsys):
+    pending_fence(relay, installed=NOW - 60_000)
+    relay.reply(whoami=OUTSIDE, broadcast_status=NOT_FOUND)
+    assert run(relay, "release", ID) == 0
+    assert no_fence(relay) and "request never opened; fence removed" in capsys.readouterr().out
+
+
+def test_release_settle_counts_from_the_last_open_attempt(relay, capsys):
+    pending_fence(relay, installed=NOW - 60_000, attempted=NOW - 10_000)
+    relay.reply(whoami=OUTSIDE, broadcast_status=NOT_FOUND)
+    assert run(relay, "release", ID) == 1
+    assert fence.read(relay.env, ID).state == "pending"
+    assert "an open may still be in flight; retry in 30 s" in capsys.readouterr().err
+
+
+def test_release_keeps_a_young_pending_fence(relay):
+    pending_fence(relay, installed=NOW - 5_000)
+    relay.reply(whoami=OUTSIDE, broadcast_status=NOT_FOUND)
+    assert run(relay, "release", ID) == 1 and fence.read(relay.env, ID).state == "pending"
+
+
+def test_release_by_agent_never_removes_a_pending_fence(relay):
+    pending_fence(relay)
+    relay.reply(whoami=RESOLVED, broadcast_status=NOT_FOUND)
+    assert run(relay, "release", ID) == 1 and fence.read(relay.env, ID).state == "pending"
+
+
+def test_release_pending_when_whoami_cannot_answer_keeps_fence_and_prints_path(relay, capsys):
+    pending_fence(relay)
+    relay.reply(whoami={"stdout": None, "rc": 1}, broadcast_status=NOT_FOUND)
+    assert run(relay, "release", ID) == 1 and fence.read(relay.env, ID).state == "pending"
+    err = capsys.readouterr().err
+    assert "relay whoami did not answer" in err and fence.fence_path(relay.env, ID) in err
+
+
+def test_release_pending_found_open_activates_then_closes(relay):
+    pending_fence(relay)
+    relay.reply(whoami=OUTSIDE, broadcast_status=[cohort_view([status_row()]), closed_view([status_row()])],
+                broadcast_close=CLOSED, broadcast_check=released())
+    assert run(relay, "release", ID) == 0
+    assert fence.read(relay.env, ID).state == "closed"
+
+
+def test_release_busy_while_a_request_holds_the_id_lock(relay, capsys):
+    active_fence(relay)
+    with fence.locked(relay.env, ID):
+        assert run(relay, "release", ID) == 1
+    assert relay.calls() == [] and fence.read(relay.env, ID).state == "active"
+    assert "another hq quiesce command is working on" in capsys.readouterr().err
+
+
+def test_accepted_hold_keeps_its_fence_through_interleaved_retry_and_release(relay, monkeypatch):
+    pending_fence(relay, installed=NOW - 60_000, attempted=NOW - 60_000)
+    relay.reply(whoami=OUTSIDE, broadcast_status=NOT_FOUND, broadcast_open=OPENED)
+    real = quiesce_strong._call
+    inner = []
+
+    def racing(relay_bin, env, argv, timeout=quiesce_strong.RELAY_TIMEOUT_S):
+        if argv[:2] == ["broadcast", "open"]:
+            inner.append(run(relay, *strong_args()))
+            inner.append(run(relay, "release", ID))
+        return real(relay_bin, env, argv, timeout)
+    monkeypatch.setattr(quiesce_strong, "_call", racing)
+    assert run(relay, *strong_args()) == 0
+    assert inner == [1, 1] and fence.read(relay.env, ID).state == "active"
+
+
+def test_wait_and_extend_refuse_strong_id(relay, capsys):
+    active_fence(relay)
+    assert run(relay, "wait", ID) == 2
+    assert run(relay, "extend", ID, "--revision", "1", "--expires", "1h") == 2
+    assert relay.calls() == [] and "strong hold" in capsys.readouterr().err
+
+
+def test_quiet_ids_still_take_the_quiet_path(relay):
+    relay.reply(**{"quiet-host_status": {"stdout": {"id": ID, "revision": 1, "row": {}}, "rc": 0},
+                   "quiet-host_close": {"stdout": {"close": {"revision": 2}}, "rc": 0}})
+    assert run(relay, "status", ID) == 0
+    assert run(relay, "release", ID) == 0
+    assert [c["argv"][:2] for c in relay.calls()] == [["quiet-host", "status"], ["quiet-host", "status"],
+                                                       ["quiet-host", "close"]]

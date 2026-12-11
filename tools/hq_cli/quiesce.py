@@ -336,9 +336,19 @@ def run(args, env: dict[str, str], paths: strong_coverage.Paths | None = None) -
     try:
         if args.quiesce_command == "request":
             return request(args, env, paths)
-        if args.quiesce_command == "verify" and fence.read(env, args.id) is not None:
-            return quiesce_strong.verify(args, env, relay_bin(env), now_ms,
-                                         lambda reply, lines: emit(args, reply, lines), paths)
+        strong = fence.read(env, args.id) is not None
+
+        def out(reply, lines):
+            emit(args, reply, lines)
+        if strong and args.quiesce_command in ("wait", "extend"):
+            raise UsageError(f"{args.id} is a strong hold: it has no expiry to wait on or extend; "
+                             f"use hq quiesce status or release")
+        if strong and args.quiesce_command == "verify":
+            return quiesce_strong.verify(args, env, relay_bin(env), now_ms, out, paths)
+        if strong and args.quiesce_command == "status":
+            return quiesce_strong.status(args, env, relay_bin(env), out)
+        if strong and args.quiesce_command == "release":
+            return quiesce_strong.release(args, env, relay_bin(env), now_ms, out)
         if args.quiesce_command in ("status", "verify"):
             return show(args, env, args.quiesce_command == "verify")
         if args.quiesce_command == "wait":
