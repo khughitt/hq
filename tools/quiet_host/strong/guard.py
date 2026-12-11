@@ -4,8 +4,8 @@ covered write is refused without asking Relay (plan rulings 1, 2, 3, 12, 13 and 
 `guard` combines this with its quiet-host path. docs/quiet-host.md."""
 from turn_pause.record import Frozen
 
-from . import closeout, control, fence, relay_socket, store, text
-from .parks import CLOSEOUT_CLAIM_AGE_MS
+from .. import closeout, control, fence, relay_socket, store, text
+from ..parks import CLOSEOUT_CLAIM_AGE_MS
 
 __all__ = ['Strong', 'applicable', 'backstop', 'judge', 'notice', 'refusal', 'register', 'touch']
 
@@ -111,7 +111,7 @@ def backstop(harness: str, record: store.Binding, strong: Strong, coverage_path:
                and record.strong[f.id].get('sealedAt') is None]
     if not pending:
         return None
-    from . import coverage   # tomllib only on this rare path: the guard's import set stays small
+    from .. import coverage   # tomllib only on this rare path: the guard's import set stays small
     entry = coverage.load(coverage_path).get(harness)
     if entry is None or not entry.stop_backstop:
         return None

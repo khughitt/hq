@@ -425,7 +425,7 @@ hook launchers). Then, for a binding whose record matches the row's process, it 
 
 ### The verifier's strong answers
 
-Requests with a strong purpose go to `quiet_host.strong_verifier`; any unreadable fence
+Requests with a strong purpose go to `quiet_host.strong.verifier`; any unreadable fence
 or qualification file exits 1, which Relay reads as unknown.
 
 - **authorize** is true only for the local user at revision zero, before the deadline,

@@ -36,7 +36,8 @@ import uuid
 TOOLS = os.path.dirname(os.path.realpath(__file__))
 sys.path.insert(0, TOOLS)
 
-from quiet_host import fence, store, strong_coverage  # noqa: E402
+from quiet_host import fence, store
+from quiet_host.strong import coverage as strong_coverage  # noqa: E402
 
 FIXTURE = os.path.join(TOOLS, 'fixtures', 'writer-hold', 'exchange.json')
 CASES = ('partial', 'quiescent', 'invalidated', 'released')
@@ -141,7 +142,7 @@ FIXTURE_VERIFIER = '''#!/usr/bin/env -S python3 -S
 import json, sys, time
 sys.path.insert(0, {tools!r})
 from quiet_host import store, verifier
-from quiet_host.strong_coverage import Paths
+from quiet_host.strong.coverage import Paths
 OUT = {out!r}
 FIXTURE_ID, AGENT, BOOT = {fixture_id!r}, {agent!r}, {boot!r}
 ENV = {{'HOME': OUT + '/home', 'XDG_STATE_HOME': OUT + '/state'}}
@@ -233,7 +234,7 @@ VERIFIER = '''#!/usr/bin/env -S python3 -S
 import os, sys, time
 sys.path.insert(0, {tools!r})
 from quiet_host import verifier
-from quiet_host.strong_coverage import Paths
+from quiet_host.strong.coverage import Paths
 from turn_pause.record import jdumps, jloads
 try:
     raw = sys.stdin.read(verifier.IO_LIMIT + 1)
@@ -248,7 +249,7 @@ VERIFY = '''#!/usr/bin/env python3
 import os, sys
 sys.path.insert(0, {tools!r})
 from hq_cli import cli, quiesce, quiesce_strong
-from quiet_host.strong_coverage import Paths
+from quiet_host.strong.coverage import Paths
 args = cli.parser().parse_args(['quiesce', 'verify', *sys.argv[1:]])
 env = dict(os.environ)
 sys.exit(quiesce_strong.verify(args, env, quiesce.relay_bin(env), quiesce.now_ms,
@@ -260,7 +261,7 @@ HQ = '''#!/usr/bin/env python3
 import os, sys
 sys.path.insert(0, {tools!r})
 from hq_cli import cli, quiesce
-from quiet_host.strong_coverage import Paths
+from quiet_host.strong.coverage import Paths
 sys.exit(quiesce.run(cli.parser().parse_args(['quiesce', *sys.argv[1:]]), dict(os.environ), {paths}))
 '''
 

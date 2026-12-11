@@ -15,7 +15,8 @@ from turn_pause import adapters
 from turn_pause.prompt import is_genuine
 from turn_pause.record import jdumps, jloads
 
-from . import control, fence, relay_socket, store, strong_guard, text
+from . import control, fence, relay_socket, store, text
+from .strong import guard as strong_guard
 
 __all__ = ['handle', 'main', 'now_ms']
 

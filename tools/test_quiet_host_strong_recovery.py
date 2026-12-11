@@ -7,7 +7,8 @@ import os
 import pytest
 
 import test_hq_quiesce_strong as cli_case
-from quiet_host import fence, guard, parks, store, strong_coverage, strong_verifier, verifier
+from quiet_host import fence, guard, parks, store, verifier
+from quiet_host.strong import coverage as strong_coverage, verifier as strong_verifier
 from quiet_host.testing import HANDLE, U, V, FakeCgroup, FakeProc, World, denied, strong_paths
 from test_quiet_host_strong_guard import ROOT, TASK, Clock, bash, call, entry, reason, record, verified
 

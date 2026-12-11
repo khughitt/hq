@@ -6,7 +6,8 @@ import os
 import pytest
 
 from hq_cli import cli, quiesce, quiesce_strong
-from quiet_host import fence, strong_coverage
+from quiet_host import fence
+from quiet_host.strong import coverage as strong_coverage
 from quiet_host.testing import strong_paths
 
 NOW = 1_800_000_000_000

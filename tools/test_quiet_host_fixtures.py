@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from quiet_host import guard, store, verifier
-from quiet_host.strong_coverage import Paths
+from quiet_host.strong.coverage import Paths
 from quiet_host.testing import HANDLE, U, V, FakeProc, World, denied, fire
 
 TOOLS = Path(__file__).resolve().parent

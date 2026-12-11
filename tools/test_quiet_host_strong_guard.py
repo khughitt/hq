@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from quiet_host import closeout, fence, guard, store, strong_guard, text
+from quiet_host import closeout, fence, guard, store, text
+from quiet_host.strong import guard as strong_guard
 from quiet_host.testing import HANDLE, U, V, World, denied, fire
 
 TOOLS = Path(__file__).resolve().parent

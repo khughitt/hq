@@ -5,8 +5,9 @@ qualification file raises, so the launcher exits 1 and Relay reads unknown.
 docs/quiet-host.md; plan rulings 1, 8, 9, 10 and 21."""
 import time
 
-from . import coverage as quiet_coverage
-from . import fence, parks, process, store, strong_coverage
+from .. import coverage as quiet_coverage
+from .. import fence, parks, process, store
+from . import coverage as strong_coverage
 
 __all__ = ['answer', 'authorize', 'coverage', 'observe', 'revision_clock']
 

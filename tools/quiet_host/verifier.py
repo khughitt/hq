@@ -10,8 +10,9 @@ import time
 
 from turn_pause.record import jdumps, jloads
 
-from . import coverage, fence, process, store, strong_verifier
-from .strong_coverage import Paths
+from . import coverage, fence, process, store
+from .strong import verifier as strong_verifier
+from .strong.coverage import Paths
 
 __all__ = ['answer', 'main', 'turn_pause_withheld']
 

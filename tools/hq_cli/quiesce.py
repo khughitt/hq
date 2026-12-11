@@ -16,7 +16,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from quiet_host import coverage, fence, store, strong_coverage
+from quiet_host import coverage, fence, store
+from quiet_host.strong import coverage as strong_coverage
 
 from . import quiesce_strong
 

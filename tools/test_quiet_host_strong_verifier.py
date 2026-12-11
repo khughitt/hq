@@ -3,7 +3,8 @@ import os
 
 import pytest
 
-from quiet_host import fence, strong_coverage, strong_verifier, verifier
+from quiet_host import fence, verifier
+from quiet_host.strong import coverage as strong_coverage, verifier as strong_verifier
 from quiet_host.testing import U, strong_paths
 
 NOW = 1_800_000_000_000

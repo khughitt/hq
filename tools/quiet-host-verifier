@@ -12,7 +12,7 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 try:
     sys.path.insert(0, HERE)
-    from quiet_host.strong_coverage import default_paths
+    from quiet_host.strong.coverage import default_paths
     from quiet_host.verifier import main
 except BaseException as error:  # answer nothing: Relay reads unknown
     print(f'quiet-host-verifier: cannot load: {error!r}', file=sys.stderr)

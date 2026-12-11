@@ -6,12 +6,12 @@ import os
 
 from turn_pause.record import Frozen
 
-from .coverage import GAP_LIMIT, HARNESS_LIMIT, CoverageError, read_toml, text
+from ..coverage import GAP_LIMIT, HARNESS_LIMIT, CoverageError, read_toml, text
 
 __all__ = ['CHECKOUT', 'CoverageError', 'Paths', 'StrongEntry', 'configuration', 'declared', 'default_paths',
            'load_strong']
 
-CHECKOUT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+CHECKOUT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))))
 _TEXT_KEYS = ('version', 'mode', 'configuration')
 _KEYS = frozenset(_TEXT_KEYS + ('sustained', 'shutdown', 'gaps'))
 

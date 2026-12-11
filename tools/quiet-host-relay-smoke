@@ -104,7 +104,7 @@ class Smoke:
         self.script('relay-cli', f'#!/bin/sh\nexec node {self.tree}/bin/relay.js "$@"\n')
         self.script('verifier', '#!/usr/bin/env -S python3 -S\n'
                     f'import os, sys; sys.path.insert(0, {TOOLS!r}); from quiet_host.verifier import main\n'
-                    'from quiet_host.strong_coverage import Paths\n'
+                    'from quiet_host.strong.coverage import Paths\n'
                     f"sys.exit(main(sys.stdin, sys.stdout, Paths(quiet={self.coverage!r}, strong='', harnesses=''), "
                     'os.environ))\n')
 
@@ -307,7 +307,7 @@ def validate(smoke: Smoke, replies: str) -> None:
     """Relay's validators over the recorded replies, plus one coverage reply from this run's
     qualification file and one exemption in the shape `hq quiesce request --exempt` sends."""
     from quiet_host import verifier
-    from quiet_host.strong_coverage import Paths
+    from quiet_host.strong.coverage import Paths
     combined = smoke.path('replies.jsonl')
     shutil.copyfile(replies, combined)
     request = {'schema': 1, 'call': 'coverage', 'id': str(uuid.uuid4()), 'revision': 1,

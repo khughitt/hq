@@ -212,7 +212,7 @@ def strong_text(harnesses=('claude-code', 'codex'), sustained=False, shutdown=Fa
 
 def strong_paths(directory: str, harnesses=('claude-code', 'codex'), quiet: str = QUIET_COVERAGE, **strong):
     """Qualification files and a harnesses.toml under `directory`; the strong file from strong_text."""
-    from .strong_coverage import Paths
+    from .strong.coverage import Paths
     os.makedirs(directory, exist_ok=True)
     paths = Paths(quiet=os.path.join(directory, 'quiet-host-coverage.toml'),
                   strong=os.path.join(directory, 'strong-hold-coverage.toml'),

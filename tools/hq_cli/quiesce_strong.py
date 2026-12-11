@@ -14,7 +14,8 @@ import tempfile
 import uuid
 from datetime import datetime, timezone
 
-from quiet_host import coverage, fence, parks, process, store, strong_coverage
+from quiet_host import coverage, fence, parks, process, store
+from quiet_host.strong import coverage as strong_coverage
 
 __all__ = ['CHECK_HELD', 'OPEN_REFUSALS', 'VERDICT_HELD', 'Failure', 'Usage', 'outside_agent', 'relay_code',
            'release', 'render', 'request', 'status', 'verify']

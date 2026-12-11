@@ -4,4 +4,4 @@ park evidence) (docs/quiet-host.md). Inactive until hq-50b5f3 and its strong-hol
 wire it."""
 
 __all__ = ['closeout', 'control', 'coverage', 'fence', 'guard', 'parks', 'process', 'relay_socket', 'store',
-           'strong_coverage', 'strong_guard', 'strong_verifier', 'text', 'verifier']
+           'strong', 'text', 'verifier']
