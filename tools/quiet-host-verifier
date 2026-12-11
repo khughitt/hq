@@ -2,8 +2,9 @@
 """quiet-host-verifier: the read-only HQ verifier Relay runs (RELAY_HOLD_VERIFIER).
 
 One JSON request on stdin, one JSON reply on stdout; any failure exits 1 with no output.
-It reads this checkout's local/harnesses/quiet-host-coverage.toml; no argument or variable
-changes that path. docs/quiet-host.md.
+It reads this checkout's local/harnesses/quiet-host-coverage.toml and, for strong holds,
+local/harnesses/strong-hold-coverage.toml and harnesses.toml; no argument or variable
+changes those paths. docs/quiet-host.md.
 """
 import os
 import sys
@@ -11,10 +12,10 @@ import sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 try:
     sys.path.insert(0, HERE)
+    from quiet_host.strong_coverage import default_paths
     from quiet_host.verifier import main
 except BaseException as error:  # answer nothing: Relay reads unknown
     print(f'quiet-host-verifier: cannot load: {error!r}', file=sys.stderr)
     sys.exit(1)
 
-COVERAGE = os.path.join(os.path.dirname(HERE), 'local', 'harnesses', 'quiet-host-coverage.toml')
-sys.exit(main(sys.stdin, sys.stdout, COVERAGE, os.environ))
+sys.exit(main(sys.stdin, sys.stdout, default_paths(os.path.dirname(HERE)), os.environ))

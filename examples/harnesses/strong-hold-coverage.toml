@@ -1,0 +1,62 @@
+# Strong-hold qualification, per harness (docs/quiet-host.md). `just setup` seeds
+# local/harnesses/strong-hold-coverage.toml from this file; strong-hold qualification
+# (the successor of hq-50b5f3) fills it in. Every harness declared in harnesses.toml
+# starts unqualified: `sustained` (a fence proven before every covered write) and
+# `shutdown` (owned resources and temporary host pointers evidenced) are both false.
+# Quiet-host qualification in quiet-host-coverage.toml is never read as strong evidence.
+
+[agy]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified strong-hold route"
+sustained = false
+shutdown = false
+gaps = ["no qualified strong-hold route"]
+
+[claude-code]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified strong-hold route"
+sustained = false
+shutdown = false
+gaps = ["no qualified strong-hold route"]
+
+[codex]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified strong-hold route"
+sustained = false
+shutdown = false
+gaps = ["exec, write_stdin and wait run without hooks (hook-unhooked-tools, 0.166.0)"]
+
+[crush]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified strong-hold route"
+sustained = false
+shutdown = false
+gaps = ["no qualified strong-hold route"]
+
+[opencode]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified strong-hold route"
+sustained = false
+shutdown = false
+gaps = ["no qualified strong-hold route"]
+
+[pi]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified strong-hold route"
+sustained = false
+shutdown = false
+gaps = ["no qualified strong-hold route"]
+
+[pi-durable]
+version = "unqualified"
+mode = "unqualified"
+configuration = "no qualified strong-hold route"
+sustained = false
+shutdown = false
+gaps = ["no qualified strong-hold route"]

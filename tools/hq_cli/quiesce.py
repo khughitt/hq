@@ -1,7 +1,9 @@
 """`hq quiesce`: the local user's front door to Relay's quiet-host hold (docs/quiet-host.md).
 
-Each verb drives the `relay quiet-host` CLI. A request's reason is kept HQ-local (Relay's
-`open` has no reason field). Nothing here writes Tasks or signals a process."""
+Each verb drives the `relay quiet-host` CLI; strong holds (shared-subsystem,
+save-for-shutdown) go to hq_cli.quiesce_strong, which drives `relay broadcast`. A request's
+reason is kept HQ-local (Relay's `open` has no reason field). Nothing here writes Tasks or
+signals a process."""
 import argparse
 import json
 import os
@@ -14,18 +16,20 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from quiet_host import store
+from quiet_host import coverage, fence, store, strong_coverage
+
+from . import quiesce_strong
 
 __all__ = ["add_parser", "run"]
 
 GUIDANCE = ("A quiet-host hold refuses other agent sessions' competing starts until it is released "
-            "or expires. A release never resets turn or spend pauses, task halts, approval gates "
-            "or another hold.")
+            "or expires; a strong hold (shared-subsystem, save-for-shutdown) refuses their writes until "
+            "they park and holds until released. A release never resets turn or spend pauses, task halts, "
+            "approval gates or another hold, and never resumes a parked task.")
 CHECKOUT = Path(__file__).resolve().parents[2]
 DEFAULT_SLICE_S = 590
 MAX_SLICE_S = 600
 TEXT_LIMIT = 256
-SHARED_OWNER = "hq-21aaa3"
 WAIT_EXIT = {"released": 0, "still held": 3, "cancelled": 4, "service unavailable at last known expiry": 5,
              "service unavailable": 1}
 _DURATION = re.compile(r"([0-9]{1,9})([smh])")
@@ -57,15 +61,19 @@ def add_parser(commands) -> None:
 
     req = verb("request", "ask Relay to hold the host quiet for one exempt session")
     req.add_argument("--id", required=True, type=uuid_text, help="caller-generated request UUID; reuse it on retry")
-    req.add_argument("--purpose", required=True, help="quiet-host (shared-subsystem and save-for-shutdown "
-                                                      f"belong to {SHARED_OWNER})")
-    req.add_argument("--scope", required=True, help="host")
+    req.add_argument("--purpose", required=True, help="quiet-host, shared-subsystem or save-for-shutdown")
+    req.add_argument("--scope", required=True, help="host for quiet-host; the protected subsystem's name "
+                                                    "for a strong hold")
     req.add_argument("--reason", required=True, help="why the host must be quiet (kept by HQ)")
     req.add_argument("--deadline", required=True, help="acquisition deadline: 90s, 15m, 2h or ISO-8601 with offset")
-    req.add_argument("--expires", required=True, help="hold expiry, strictly later than the deadline")
+    req.add_argument("--expires", help="quiet-host hold expiry, strictly later than the deadline (a strong "
+                                       "hold has none)")
     req.add_argument("--exempt", help="agent id of the one session left running")
     req.add_argument("--exempt-reason", help="why that session is exempt")
-    req.add_argument("--exempt-releaser", action="store_true", help="the exempt session may release the hold")
+    req.add_argument("--exempt-releaser", action="store_true", help="the exempt session may release a "
+                                                                    "quiet-host hold")
+    req.add_argument("--external-gap", action="append", help="a writer outside this host's fence (strong holds; "
+                                                             "at most four)")
     req.add_argument("--json", action="store_true")
     for name, text in (("status", "show the recorded hold state"),
                        ("verify", "refresh every row through HQ's verifier, then show the state")):
@@ -151,18 +159,25 @@ def emit(args, reply: dict, lines: list[str]) -> None:
     print(json.dumps(reply) if args.json else "\n".join(lines), flush=True)
 
 
-def request(args, env) -> int:
+def request(args, env, paths: strong_coverage.Paths) -> int:
     now = now_ms()
-    if args.purpose != "quiet-host":
-        hint = f" ({SHARED_OWNER} owns it)" if args.purpose in ("shared-subsystem", "save-for-shutdown") else ""
-        raise UsageError(f"--purpose {args.purpose!r} is not available here{hint}; use quiet-host")
-    if args.scope != "host":
-        raise UsageError(f"--scope {args.scope!r} is not available; use host")
+    if args.purpose not in ("quiet-host", *fence.STRONG_PURPOSES):
+        raise UsageError(f"--purpose {args.purpose!r} is not available; use quiet-host, "
+                         + " or ".join(fence.STRONG_PURPOSES))
     reason = text_value(args.reason, "--reason")
     deadline = when(args.deadline, now, "--deadline")
-    expires = when(args.expires, now, "--expires")
     if deadline <= now:
         raise UsageError(f"--deadline {iso(deadline)} is not in the future")
+    if args.purpose in fence.STRONG_PURPOSES:
+        return quiesce_strong.request(args, env, paths, relay_bin(env), now, reason, deadline,
+                                      lambda reply, lines: emit(args, reply, lines))
+    if args.scope != "host":
+        raise UsageError(f"--scope {args.scope!r} is not available; use host")
+    if args.external_gap:
+        raise UsageError("--external-gap is for strong holds")
+    if args.expires is None:
+        raise UsageError("a quiet-host hold needs --expires")
+    expires = when(args.expires, now, "--expires")
     if expires <= deadline:
         raise UsageError(f"--expires {iso(expires)} is not strictly later than the deadline {iso(deadline)}")
     if args.exempt is None and (args.exempt_reason is not None or args.exempt_releaser):
@@ -314,10 +329,11 @@ def extend(args, env) -> int:
     return 0
 
 
-def run(args, env: dict[str, str]) -> int:
+def run(args, env: dict[str, str], paths: strong_coverage.Paths | None = None) -> int:
+    paths = paths or strong_coverage.default_paths(str(CHECKOUT))
     try:
         if args.quiesce_command == "request":
-            return request(args, env)
+            return request(args, env, paths)
         if args.quiesce_command in ("status", "verify"):
             return show(args, env, args.quiesce_command == "verify")
         if args.quiesce_command == "wait":
@@ -325,9 +341,10 @@ def run(args, env: dict[str, str]) -> int:
         if args.quiesce_command == "release":
             return release(args, env)
         return extend(args, env)
-    except UsageError as error:
+    except (UsageError, quiesce_strong.Usage) as error:
         print(f"hq quiesce: {error}", file=sys.stderr)
         return 2
-    except (RelayError, OSError) as error:
+    except (RelayError, OSError, quiesce_strong.Failure, fence.FenceFull, fence.FenceConflict,
+            fence.FenceUnreadable, coverage.CoverageError) as error:
         print(f"hq quiesce: {error}", file=sys.stderr)
         return 1

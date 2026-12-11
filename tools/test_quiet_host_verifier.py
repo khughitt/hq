@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from quiet_host import coverage, process, store, verifier
+from quiet_host.strong_coverage import Paths
 from quiet_host.testing import U, V, FakeProc
 
 TOOLS = Path(__file__).resolve().parent
@@ -66,7 +67,7 @@ def observe_frame(w, slots=ACTIVE, waits=(), evidence=0, agent=AGENT, member=Non
 
 
 def answer(w, request):
-    reply = verifier.answer(request, str(w.cov), w.env, NOW, proc=w.proc.root)
+    reply = verifier.answer(request, Paths(quiet=str(w.cov), strong='', harnesses=''), w.env, NOW, proc=w.proc.root)
     assert reply['request'] == request
     return reply
 
@@ -126,8 +127,7 @@ def test_authorize_local_user_only(world):
     assert answer(world, authorize_frame(exemption=exempt, releaser=exempt['member']))['authorized'] is True
     for over in ({'issuer': {'agentId': AGENT, 'process': world.member}}, {'expiresAt': None},
                  {'expiresAt': NOW - 1}, {'expiresAt': NOW + 60_000},
-                 {'exemption': exempt, 'releaser': {'agentId': 'codex:other', 'process': world.member}},
-                 {'purpose': 'shared-subsystem'}):
+                 {'exemption': exempt, 'releaser': {'agentId': 'codex:other', 'process': world.member}}):
         assert answer(world, authorize_frame(**over))['authorized'] is False, over
 
 
@@ -155,7 +155,8 @@ def test_codex_gap_not_covered(world):
 
 def test_coverage_missing_file_exits_1(world, tmp_path):
     out = io.StringIO()
-    code = verifier.main(io.StringIO(json.dumps(frame('coverage')) + '\n'), out, str(tmp_path / 'absent.toml'),
+    code = verifier.main(io.StringIO(json.dumps(frame('coverage')) + '\n'), out,
+                         Paths(quiet=str(tmp_path / 'absent.toml'), strong='', harnesses=''),
                          world.env)
     assert code == 1 and out.getvalue() == ''
 
@@ -432,7 +433,8 @@ def test_reply_shapes_match_relay_validators(world):
                                  '{"schema":1,"call":"coverage","pad":"' + 'x' * 70000 + '"}'])
 def test_main_rejects_bad_input(world, raw):
     out = io.StringIO()
-    assert verifier.main(io.StringIO(raw + '\n'), out, str(world.cov), world.env) == 1
+    assert verifier.main(io.StringIO(raw + '\n'), out, Paths(quiet=str(world.cov), strong='', harnesses=''),
+                         world.env) == 1
     assert out.getvalue() == ''
 
 

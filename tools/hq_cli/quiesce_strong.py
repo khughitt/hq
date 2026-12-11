@@ -1,0 +1,181 @@
+"""`hq quiesce` for strong holds (shared-subsystem, save-for-shutdown): the fence HQ
+installs before Relay opens the hold, and the verbs that drive `relay broadcast`.
+
+Only the local user outside every agent session changes a fence (plan ruling 1). HQ
+reads Tasks and never writes it. Every Relay call is `relay broadcast VERB ...`; the
+caller (hq_cli.quiesce) passes the relay binary and the values it already checked.
+docs/quiet-host.md."""
+import json
+import os
+import re
+import subprocess
+import tempfile
+
+from quiet_host import fence, store, strong_coverage
+
+__all__ = ['OPEN_REFUSALS', 'Failure', 'Usage', 'outside_agent', 'relay_code', 'request']
+
+OPEN_REFUSALS = frozenset({'ADMISSION_DISABLED', 'BINDING_UNCONFIRMED', 'INVALID_INPUT', 'VERIFIER_UNAVAILABLE',
+                           'FORBIDDEN', 'HOLD_CAPACITY', 'ACQUISITION_EXPIRED', 'ID_CONFLICT'})
+GAP_LIMIT = 4
+TEXT_LIMIT = 256
+WHOAMI_TIMEOUT_S = 10
+RELAY_TIMEOUT_S = 60
+_CODE = re.compile(r'relay: ([A-Z][A-Z0-9_]*): ')
+_CONTROL = re.compile(r'[\x00-\x1f\x7f]')
+
+
+class Usage(Exception):
+    """Bad input, refused before any Relay call or write (exit 2)."""
+
+
+class Failure(Exception):
+    """Refused or failed after the usage checks (exit 1); the message says what was kept."""
+
+
+def relay_code(stderr: str) -> str | None:
+    """CODE from a `relay: CODE: message` error line."""
+    for line in stderr.splitlines():
+        match = _CODE.match(line)
+        if match:
+            return match.group(1)
+    return None
+
+
+def _call(relay: str, env, argv: list[str], timeout: float = RELAY_TIMEOUT_S) -> tuple[int, str, str]:
+    try:
+        out = subprocess.run([relay, *argv], env=env, capture_output=True, text=True, check=False,
+                             stdin=subprocess.DEVNULL, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 124, '', f'relay {" ".join(argv[:2])} timed out after {timeout} s\n'
+    except OSError as error:
+        return 127, '', f'{relay}: {error}\n'
+    return out.returncode, out.stdout, out.stderr
+
+
+def _json(text: str) -> dict | None:
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def outside_agent(env, relay: str) -> bool | None:
+    """True outside every agent binding, False inside one, None when whoami cannot answer."""
+    code, out, _ = _call(relay, env, ['whoami', '--json'], WHOAMI_TIMEOUT_S)
+    reply = _json(out) if code == 0 else None
+    if reply is None or not isinstance(reply.get('status'), str):
+        return None
+    return reply['status'] == 'outside'
+
+
+def _text(value: str, flag: str) -> str:
+    if not isinstance(value, str) or not value or _CONTROL.search(value) or len(value.encode()) > TEXT_LIMIT:
+        raise Usage(f'{flag} must be 1-{TEXT_LIMIT} bytes with no control characters')
+    return value
+
+
+def _usage(args) -> tuple[str, list[str]]:
+    if args.expires is not None:
+        raise Usage('a strong hold has no expiry: it holds until released; drop --expires')
+    if args.exempt_releaser:
+        raise Usage('a strong hold is closed by its issuer or the local user; Relay admits no delegated releaser')
+    if args.exempt is not None and args.purpose == 'save-for-shutdown':
+        raise Usage('save-for-shutdown exempts no session; drop --exempt')
+    if (args.exempt is None) != (args.exempt_reason is None):
+        raise Usage('--exempt and --exempt-reason go together')
+    if args.exempt_reason is not None:
+        _text(args.exempt_reason, '--exempt-reason')
+    gaps = list(args.external_gap or [])
+    if len(gaps) > GAP_LIMIT:
+        raise Usage(f'at most {GAP_LIMIT} --external-gap')
+    return _text(args.scope, '--scope'), [_text(gap, '--external-gap') for gap in gaps]
+
+
+def _exemption(args, env, relay: str) -> dict | None:
+    if args.exempt is None:
+        return None
+    code, out, err = _call(relay, env, ['list', '--json'])
+    listing = _json(out) if code == 0 else None
+    agents = ((listing or {}).get('snapshot') or {}).get('agents') or {}
+    row = agents.get(args.exempt) if isinstance(agents, dict) else None
+    if not isinstance(row, dict) or not isinstance(row.get('process'), dict):
+        raise Failure(f'{args.exempt} has no live registry row with a process handle (relay list --json); '
+                      f'nothing written. {err.strip()}'.strip())
+    return {'member': {'agentId': args.exempt, 'process': row['process']}, 'reason': args.exempt_reason,
+            'releaser': False}
+
+
+def _pending_message(env, request_id: str) -> str:
+    return (f'fence for {request_id} is pending and refuses agent work: rerun this command; if Relay stays '
+            f'unavailable, run hq quiesce release {request_id}, or remove {fence.fence_path(env, request_id)} '
+            'by hand')
+
+
+def _same_hold(existing: fence.Fence, proposal: dict) -> bool:
+    """A retry: everything but the deadline, which a relative --deadline recomputes."""
+    return all(getattr(existing, k) == proposal[k] for k in ('purpose', 'scope', 'exemption', 'externalGaps'))
+
+
+def _opened(args, env, request_id: str, revision, emit) -> int:
+    if not isinstance(revision, int) or isinstance(revision, bool):
+        raise Failure(f'Relay gave no revision for {request_id}; {_pending_message(env, request_id)}')
+    record = fence.activate(env, request_id, revision)
+    emit({'id': request_id, 'revision': revision, 'fence': record.state},
+         [f'request {request_id} open (revision {revision}); fence installed; not yet held'])
+    return 0
+
+
+def request(args, env, paths: strong_coverage.Paths, relay: str, now: int, reason: str, deadline: int,
+            emit) -> int:
+    """Install a pending fence, open the hold, then activate the fence (plan Task 1)."""
+    scope, gaps = _usage(args)
+    allowed = outside_agent(env, relay)
+    if allowed is None:
+        raise Failure('relay whoami did not answer; cannot tell whether this is an agent session')
+    if not allowed:
+        raise Failure('strong holds are issued by the local user outside an agent session')
+    exemption = _exemption(args, env, relay)
+    proposal = {'purpose': args.purpose, 'deadline': deadline, 'scope': scope, 'exemption': exemption,
+                'externalGaps': gaps}
+    try:
+        with fence.locked(env, args.id):
+            return _request(args, env, paths, relay, now, reason, proposal, emit)
+    except fence.FenceBusy:
+        raise Failure(f'another hq quiesce command is working on {args.id}; retry') from None
+
+
+def _request(args, env, paths, relay, now, reason, proposal, emit) -> int:
+    request_id = args.id
+    existing = fence.read(env, request_id)
+    retry = existing is not None and existing.state == 'pending' and _same_hold(existing, proposal)
+    code, out, err = _call(relay, env, ['broadcast', 'status', request_id])
+    if code == 0:
+        view = _json(out)
+        if retry and view is not None and view.get('id') == request_id:
+            return _opened(args, env, request_id, view.get('revision'), emit)
+        raise Failure(f'Relay did not confirm the id is unused: {request_id} already names a broadcast; '
+                      'nothing written')
+    if relay_code(err) != 'NOT_FOUND':
+        raise Failure(f'Relay did not confirm the id is unused ({err.strip() or f"exit {code}"}); nothing written')
+    if retry:
+        if existing.deadline <= now:
+            raise Failure(f'the pending fence\'s deadline has passed; run hq quiesce release {request_id}')
+        proposal = existing.proposal()
+    fence.install(env, request_id, proposal, strong_coverage.configuration(paths), now)
+    store.save_reason(env, request_id, reason)
+    fence.attempt(env, request_id, now)
+    with tempfile.TemporaryDirectory(dir=store.quiesce_dir(env)) as scratch:
+        path = os.path.join(scratch, 'proposal.json')
+        with open(path, 'w', encoding='utf-8') as handle:
+            json.dump(proposal, handle)
+        code, out, err = _call(relay, env, ['broadcast', 'open', request_id, '--file', path])
+    if code != 0:
+        refused = relay_code(err)
+        if refused in OPEN_REFUSALS:
+            fence.remove_pending(env, request_id)
+            raise Failure(f'Relay refused the hold ({err.strip()}); fence removed')
+        raise Failure(f'{err.strip() or f"relay broadcast open exited {code}"}; {_pending_message(env, request_id)}')
+    reply = _json(out)
+    return _opened(args, env, request_id, (reply or {}).get('revision'), emit)

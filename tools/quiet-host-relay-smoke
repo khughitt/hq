@@ -104,7 +104,9 @@ class Smoke:
         self.script('relay-cli', f'#!/bin/sh\nexec node {self.tree}/bin/relay.js "$@"\n')
         self.script('verifier', '#!/usr/bin/env -S python3 -S\n'
                     f'import os, sys; sys.path.insert(0, {TOOLS!r}); from quiet_host.verifier import main\n'
-                    f'sys.exit(main(sys.stdin, sys.stdout, {self.coverage!r}, os.environ))\n')
+                    'from quiet_host.strong_coverage import Paths\n'
+                    f"sys.exit(main(sys.stdin, sys.stdout, Paths(quiet={self.coverage!r}, strong='', harnesses=''), "
+                    'os.environ))\n')
 
     def path(self, *parts):
         return os.path.join(self.root, *parts)
@@ -305,6 +307,7 @@ def validate(smoke: Smoke, replies: str) -> None:
     """Relay's validators over the recorded replies, plus one coverage reply from this run's
     qualification file and one exemption in the shape `hq quiesce request --exempt` sends."""
     from quiet_host import verifier
+    from quiet_host.strong_coverage import Paths
     combined = smoke.path('replies.jsonl')
     shutil.copyfile(replies, combined)
     request = {'schema': 1, 'call': 'coverage', 'id': str(uuid.uuid4()), 'revision': 1,
@@ -312,8 +315,9 @@ def validate(smoke: Smoke, replies: str) -> None:
     exemption = {'member': {'agentId': MEMBER, 'process': handle_of(os.getpid())}, 'reason': 'smoke exemption',
                  'releaser': False}
     with open(combined, 'a') as f:
-        f.write(json.dumps({'request': request, 'reply': verifier.answer(request, smoke.coverage, smoke.env,
-                                                                         int(time.time() * 1000))}) + '\n')
+        paths = Paths(quiet=smoke.coverage, strong='', harnesses='')
+        reply = verifier.answer(request, paths, smoke.env, int(time.time() * 1000))
+        f.write(json.dumps({'request': request, 'reply': reply}) + '\n')
         f.write(json.dumps({'exemption': exemption}) + '\n')
     out = subprocess.run(['node', '--input-type=module', '-', f'{smoke.tree}/src/interaction/hold.js', combined],
                          input=VALIDATOR, capture_output=True, text=True, timeout=60)

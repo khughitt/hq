@@ -1,7 +1,8 @@
 """The read-only verifier Relay invokes (RELAY_HOLD_VERIFIER): one JSON request in, one
 reply out, answering `authorize`, `coverage` and `observe` from HQ-held evidence only.
 It makes no call back into Relay. Any failure exits 1 with no output (Relay reads unknown).
-docs/quiet-host.md; plan rulings 2, 5, 6 and 9."""
+Strong-hold purposes go to strong_verifier; the strong qualification file is read only for
+them. docs/quiet-host.md; plan rulings 2, 5, 6 and 9."""
 import os
 import re
 import sys
@@ -9,7 +10,8 @@ import time
 
 from turn_pause.record import jdumps, jloads
 
-from . import coverage, process, store
+from . import coverage, fence, process, store, strong_verifier
+from .strong_coverage import Paths
 
 __all__ = ['answer', 'main', 'turn_pause_withheld']
 
@@ -142,14 +144,17 @@ def observe(request: dict, entries: dict, env, now_ms: int, proc: str) -> dict:
             **obs, 'missing': _text('; '.join(missing)) if missing else None}
 
 
-def answer(request: dict, coverage_path: str, env, now_ms: int, proc: str = '/proc') -> dict:
+def answer(request: dict, paths: Paths, env, now_ms: int, proc: str = '/proc',
+           cgroup_root: str = '/sys/fs/cgroup') -> dict:
     if not isinstance(request, dict) or request.get('schema') != 1:
         raise ValueError('not a schema-1 request')
+    if request.get('purpose') in fence.STRONG_PURPOSES:
+        return strong_verifier.answer(request, paths, env, now_ms, proc, cgroup_root)
     call = request.get('call')
     if call == 'authorize':
-        coverage.load(coverage_path)   # an unreadable qualification file answers nothing
+        coverage.load(paths.quiet)   # an unreadable qualification file answers nothing
         return {'request': request, 'authorized': authorize(request, now_ms)}
-    entries = coverage.load(coverage_path)
+    entries = coverage.load(paths.quiet)
     if call == 'coverage':
         return {'request': request, 'coverage': coverage_records(entries)}
     if call == 'observe':
@@ -157,12 +162,12 @@ def answer(request: dict, coverage_path: str, env, now_ms: int, proc: str = '/pr
     raise ValueError(f'unknown call {call!r}')
 
 
-def main(stdin, stdout, coverage_path: str, env) -> int:
+def main(stdin, stdout, paths: Paths, env) -> int:
     try:
         raw = stdin.read(IO_LIMIT + 1)
         if len(raw) > IO_LIMIT:
             raise ValueError(f'request over {IO_LIMIT} bytes')
-        reply = jdumps(answer(jloads(raw), coverage_path, env, time.time_ns() // 1_000_000)) + '\n'
+        reply = jdumps(answer(jloads(raw), paths, env, time.time_ns() // 1_000_000)) + '\n'
         if len(reply.encode()) > IO_LIMIT:
             raise ValueError(f'reply over {IO_LIMIT} bytes')
     except Exception as error:

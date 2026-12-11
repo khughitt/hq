@@ -153,3 +153,50 @@ class FakeProc:
 
     def remove(self, pid: int) -> None:
         shutil.rmtree(os.path.join(self.root, str(pid)))
+
+
+QUIET_COVERAGE = '''
+[claude-code]
+version = "2.1.0"
+mode = "interactive"
+configuration = "hq-route-1"
+covered = true
+gaps = []
+stop_backstop = false
+resident = ["mcp-server"]
+
+[codex]
+version = "0.166.0"
+mode = "interactive"
+configuration = "hq-route-1"
+covered = true
+gaps = []
+stop_backstop = false
+resident = []
+'''
+
+
+def strong_text(harnesses=('claude-code', 'codex'), sustained=False, shutdown=False, gaps=None) -> str:
+    """A strong qualification file: every named harness with the same flags."""
+    if gaps is None:
+        gaps = [] if sustained else ['no qualified strong-hold route']
+    listed = ', '.join(json.dumps(g) for g in gaps)
+    return ''.join(f'[{h}]\nversion = "1"\nmode = "interactive"\nconfiguration = "strong-route-1"\n'
+                   f'sustained = {str(sustained).lower()}\nshutdown = {str(shutdown).lower()}\ngaps = [{listed}]\n\n'
+                   for h in harnesses)
+
+
+def strong_paths(directory: str, harnesses=('claude-code', 'codex'), quiet: str = QUIET_COVERAGE, **strong):
+    """Qualification files and a harnesses.toml under `directory`; the strong file from strong_text."""
+    from .strong_coverage import Paths
+    os.makedirs(directory, exist_ok=True)
+    paths = Paths(quiet=os.path.join(directory, 'quiet-host-coverage.toml'),
+                  strong=os.path.join(directory, 'strong-hold-coverage.toml'),
+                  harnesses=os.path.join(directory, 'harnesses.toml'))
+    with open(paths.quiet, 'w') as f:
+        f.write(quiet)
+    with open(paths.strong, 'w') as f:
+        f.write(strong_text(harnesses, **strong))
+    with open(paths.harnesses, 'w') as f:
+        f.write(''.join(f'[harnesses.{h}]\ncommand = "{h}"\n\n' for h in harnesses))
+    return paths
