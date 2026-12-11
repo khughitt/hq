@@ -130,6 +130,37 @@ def test_closeout_write_needs_recorded_claim(world):
     assert bash(world, f"tasks note {TASK} 'left at step 3'", tool_use_id='t4') is None
 
 
+ALLOWED = (f"tasks note {TASK} 'left at step 3'",
+           f"tasks attach {TASK} out.txt --name out.txt --caption 'the run'",
+           f"tasks attach {TASK} a.txt b.txt --name=x.txt",
+           f"tasks park {TASK} 'rerun hold:{U}' --waiting-on agent --reason session",
+           f"tasks park {TASK} 'rerun hold:{U}' --reason=quiet")
+EXTRA_OPTIONS = (f"tasks note {TASK} 'x' --stdin",
+                 f"tasks note {TASK} 'x' -C /elsewhere",
+                 f"tasks note {TASK} 'x' --expect-task-revision abc",
+                 f"tasks note {TASK} 'x' --name y",
+                 f"tasks note {TASK}",
+                 f"tasks note {TASK} 'x' 'y'",
+                 f"tasks attach {TASK} out.txt --clipboard",
+                 f"tasks attach {TASK} out.txt --multipart",
+                 f"tasks attach {TASK} out.txt --name",
+                 f"tasks attach {TASK}",
+                 f"tasks park {TASK} 'rerun hold:{U}' --pin repo@abc",
+                 f"tasks park {TASK} 'rerun hold:{U}' --decision-text x --decision-kind question",
+                 f"tasks park {TASK} 'rerun hold:{U}' --caption c",
+                 f"tasks park {TASK} --reason quiet",
+                 f"tasks park {TASK} 'rerun hold:{U}' --")
+
+
+def test_closeout_forms_admit_only_their_own_options(world):
+    world.install_fence()
+    verified(world)
+    for n, command in enumerate(ALLOWED):
+        assert bash(world, command, tool_use_id=f'a{n}') is None, command
+    for n, command in enumerate(EXTRA_OPTIONS):
+        assert denied(bash(world, command, tool_use_id=f'r{n}')), command
+
+
 def test_closeout_write_needs_acceptance(world):
     world.install_fence()
     verified(world, accepted=False)

@@ -20,6 +20,10 @@ READ_TOOLS = {'claude-code': frozenset({'Read', 'Grep', 'Glob', 'TaskStop'})}
 SHELL_TOOLS = {'claude-code': frozenset({'Bash'}), 'codex': frozenset({'Bash'})}
 TASKS_READS = frozenset({'show', 'list', 'prime'})
 TASKS_WRITES = {'note': 'write', 'attach': 'write', 'park': 'park'}
+# Per closeout form: (options that take a value, positional count as (min, max)).
+FORMS = {'note': (frozenset(), (1, 1)),
+         'attach': (frozenset({'--name', '--caption'}), (1, None)),
+         'park': (frozenset({'--waiting-on', '--reason'}), (1, 1))}
 _ANYWHERE = frozenset('$`\n\r\\')
 _UNQUOTED = frozenset('();<>|&*?[]{}~!#')
 COVERED = ('this call is a covered write under a strong hold: only hold and control calls, closeout reads and '
@@ -45,6 +49,25 @@ def _scan(command: str) -> str | None:
     return PLAIN if quote else None
 
 
+def _positionals(verb: str, rest: list[str]) -> list[str] | None:
+    """The positional arguments of a closeout form, or None when it carries an option the
+    form does not need (`-C`, `--stdin`, `--expect-*`, a decision flag, a bare `--`), a valued
+    option without its value, or the wrong number of positionals."""
+    valued, (low, high) = FORMS[verb]
+    found = []
+    items = iter(rest)
+    for token in items:
+        name, joined, _ = token.partition('=')
+        if name in valued and name.startswith('--'):
+            if not joined and next(items, None) is None:
+                return None
+        elif token.startswith('-') and token != '-':
+            return None
+        else:
+            found.append(token)
+    return found if len(found) >= low and (high is None or len(found) <= high) else None
+
+
 def _verify_first(request_ids: tuple[str, ...]) -> str:
     return f'run hq quiesce verify {" ".join(request_ids)} first; it records the claims you may park'
 
@@ -54,14 +77,15 @@ def _tasks(argv: list[str], claims, request_ids, sealed: bool) -> Verdict:
     if verb in TASKS_READS or argv[1:3] == ['retained', 'state']:
         return Verdict(not sealed, 'read', SEALED if sealed else None)
     kind = TASKS_WRITES.get(verb)
-    if kind is None or len(argv) < 3 or (kind == 'park' and len(argv) < 4):
+    positional = _positionals(verb, argv[3:]) if kind and len(argv) > 2 else None
+    if positional is None:
         return Verdict(False, 'covered', COVERED)
     if sealed:
         return Verdict(False, kind, SEALED)
     if claims is None or argv[2] not in claims:
         return Verdict(False, kind, _verify_first(request_ids))
     if kind == 'park':
-        missing = [link_token(r) for r in request_ids if link_token(r) not in argv[3]]
+        missing = [link_token(r) for r in request_ids if link_token(r) not in positional[0]]
         if missing:
             return Verdict(False, kind, 'put ' + ' '.join(missing) + ' in the next step of the park')
     return Verdict(True, kind, None)
