@@ -41,8 +41,12 @@ class Failure(Exception):
 
 
 def relay_code(stderr: str) -> str | None:
-    """CODE from a `relay: CODE: message` error line."""
+    """CODE from Relay's error output: the JSON envelope `{"error": {"detail": "CODE: message"}}`
+    that `relay broadcast` prints by default, or the pretty `relay: CODE: message` line."""
     for line in stderr.splitlines():
+        detail = (_json(line) or {}).get('error')
+        if isinstance(detail, dict) and isinstance(detail.get('detail'), str):
+            line = f"relay: {detail['detail']}"
         match = _CODE.match(line)
         if match:
             return match.group(1)

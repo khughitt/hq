@@ -111,6 +111,23 @@ def no_fence(relay):
     return fence.read(relay.env, ID) is None
 
 
+JSON_NOT_FOUND = {"stdout": None, "rc": 1,
+                  "stderr": '{"error":{"kind":"broadcast-status_failed","detail":"NOT_FOUND: no such broadcast"}}\n'}
+
+
+def test_relay_code_reads_the_json_and_the_pretty_error_forms():
+    # `relay broadcast ...` prints JSON by default, so its errors arrive as a JSON envelope on stderr.
+    assert quiesce_strong.relay_code(JSON_NOT_FOUND["stderr"]) == "NOT_FOUND"
+    assert quiesce_strong.relay_code("relay: NOT_FOUND: no such broadcast\n") == "NOT_FOUND"
+    assert quiesce_strong.relay_code('{"error":{"kind":"x_failed","detail":"relay operation failed"}}') is None
+    assert quiesce_strong.relay_code("not json\n") is None
+
+
+def test_request_reads_a_json_not_found(relay):
+    relay.reply(whoami=OUTSIDE, broadcast_status=JSON_NOT_FOUND, broadcast_open=OPENED)
+    assert run(relay, *strong_args()) == 0 and fence.read(relay.env, ID).state == "active"
+
+
 def test_request_installs_fence_before_open(relay, capsys):
     assert run(relay, *strong_args("--external-gap", "europa writes records")) == 0
     opened = [c for c in relay.calls() if c["argv"][:2] == ["broadcast", "open"]]

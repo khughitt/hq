@@ -1,0 +1,687 @@
+#!/usr/bin/env python3
+"""strong-hold-relay-smoke: run HQ's strong-hold side against Relay's code and a disposable
+Tasks project, isolated.
+
+    strong-hold-relay-smoke --relay-tree DIR [--tasks BIN]
+    strong-hold-relay-smoke --emit-fixture-verifier OUT --case partial|quiescent|invalidated|released
+
+DIR holds a Relay tree extracted read-only (`git -C <relay> archive <commit> | tar -x -C DIR`)
+with DIR/node_modules/jsonc-parser linked from an installed relay. Everything runs under a
+temporary HOME, XDG_STATE_HOME, XDG_CONFIG_HOME and RELAY_STATE_DIR, with git kept off the
+host's configuration: a `relay serve` started here with broadcast admission on and
+RELAY_HOLD_VERIFIER pointing at a generated verifier, a member process this tool starts, a
+disposable Tasks project, the guard and the `hq quiesce` verbs. The `hq quiesce` verbs run
+through a generated script that is `tools/hq` with the run's temporary qualification files in
+place of the checkout's `local/harnesses/` (the fence pins their identity at request). The
+generated verifier and verify script read the real /proc and a cgroup root this tool controls
+(the member's real cgroup is this tool's own and would always read busy). Every pid it starts is reaped on
+exit, TERM and INT. Checks print `ok` or `FAIL`; exits nonzero on any failure.
+
+--emit-fixture-verifier writes into an empty OUT the HQ state for one case of Relay's
+writer-hold fixture and a FIXTURE-ONLY verifier answering from it, for Relay's joint proof.
+docs/quiet-host.md.
+"""
+import argparse
+import json
+import os
+import shutil
+import signal
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+
+TOOLS = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, TOOLS)
+
+from quiet_host import fence, store, strong_coverage  # noqa: E402
+
+FIXTURE = os.path.join(TOOLS, 'fixtures', 'writer-hold', 'exchange.json')
+CASES = ('partial', 'quiescent', 'invalidated', 'released')
+FIXTURE_DEADLINE = 4_000_000_000_000
+TIMING_CALLS = 50
+TIMING_P95_MS = 500
+QUIET = '''[claude-code]
+version = "smoke"
+mode = "interactive"
+configuration = "smoke"
+covered = true
+gaps = []
+stop_backstop = false
+resident = []
+
+[codex]
+version = "smoke"
+mode = "interactive"
+configuration = "smoke"
+covered = true
+gaps = []
+stop_backstop = false
+resident = []
+'''
+STRONG = ''.join(f'[{h}]\nversion = "smoke"\nmode = "interactive"\nconfiguration = "smoke"\nsustained = true\n'
+                 f'shutdown = true\ngaps = []\n\n' for h in ('claude-code', 'codex'))
+HARNESSES = '[harnesses.claude-code]\ncommand = "claude"\n\n[harnesses.codex]\ncommand = "codex"\n'
+MEMBER_SCRIPT = '''
+import signal, time
+signal.signal(signal.SIGTERM, lambda *_: exit(0))
+while True:
+    time.sleep(1)
+'''
+PARITY = '''
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+const [tree, exchange, dirsJson, deadlineText] = process.argv.slice(2);
+const { validBroadcastObservation } = await import(`${tree}/src/interaction/hold.js`);
+const { applyObservation } = await import(`${tree}/src/serve/broadcast/evidence.js`);
+const cases = Object.fromEntries(JSON.parse(readFileSync(exchange, 'utf8')).cases.map(c => [c.case, c]));
+const dirs = JSON.parse(dirsJson), deadline = Number(deadlineText);
+const ask = (dir, request) => JSON.parse(execFileSync(`${dir}/verifier`, { input: JSON.stringify(request) + '\\n' }));
+const first = cases.partial.reply.request;
+const openedAt = Date.now() - 1000;
+const granted = ask(dirs.partial, { schema: 1, call: 'authorize', id: first.id, revision: 0, host: first.host,
+  issuer: { kind: 'local-user' }, purpose: first.purpose, deadline, scope: first.scope, exemption: null,
+  externalGaps: [] });
+const actor = { kind: 'local-user' };
+let hold = { id: first.id, purpose: first.purpose, scope: first.scope, revision: 1, membershipRevision: 1,
+  configuration: granted.configuration, openedAt, deadline, close: null, acquisitionEnded: false, acquiredAt: null };
+let row = { agentId: first.recipient.agentId, process: first.recipient.process,
+  received: { operationId: randomUUID(), at: openedAt }, decision: { at: openedAt, result: { accepted: true, reason: null } },
+  parked: null, quiescent: null, released: null, observation: null, invalidation: null };
+const results = [{ authorized: granted.authorized }];
+for (const name of ['partial', 'quiescent', 'invalidated', 'released']) {
+  if (name === 'released') {
+    hold = { ...hold, revision: 2, close: { at: Date.now(), revision: 2, reason: 'issuer', actor, operationId: randomUUID() } };
+  }
+  const request = cases[name].reply.request;
+  const reply = ask(dirs[name], request);
+  const now = Date.now();
+  const result = applyObservation({ hold, row, previous: row, actor, operationId: randomUUID(), now, request, reply });
+  row = result.row;
+  results.push({ case: name, valid: validBroadcastObservation(reply.observation), outcome: result.outcome,
+    invalidated: row.invalidation?.result?.observation?.fence ?? null });
+}
+console.log(JSON.stringify(results));
+'''
+
+
+def write(path: str, text: str, mode: int = 0o644) -> None:
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(text)
+    os.chmod(path, mode)
+
+
+def qualification(directory: str) -> strong_coverage.Paths:
+    os.makedirs(directory, exist_ok=True)
+    paths = strong_coverage.Paths(quiet=os.path.join(directory, 'quiet-host-coverage.toml'),
+                                  strong=os.path.join(directory, 'strong-hold-coverage.toml'),
+                                  harnesses=os.path.join(directory, 'harnesses.toml'))
+    write(paths.quiet, QUIET)
+    write(paths.strong, STRONG)
+    write(paths.harnesses, HARNESSES)
+    return paths
+
+
+def paths_literal(paths: strong_coverage.Paths) -> str:
+    return f'Paths(quiet={paths.quiet!r}, strong={paths.strong!r}, harnesses={paths.harnesses!r})'
+
+
+# The fixture-only verifier (--emit-fixture-verifier)
+
+FIXTURE_VERIFIER = '''#!/usr/bin/env -S python3 -S
+# FIXTURE-ONLY: not a verifier for a live Relay. Written by tools/strong-hold-relay-smoke
+# --emit-fixture-verifier for Relay's writer-hold fixture, case {case!r}. It answers from the
+# arranged state under {out!r} and differs from the production launcher in three ways: a fake
+# /proc and cgroup root under that directory; the arranged park evidence's collection time set
+# to each call's time; and, for the fixture id, recipient.process.bootId replaced by the
+# arranged boot id (the original request is echoed in the reply).
+import json, sys, time
+sys.path.insert(0, {tools!r})
+from quiet_host import store, verifier
+from quiet_host.strong_coverage import Paths
+OUT = {out!r}
+FIXTURE_ID, AGENT, BOOT = {fixture_id!r}, {agent!r}, {boot!r}
+ENV = {{'HOME': OUT + '/home', 'XDG_STATE_HOME': OUT + '/state'}}
+PATHS = {paths}
+
+
+def refresh(now):
+    def apply(record):
+        entry = record.strong.get(FIXTURE_ID)
+        if entry and isinstance(entry.get('park'), dict):
+            entry['park']['collectedAt'] = now
+    store.update(ENV, AGENT, apply, now)
+
+
+try:
+    request = json.loads(sys.stdin.read(verifier.IO_LIMIT + 1))
+    now = time.time_ns() // 1_000_000
+    asked = request
+    recipient = request.get('recipient') if isinstance(request, dict) else None
+    if request.get('id') == FIXTURE_ID and isinstance(recipient, dict) and isinstance(recipient.get('process'), dict):
+        asked = json.loads(json.dumps(request))
+        asked['recipient']['process']['bootId'] = BOOT
+        refresh(now)
+    reply = verifier.answer(asked, PATHS, ENV, now, OUT + '/proc', OUT + '/cgroup')
+    reply['request'] = request
+    sys.stdout.write(json.dumps(reply) + '\\n')
+except Exception as error:
+    print(f'fixture verifier: {{type(error).__name__}}: {{error}}', file=sys.stderr)
+    sys.exit(1)
+'''
+
+
+def emit_fixture(out: str, case: str) -> int:
+    if os.path.exists(out) and (not os.path.isdir(out) or os.listdir(out)):
+        print(f'strong-hold-relay-smoke: {out} exists and is not empty; nothing written', file=sys.stderr)
+        return 2
+    with open(FIXTURE, encoding='utf-8') as f:
+        request = {c['case']: c for c in json.load(f)['cases']}[case]['reply']['request']
+    out = os.path.realpath(out)
+    fixture_id, recipient = request['id'], request['recipient']
+    handle = dict(recipient['process'])
+    boot = str(uuid.uuid4())
+    handle['bootId'] = boot
+    for name in ('home', 'state', 'proc/sys/kernel/random', 'cgroup/fixture.scope', f'proc/{handle["pid"]}'):
+        os.makedirs(os.path.join(out, name), exist_ok=True)
+    write(os.path.join(out, 'FIXTURE-ONLY'), 'Fixture-only HQ state and verifier for Relay\'s writer-hold fixture '
+          f'(case {case}). Not a verifier for a live Relay.\n')
+    write(os.path.join(out, 'proc/sys/kernel/hostname'), handle['host'] + '\n')
+    write(os.path.join(out, 'proc/sys/kernel/random/boot_id'), boot + '\n')
+    pid_dir = os.path.join(out, 'proc', str(handle['pid']))
+    write(os.path.join(pid_dir, 'stat'), f'{handle["pid"]} (writer) ' + ' '.join(
+        ['S', '1'] + ['0'] * 17 + [handle['start']] + ['0'] * 30) + '\n')
+    write(os.path.join(pid_dir, 'cmdline'), 'writer\0')
+    write(os.path.join(pid_dir, 'cgroup'), '0::/fixture.scope\n')
+    write(os.path.join(out, 'cgroup/fixture.scope/cgroup.procs'), f'{handle["pid"]}\n')
+    paths = qualification(os.path.join(out, 'qualification'))
+    env = {'HOME': os.path.join(out, 'home'), 'XDG_STATE_HOME': os.path.join(out, 'state')}
+    now = int(time.time() * 1000)
+    proposal = {'purpose': request['purpose'], 'deadline': FIXTURE_DEADLINE, 'scope': request['scope'],
+                'exemption': None, 'externalGaps': []}
+    fence.install(env, fixture_id, proposal, strong_coverage.configuration(paths), now - 1000)
+    fence.activate(env, fixture_id, 1)
+    sealed = case in ('quiescent', 'invalidated')
+
+    def arrange(record):
+        record.process = handle
+        entry = record.strong_entry(fixture_id, now - 1000)
+        entry.update(verifyAt=now - 900, accepted=True, claims=['fix-000001'], current=[],
+                     sealedAt=now - 800 if sealed else None,
+                     park={'disposition': 'all', 'handoff': True, 'missing': None,
+                           'refs': ['tasks: 1 request-linked park(s)'], 'collectedAt': now} if sealed else None)
+    store.update(env, recipient['agentId'], arrange, now)
+    if case == 'invalidated':
+        with open(paths.strong, 'a', encoding='utf-8') as f:
+            f.write('\n# edited after the hold opened\n')
+    if case == 'released':
+        fence.close(env, fixture_id, 2, now)
+    write(os.path.join(out, 'verifier'), FIXTURE_VERIFIER.format(
+        case=case, out=out, tools=TOOLS, fixture_id=fixture_id, agent=recipient['agentId'], boot=boot,
+        paths=paths_literal(paths)), 0o755)
+    print(os.path.join(out, 'verifier'))
+    return 0
+
+
+# The isolated run (--relay-tree)
+
+VERIFIER = '''#!/usr/bin/env -S python3 -S
+# The smoke run's verifier: production answers over the real /proc and the run's cgroup root.
+import os, sys, time
+sys.path.insert(0, {tools!r})
+from quiet_host import verifier
+from quiet_host.strong_coverage import Paths
+from turn_pause.record import jdumps, jloads
+try:
+    raw = sys.stdin.read(verifier.IO_LIMIT + 1)
+    reply = verifier.answer(jloads(raw), {paths}, os.environ, time.time_ns() // 1_000_000, '/proc', {cgroup!r})
+    sys.stdout.write(jdumps(reply) + '\\n')
+except Exception as error:
+    print(f'smoke verifier: {{type(error).__name__}}: {{error}}', file=sys.stderr)
+    sys.exit(1)
+'''
+VERIFY = '''#!/usr/bin/env python3
+# The smoke run's `hq quiesce verify ID`: quiesce_strong.verify over the real /proc and the run's cgroup root.
+import os, sys
+sys.path.insert(0, {tools!r})
+from hq_cli import cli, quiesce, quiesce_strong
+from quiet_host.strong_coverage import Paths
+args = cli.parser().parse_args(['quiesce', 'verify', *sys.argv[1:]])
+env = dict(os.environ)
+sys.exit(quiesce_strong.verify(args, env, quiesce.relay_bin(env), quiesce.now_ms,
+                               lambda reply, lines: quiesce.emit(args, reply, lines), {paths},
+                               proc='/proc', cgroup_root={cgroup!r}))
+'''
+HQ = '''#!/usr/bin/env python3
+# The smoke run's `hq quiesce`: tools/hq with the run's qualification files.
+import os, sys
+sys.path.insert(0, {tools!r})
+from hq_cli import cli, quiesce
+from quiet_host.strong_coverage import Paths
+sys.exit(quiesce.run(cli.parser().parse_args(['quiesce', *sys.argv[1:]]), dict(os.environ), {paths}))
+'''
+
+
+def handle_of(pid: int) -> dict:
+    stat = open(f'/proc/{pid}/stat').read()
+    start = stat[stat.rfind(')') + 2:].split()[19]
+    return {'platform': 'linux', 'host': open('/proc/sys/kernel/hostname').read().strip(),
+            'bootId': open('/proc/sys/kernel/random/boot_id').read().strip(), 'pid': pid, 'start': start}
+
+
+def cgroup_of(pid: int) -> str:
+    for line in open(f'/proc/{pid}/cgroup').read().splitlines():
+        if line.startswith('0::'):
+            return line[3:]
+    raise RuntimeError(f'pid {pid} has no cgroup v2 path')
+
+
+class Smoke:
+    def __init__(self, tree: str, tasks: str):
+        self.tree, self.tasks = os.path.realpath(tree), tasks
+        self.root = tempfile.mkdtemp(prefix='shs-', dir='/tmp')   # Unix socket paths are limited to 108 bytes
+        self.children: list[subprocess.Popen] = []
+        self.detached: list[int] = []
+        self.failures = 0
+        self.report: dict = {'relayTree': self.tree}
+        for name in ('home', 'state', 'config', 'relay', 'run', 'cgroup', 'repo'):
+            os.makedirs(self.path(name), mode=0o700)
+        self.env = {'PATH': os.environ.get('PATH', os.defpath), 'LANG': 'C.UTF-8',
+                    'HOME': self.path('home'), 'XDG_STATE_HOME': self.path('state'),
+                    'XDG_CONFIG_HOME': self.path('config'), 'RELAY_STATE_DIR': self.path('relay'),
+                    'HQ_RELAY': self.path('relay-cli'), 'HQ_TASKS': tasks,
+                    'GIT_CONFIG_GLOBAL': os.devnull, 'GIT_CONFIG_NOSYSTEM': '1',
+                    'GIT_AUTHOR_NAME': 'smoke', 'GIT_AUTHOR_EMAIL': 'smoke@example.invalid',
+                    'GIT_COMMITTER_NAME': 'smoke', 'GIT_COMMITTER_EMAIL': 'smoke@example.invalid'}
+        self.paths = qualification(self.path('qualification'))
+        self.write('relay-cli', f'#!/bin/sh\nexec node {self.tree}/bin/relay.js "$@"\n', 0o755)
+        self.write('verifier', VERIFIER.format(tools=TOOLS, paths=paths_literal(self.paths),
+                                               cgroup=self.path('cgroup')), 0o755)
+        self.write('hq', HQ.format(tools=TOOLS, paths=paths_literal(self.paths)), 0o755)
+        self.write('verify', VERIFY.format(tools=TOOLS, paths=paths_literal(self.paths),
+                                           cgroup=self.path('cgroup')), 0o755)
+
+    def path(self, *parts):
+        return os.path.join(self.root, *parts)
+
+    def write(self, name, text, mode=0o644):
+        write(self.path(name), text, mode)
+
+    def check(self, label, ok, detail=''):
+        print(f'{"ok" if ok else "FAIL"} {label}' + (f': {detail}' if detail and not ok else ''), flush=True)
+        if not ok:
+            self.failures += 1
+        return ok
+
+    def cleanup(self):
+        for group in self.detached:
+            try:
+                os.killpg(group, signal.SIGKILL)
+            except OSError:
+                pass
+        for child in reversed(self.children):
+            if child.poll() is not None:
+                continue
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+                child.wait(5)
+            except (OSError, subprocess.TimeoutExpired):
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        shutil.rmtree(self.root, ignore_errors=True)
+
+    def start(self, argv, env, log):
+        child = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=open(log, 'a'),
+                                 stderr=subprocess.STDOUT, start_new_session=True)
+        self.children.append(child)
+        return child
+
+    def outside(self, argv, timeout=60):
+        """Run argv detached from this process tree, so Relay's CLI resolves the caller as the
+        local user; (rc, stdout, stderr)."""
+        tag = uuid.uuid4().hex
+        out, err, rc, pidfile = (self.path('run', f'{tag}.{k}') for k in ('out', 'err', 'rc', 'pid'))
+        pid = os.fork()
+        if pid == 0:
+            try:
+                os.setsid()
+                if os.fork():
+                    os._exit(0)
+                with open(pidfile, 'w') as f:
+                    f.write(str(os.getpgid(0)))
+                fd_in = os.open(os.devnull, os.O_RDONLY)
+                fd_out = os.open(out, os.O_WRONLY | os.O_CREAT, 0o600)
+                fd_err = os.open(err, os.O_WRONLY | os.O_CREAT, 0o600)
+                os.dup2(fd_in, 0), os.dup2(fd_out, 1), os.dup2(fd_err, 2)
+                code = subprocess.run(argv, env=self.env).returncode
+                with open(rc + '.tmp', 'w') as f:
+                    f.write(str(code))
+                os.replace(rc + '.tmp', rc)
+            finally:
+                os._exit(0)
+        os.waitpid(pid, 0)
+        deadline = time.monotonic() + timeout
+        while not os.path.exists(rc):
+            if time.monotonic() > deadline:
+                if os.path.exists(pidfile):
+                    self.detached.append(int(open(pidfile).read()))
+                return 124, '', 'timed out'
+            time.sleep(0.02)
+        return int(open(rc).read()), open(out).read(), open(err).read()
+
+    def hq(self, *args):
+        return self.outside([sys.executable, self.path('hq'), *args])
+
+    def verify(self, request_id):
+        return self.outside([sys.executable, self.path('verify'), request_id])
+
+    def guard(self, session, event, **payload):
+        body = json.dumps({'session_id': session, 'hook_event_name': event, **payload})
+        out = subprocess.run([os.path.join(TOOLS, 'quiet-host-guard'), '--harness', 'claude-code', event],
+                             input=body, capture_output=True, text=True, env=self.env, timeout=10)
+        return json.loads(out.stdout) if out.stdout.strip() else None
+
+    def tool(self, session, command, call_id):
+        """One Bash call through the guard as the harness sends it: PreToolUse, and PostToolUse
+        when admitted. True when admitted."""
+        output = self.guard(session, 'PreToolUse', tool_name='Bash', tool_input={'command': command},
+                            tool_use_id=call_id)
+        admitted = not (output and output.get('hookSpecificOutput', {}).get('permissionDecision') == 'deny')
+        if admitted:
+            self.guard(session, 'PostToolUse', tool_name='Bash', tool_input={'command': command},
+                       tool_use_id=call_id, tool_response={'stdout': '', 'stderr': '', 'interrupted': False})
+        return admitted
+
+    def run_tasks(self, *args, session=None):
+        env = dict(self.env)
+        if session is not None:
+            env['CLAUDE_CODE_SESSION_ID'] = session
+        out = subprocess.run([self.tasks, *args], cwd=self.path('repo'), env=env, capture_output=True, text=True,
+                             stdin=subprocess.DEVNULL, timeout=60)
+        return out.returncode, out.stdout, out.stderr
+
+    def socket(self, op, **fields):
+        import socket as sockets
+        conn = sockets.socket(sockets.AF_UNIX, sockets.SOCK_STREAM)
+        conn.settimeout(10)
+        conn.connect(self.path('relay', 'serve.sock'))
+        req = str(uuid.uuid4())
+        conn.sendall((json.dumps({'reqId': req, 'op': op, **fields}) + '\n').encode())
+        buffer = b''
+        while True:
+            chunk = conn.recv(65536)
+            if not chunk:
+                raise RuntimeError(f'{op}: connection closed')
+            buffer += chunk
+            while b'\n' in buffer:
+                line, buffer = buffer.split(b'\n', 1)
+                message = json.loads(line)
+                if message.get('reqId') == req:
+                    conn.close()
+                    return message
+
+    def serve(self):
+        env = dict(self.env, RELAY_BROADCAST_ADMISSION='1', RELAY_HOLD_VERIFIER=self.path('verifier'))
+        self.relay = self.start(['node', f'{self.tree}/bin/relay.js', 'serve'], env, self.path('serve.log'))
+        socket_path = self.path('relay', 'serve.sock')
+        deadline = time.monotonic() + 15
+        while not os.path.exists(socket_path) and time.monotonic() < deadline:
+            time.sleep(0.05)
+        return os.path.exists(socket_path)
+
+    def stop_serve(self):
+        os.killpg(self.relay.pid, signal.SIGTERM)
+        self.relay.wait(10)
+        try:
+            os.unlink(self.path('relay', 'serve.sock'))
+        except FileNotFoundError:
+            pass
+
+    def register(self, agents: dict[str, dict]):
+        now = int(time.time() * 1000)
+        rows = {agent: {'id': agent, 'harness': 'claude-code', 'sessionId': agent.split(':', 1)[1],
+                        'scope': 'session', 'process': handle, 'cwd': self.root, 'repoRoot': None, 'remote': None,
+                        'projectKey': self.root, 'project': 'smoke', 'state': 'working', 'updatedAt': now}
+                for agent, handle in agents.items()}
+        self.registry_revision = getattr(self, 'registry_revision', 0) + 1
+        registry = {'schema': 2, 'generation': getattr(self, 'generation', None) or str(uuid.uuid4()),
+                    'revision': self.registry_revision, 'agents': rows}
+        self.generation = registry['generation']
+        path = self.path('relay', 'agents.json')
+        with open(os.open(path + '.tmp', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), 'w') as f:
+            json.dump(registry, f)
+        os.replace(path + '.tmp', path)
+
+    def cgroup_procs(self, path: str, pids) -> None:
+        directory = self.path('cgroup', path.lstrip('/'))
+        os.makedirs(directory, exist_ok=True)
+        write(os.path.join(directory, 'cgroup.procs'), ''.join(f'{pid}\n' for pid in pids))
+
+
+def parity(smoke: Smoke) -> None:
+    """Check 1: the emitted fixture verifier's replies through Relay's own reducers."""
+    dirs = {}
+    for case in CASES:
+        out = smoke.path('fixture', case)
+        with open(os.devnull, 'w') as quiet:
+            saved, sys.stdout = sys.stdout, quiet
+            try:
+                code = emit_fixture(out, case)
+            finally:
+                sys.stdout = saved
+        if not smoke.check(f'fixture verifier emitted ({case})', code == 0):
+            return
+        dirs[case] = out
+    result = subprocess.run(['node', '--input-type=module', '-', smoke.tree, FIXTURE, json.dumps(dirs),
+                             str(FIXTURE_DEADLINE)], input=PARITY, capture_output=True, text=True, timeout=120,
+                            env={'PATH': smoke.env['PATH'], 'HOME': smoke.env['HOME']})
+    try:
+        granted, *steps = json.loads(result.stdout)
+    except ValueError:
+        smoke.check('fixture parity through Relay\'s reducers', False, result.stdout + result.stderr)
+        return
+    smoke.report['parity'] = steps
+    expected = [('partial', 'entry-fenced'), ('quiescent', 'quiescent'), ('invalidated', 'incomplete'),
+                ('released', 'released')]
+    smoke.check('fixture authorize (partial) grants the hold', granted.get('authorized') is True, str(granted))
+    for (case, outcome), step in zip(expected, steps):
+        ok = step['valid'] and step['outcome'] == outcome
+        if case == 'invalidated':
+            ok = ok and step['invalidated'] == 'lost'
+        smoke.check(f'fixture {case}: valid, {outcome}' + (', invalidation carries fence lost'
+                                                          if case == 'invalidated' else ''), ok, json.dumps(step))
+
+
+def binding_check(smoke: Smoke) -> bool:
+    """Plan Binding: the isolated Tasks registry is empty before the disposable project is made,
+    and the project's records lie inside the run's directory after."""
+    inside = all(os.path.realpath(smoke.env[k]).startswith(os.path.realpath(smoke.root) + os.sep)
+                 for k in ('HOME', 'XDG_CONFIG_HOME', 'XDG_STATE_HOME'))
+    rc, out, err = smoke.run_tasks('projects')
+    try:
+        empty = rc == 0 and json.loads(out).get('projects') == []
+    except ValueError:
+        empty = False
+    if not smoke.check('binding: HOME and XDG dirs are the run\'s and Tasks lists no project', inside and empty,
+                       f'rc {rc}: {out[:300]} {err[:300]}'):
+        return False
+    git = {k: smoke.env[k] for k in smoke.env}
+    for argv in (['git', 'init', '-q', '-b', 'main'], ['git', 'commit', '-q', '--allow-empty', '-m', 'smoke']):
+        subprocess.run(argv, cwd=smoke.path('repo'), env=git, check=True, capture_output=True, timeout=30)
+    top = subprocess.run(['git', 'rev-parse', '--show-toplevel', '--absolute-git-dir'], cwd=smoke.path('repo'),
+                         env=git, capture_output=True, text=True, timeout=30).stdout.split()
+    repo = os.path.realpath(smoke.path('repo'))
+    if not smoke.check('binding: the fixture repository is the run\'s own',
+                       [os.path.realpath(p) for p in top] == [repo, os.path.join(repo, '.git')], str(top)):
+        return False
+    rc, out, err = smoke.run_tasks('init', '--prefix', 'smk')
+    rc2, where, err2 = smoke.run_tasks('where')
+    try:
+        records = json.loads(where)['project']['records']
+    except (ValueError, KeyError, TypeError):
+        records = ''
+    return smoke.check('binding: the disposable project\'s records lie inside the run',
+                       rc == 0 and os.path.realpath(records).startswith(os.path.realpath(smoke.root) + os.sep),
+                       f'{out} {err} {where} {err2}')
+
+
+def strong_entry(smoke: Smoke, agent: str, request_id: str):
+    record = store.read_binding(smoke.env, agent)
+    return (record.strong.get(request_id) if record is not None else None) or {}
+
+
+def lifecycle(smoke: Smoke) -> None:
+    """Checks 2-6 against the live `relay serve`."""
+    session = str(uuid.uuid4())
+    member_id = f'claude-code:{session}'
+    member = smoke.start([sys.executable, '-c', MEMBER_SCRIPT], smoke.env, smoke.path('member.log'))
+    time.sleep(0.3)
+    handle = handle_of(member.pid)
+    scope = cgroup_of(member.pid)
+    smoke.cgroup_procs(scope, [member.pid])
+    smoke.register({member_id: handle})
+    if not smoke.check('relay serve listening', smoke.serve(), open(smoke.path('serve.log')).read()[-2000:]):
+        return
+    if not binding_check(smoke):
+        return
+    rc, out, err = smoke.run_tasks('add', 'smoke: strong-hold closeout')
+    task = json.loads(out)['id'] if rc == 0 else None
+    rc, out, err = smoke.run_tasks('start', task, session=session)
+    smoke.check('member claims the disposable task (native Claude session)', rc == 0, out + err)
+
+    request_id = str(uuid.uuid4())
+    rc, out, err = smoke.hq('request', '--id', request_id, '--purpose', 'shared-subsystem', '--scope', 'records',
+                            '--reason', 'strong-hold smoke', '--deadline', '10m')
+    if not smoke.check('2 request opens the hold with the fence installed', rc == 0 and 'fence installed' in out,
+                       out + err):
+        return
+    smoke.check('2 guard refuses the member\'s Bash', not smoke.tool(session, 'pytest -q', 'a1'))
+    actor = {'agentId': member_id, 'process': handle}
+    receipt = str(uuid.uuid4())
+    got = smoke.socket('broadcast.received', actor=actor, id=request_id, revision=1, operationId=receipt)
+    decided = smoke.socket('broadcast.decide', actor=actor, id=request_id, revision=1, operationId=str(uuid.uuid4()),
+                           receiptId=receipt, reason=None, decision='accept')
+    smoke.check('2 member receives and accepts on the socket', got.get('ok') is not False and
+                decided.get('ok') is not False, f'{got} {decided}')
+    smoke.check('2 guard admits the member\'s hq quiesce verify (verifyAt set)',
+                smoke.tool(session, f'hq quiesce verify {request_id}', 'a2')
+                and strong_entry(smoke, member_id, request_id).get('verifyAt') is not None)
+    rc, out, err = smoke.verify(request_id)
+    entry = strong_entry(smoke, member_id, request_id)
+    smoke.check('2 local verify records the claimed task', task in (entry.get('claims') or []) and
+                task in (entry.get('current') or []), f'rc {rc}: {entry} {out} {err}')
+    next_step = f'rerun the smoke closeout step hold:{request_id}'
+    smoke.check('2 guard admits the request-linked park', smoke.tool(session, f"tasks park {task} '{next_step}'",
+                                                                      'a3'))
+    rc, out, err = smoke.run_tasks('park', task, next_step, session=session)
+    smoke.check('2 the park is written', rc == 0, out + err)
+
+    smoke.stop_serve()
+    smoke.check('3 with Relay stopped the guard still refuses a covered write',
+                not smoke.tool(session, 'make build', 'a4'))
+    smoke.check('3 relay serve restarts', smoke.serve(), open(smoke.path('serve.log')).read()[-2000:])
+
+    busy = smoke.start(['sleep', '900'], smoke.env, smoke.path('busy.log'))
+    smoke.cgroup_procs(scope, [member.pid, busy.pid])
+    rc, out, err = smoke.verify(request_id)
+    entry = strong_entry(smoke, member_id, request_id)
+    smoke.check('2 a busy pid in the member\'s cgroup prevents the seal',
+                entry.get('sealedAt') is None and (entry.get('park') or {}).get('disposition') == 'all',
+                f'rc {rc}: {entry} {out} {err}')
+    smoke.cgroup_procs(scope, [member.pid])
+    rc, out, err = smoke.verify(request_id)
+    entry = strong_entry(smoke, member_id, request_id)
+    smoke.check('2 drained, a second verify seals the binding', entry.get('sealedAt') is not None,
+                f'rc {rc}: {entry} {out} {err}')
+    smoke.check('3 after the restart verify reaches all-held', rc == 0 and 'verdict: all-held' in out,
+                f'rc {rc}: {out} {err}')
+    rc, out, err = smoke.hq('status', request_id, '--json')
+    view = json.loads(out) if rc == 0 else {}
+    smoke.check('2 status reads all-held', view.get('verdict') == 'all-held', f'rc {rc}: {out[:600]} {err}')
+
+    timing(smoke, request_id, member_id, handle)
+
+    joiner_session = str(uuid.uuid4())
+    joiner_id = f'claude-code:{joiner_session}'
+    joiner = smoke.start([sys.executable, '-c', MEMBER_SCRIPT], smoke.env, smoke.path('joiner.log'))
+    time.sleep(0.3)
+    smoke.register({member_id: handle, joiner_id: handle_of(joiner.pid)})
+    smoke.check('4 the entrant\'s first call is refused', not smoke.tool(joiner_session, 'pytest -q', 'j1'))
+    rc, out, err = smoke.hq('status', request_id, '--json')
+    view = json.loads(out) if rc == 0 else {}
+    rows = [row.get('agentId') for row in view.get('rows') or []]
+    smoke.check('4 entrant registered: a new row, no late joiners, verdict incomplete',
+                joiner_id in rows and view.get('lateJoiners') == [] and view.get('verdict') == 'incomplete',
+                f'rc {rc}: {out[:800]} {err}')
+
+    rc, out, err = smoke.hq('release', request_id)
+    smoke.check('5 release closes and every row reads released', rc == 0 and 'task parks remain' in out,
+                f'rc {rc}: {out} {err}')
+    smoke.check('5 the guard admits after release', smoke.tool(session, 'pytest -q', 'a5'))
+    rc, out, err = smoke.run_tasks('list', '--parked', '--json')
+    parked = [t.get('id') for t in (json.loads(out).get('tasks') or [])] if rc == 0 else []
+    smoke.check('5 the disposable task is still parked', task in parked, out + err)
+
+
+def timing(smoke: Smoke, request_id: str, member_id: str, handle: dict) -> None:
+    """Check 6: the verifier's wall time over 50 observe calls for the sealed member."""
+    frame = {'schema': 1, 'call': 'observe', 'id': request_id, 'revision': 1, 'host': handle['host'],
+             'purpose': 'shared-subsystem', 'scope': 'records', 'configuration': 'smoke', 'membershipRevision': 1,
+             'recipient': {'agentId': member_id, 'process': handle}, 'permitted': 'acquire'}
+    times, bad = [], 0
+    for _ in range(TIMING_CALLS):
+        started = time.perf_counter()
+        out = subprocess.run([smoke.path('verifier')], input=json.dumps(frame), capture_output=True, text=True,
+                             env=smoke.env, timeout=10)
+        times.append((time.perf_counter() - started) * 1000)
+        if out.returncode != 0:
+            bad += 1
+    times.sort()
+    stats = {'p50': round(statistics.median(times), 1), 'p95': round(times[int(len(times) * 0.95) - 1], 1),
+             'max': round(times[-1], 1)}
+    smoke.report['observeMs'] = stats
+    smoke.check(f'6 {TIMING_CALLS} observe calls: p50 {stats["p50"]} ms, p95 {stats["p95"]} ms, max {stats["max"]} ms '
+                f'(p95 bound {TIMING_P95_MS} ms)', bad == 0 and stats['p95'] <= TIMING_P95_MS, f'{bad} failed')
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
+    parser.add_argument('--relay-tree')
+    parser.add_argument('--tasks', default=shutil.which('tasks'))
+    parser.add_argument('--emit-fixture-verifier', metavar='OUT')
+    parser.add_argument('--case', choices=CASES)
+    args = parser.parse_args()
+    if args.emit_fixture_verifier:
+        if args.case is None:
+            parser.error('--emit-fixture-verifier needs --case')
+        return emit_fixture(args.emit_fixture_verifier, args.case)
+    if not args.relay_tree or not os.path.isfile(os.path.join(args.relay_tree, 'bin', 'relay.js')):
+        parser.error('--relay-tree must hold bin/relay.js')
+    if not args.tasks:
+        parser.error('no tasks binary on PATH; pass --tasks')
+    smoke = Smoke(args.relay_tree, os.path.realpath(args.tasks))
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: sys.exit(130))
+    try:
+        parity(smoke)
+        lifecycle(smoke)
+    finally:
+        if smoke.failures:
+            for log in ('serve.log', 'member.log'):
+                if os.path.exists(smoke.path(log)):
+                    print(f'--- {log} (tail)\n' + open(smoke.path(log)).read()[-3000:], file=sys.stderr)
+        smoke.cleanup()
+    tasks_version = subprocess.run([args.tasks, '--version'], capture_output=True, text=True).stdout.strip()
+    smoke.report['tasks'] = tasks_version
+    print(json.dumps(smoke.report), flush=True)
+    print(f'{smoke.failures} failed check(s)')
+    return 1 if smoke.failures else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
