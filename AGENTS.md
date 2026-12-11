@@ -89,11 +89,12 @@ The generated global Projects block is checked by lore.
 - `tools/session-archive` and `systemd/user/`: transcript capture and pruning.
 - `tools/hq` (`tools/hq_cli/`, flags in `tools/hq.toml`): `hq sessions` lists and resumes
   sessions across homes (docs/sessions.md); `hq usage` shows plan quota (docs/usage.md);
-  `hq quiesce` requests, waits on and releases a quiet-host hold (docs/quiet-host.md).
-- `tools/quiet_host/`, `tools/quiet-host-guard`, `tools/quiet-host-verifier` and
-  `examples/harnesses/quiet-host-coverage.toml`: HQ's side of Relay's quiet-host hold,
-  implemented but not wired (docs/quiet-host.md). `tools/quiet-host-relay-smoke` runs it
-  against an extracted Relay tree in a temporary state directory.
+  `hq quiesce` requests, verifies and releases quiet-host and strong holds (docs/quiet-host.md).
+- `tools/quiet_host/`, `tools/quiet-host-guard`, `tools/quiet-host-verifier`,
+  `examples/harnesses/quiet-host-coverage.toml` and `strong-hold-coverage.toml`: HQ's side
+  of Relay's quiet-host and strong holds, implemented but not wired (docs/quiet-host.md).
+  `tools/quiet-host-relay-smoke` and `tools/strong-hold-relay-smoke` run it against an
+  extracted Relay tree in a temporary state directory.
 - `docs/`: current typed references and runbooks; historical sources and new working
   documents live in the private records directory (`tasks where`). `tools/ops-docs` and `tools/ops-check` are vendored from ops.
 
