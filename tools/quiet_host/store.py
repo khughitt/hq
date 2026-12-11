@@ -9,13 +9,17 @@ import time
 
 from turn_pause.record import jdumps, jloads
 
-__all__ = ['BINDING_LIMIT', 'Binding', 'IN_FLIGHT_LIMIT', 'REASON_LIMIT', 'REQUEST_LIMIT', 'StoreFull',
-           'binding_key', 'binding_path', 'quiesce_dir', 'read_binding', 'read_reason', 'save_reason', 'update']
+__all__ = ['BINDING_LIMIT', 'Binding', 'CLAIM_LIMIT', 'IN_FLIGHT_LIMIT', 'REASON_LIMIT', 'REQUEST_LIMIT',
+           'STRONG_LIMIT', 'StoreFull',
+           'agent_ids', 'binding_key', 'binding_path', 'quiesce_dir', 'read_binding', 'read_reason', 'save_reason',
+           'update']
 
 REASON_LIMIT = 64
 BINDING_LIMIT = 256
 IN_FLIGHT_LIMIT = 64
 REQUEST_LIMIT = 8
+STRONG_LIMIT = 16
+CLAIM_LIMIT = 32
 IDLE_PRUNE_S = 7 * 86400
 SCHEMA = 1
 _UNSAFE = re.compile(r'[^A-Za-z0-9._-]')
@@ -98,13 +102,15 @@ def binding_key(harness: str, payload: dict) -> str:
 _FIELDS = {
     'agentId': None, 'process': None, 'revision': 1, 'inFlight': dict, 'overflow': False, 'lastLookup': None,
     'requests': dict, 'lastPromptAt': None, 'lastActivityAt': None, 'waitInTurn': False, 'lastStopAt': None,
-    'stopWithWait': False,
+    'stopWithWait': False, 'strong': dict,
 }
 
 
 class Binding:
-    """One binding incarnation's guard evidence (schema 1). `requests` maps a request id to
-    {seen, refused, discharged, promptAfter, unknownPrompt, continued}."""
+    """One binding incarnation's guard evidence (schema 1). `requests` maps a quiet-host
+    request id to {seen, refused, discharged, promptAfter, unknownPrompt, continued};
+    `strong` maps a strong-hold request id to {seen, events, entered, refused, verifyAt,
+    claims, current, accepted, park, sealedAt} (docs/quiet-host.md)."""
     __slots__ = tuple(_FIELDS)
 
     def __init__(self, **values):
@@ -126,6 +132,36 @@ class Binding:
         fresh = Binding(agentId=self.agentId, process=process, revision=self.revision)
         for name in _FIELDS:
             setattr(self, name, getattr(fresh, name))
+
+    def rebind(self, process) -> None:
+        """A registry handle that differs from the recorded one starts a new incarnation."""
+        if process is not None and process != self.process:
+            self.reset(process)
+
+    def note_lookup(self, result, now_ms: int) -> None:
+        """Record a quiet-host lookup's state and obligations; discharge refused requests it
+        no longer names."""
+        self.lastLookup = result.state
+        if result.state != 'known':
+            return
+        named = {request_id for request_id, _ in result.obligations}
+        for request_id in sorted(named):
+            self.request(request_id, now_ms)
+        for request_id, entry in self.requests.items():
+            if entry['refused'] is not None and entry['discharged'] is None and request_id not in named:
+                entry['discharged'] = now_ms
+
+    def strong_entry(self, request_id: str, now_ms: int) -> dict:
+        """This incarnation's evidence under one strong hold, created as seen now; the
+        oldest-seen drops at STRONG_LIMIT."""
+        entry = self.strong.get(request_id)
+        if entry is None:
+            if len(self.strong) >= STRONG_LIMIT:
+                del self.strong[min(self.strong, key=lambda k: self.strong[k]['seen'])]
+            entry = {'seen': now_ms, 'events': 0, 'entered': None, 'refused': None, 'verifyAt': None,
+                     'claims': [], 'current': [], 'accepted': False, 'park': None, 'sealedAt': None}
+            self.strong[request_id] = entry
+        return entry
 
     def request(self, request_id: str, now_ms: int) -> dict:
         """The record of one request, created as seen now; the oldest-seen drops at the bound."""
@@ -164,6 +200,26 @@ def read_binding(env, key: str) -> Binding | None:
             return Binding.from_json(jloads(handle.read()))
     except (OSError, ValueError, TypeError):
         return None
+
+
+def agent_ids(env) -> tuple[str, ...]:
+    """The agentId of every readable binding record, sorted."""
+    try:
+        names = os.listdir(_bindings_dir(env))
+    except OSError:
+        return ()
+    found = set()
+    for name in names:
+        if not name.endswith('.json'):
+            continue
+        try:
+            with open(os.path.join(_bindings_dir(env), name), encoding='utf-8') as handle:
+                agent = Binding.from_json(jloads(handle.read())).agentId
+        except (OSError, ValueError, TypeError):
+            continue
+        if isinstance(agent, str):
+            found.add(agent)
+    return tuple(sorted(found))
 
 
 def update(env, key: str, fn, now_ms: int) -> Binding | None:

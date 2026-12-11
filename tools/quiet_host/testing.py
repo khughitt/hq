@@ -19,13 +19,15 @@ class FakeRelay:
     """A Unix-socket server answering `quiet-host.lookup` per `mode`.
 
     modes: 'answer' (obligations), 'unknown-op', 'silent', 'mismatch', 'oversize', 'push-first'.
-    `obligations` is a list of (id, expiresAt). `on_answer(request)` runs before each reply."""
+    `obligations` is a list of (id, expiresAt). `on_answer(request)` runs before each reply.
+    `broadcast.enter` is answered per `enter_mode`: 'ok' (registered), 'refuse' or 'silent'."""
 
     def __init__(self, state_dir: str):
         self.state_dir = state_dir
         self.path = os.path.join(state_dir, 'serve.sock')
         self.mode = 'answer'
         self.obligations: list[tuple[str, int]] = []
+        self.enter_mode = 'ok'
         self.requests: list[dict] = []
         self.on_answer = None
         self._server: socket.socket | None = None
@@ -76,6 +78,15 @@ class FakeRelay:
             if self.on_answer:
                 self.on_answer(request)
             rid = request.get('reqId')
+            if request.get('op') == 'broadcast.enter':
+                if self.enter_mode == 'silent':
+                    time.sleep(0.5)
+                    return
+                reply = ({'reqId': rid, 'ok': True, 'id': request.get('id'), 'registered': True,
+                          'membershipRevision': 2, 'acquisitionEnded': False} if self.enter_mode == 'ok' else
+                         {'reqId': rid, 'ok': False, 'error': {'code': 'STALE_HOLD', 'message': 'stale'}})
+                conn.sendall(json.dumps(reply).encode() + b'\n')
+                return
             if self.mode == 'silent':
                 time.sleep(0.5)
                 return
@@ -111,6 +122,15 @@ class World:
         with open(os.path.join(self.env['RELAY_STATE_DIR'], 'agents.json'), 'w') as f:
             json.dump({'schema': 2, 'generation': U, 'revision': len(self.agents), 'agents': self.agents}, f)
 
+    def install_fence(self, request_id: str = U, state: str = 'active', exemption=None,
+                      purpose: str = 'shared-subsystem', scope: str = 'records', configuration: str = 'strong:test'):
+        """A strong-hold fence as `hq quiesce request` leaves it."""
+        from . import fence
+        proposal = {'purpose': purpose, 'deadline': 4_000_000_000_000, 'scope': scope, 'exemption': exemption,
+                    'externalGaps': []}
+        installed = fence.install(self.env, request_id, proposal, configuration, 1_800_000_000_000)
+        return fence.activate(self.env, request_id, 1) if state == 'active' else installed
+
     def close(self):
         self.relay.stop()
         shutil.rmtree(self.root, ignore_errors=True)
@@ -140,9 +160,13 @@ class FakeProc:
         with open(os.path.join(root, 'sys', 'kernel', 'random', 'boot_id'), 'w') as f:
             f.write(boot + '\n')
 
-    def add(self, pid: int, ppid: int, argv: list[str], start: str = '1000', state: str = 'S') -> dict:
+    def add(self, pid: int, ppid: int, argv: list[str], start: str = '1000', state: str = 'S',
+            cgroup: str | None = None) -> dict:
         directory = os.path.join(self.root, str(pid))
         os.makedirs(directory, exist_ok=True)
+        if cgroup is not None:
+            with open(os.path.join(directory, 'cgroup'), 'w') as f:
+                f.write(f'0::{cgroup}\n')
         comm = os.path.basename(argv[0])[:15] if argv else 'x'
         fields = [state, str(ppid)] + ['0'] * 17 + [start] + ['0'] * 30
         with open(os.path.join(directory, 'stat'), 'w') as f:
@@ -153,3 +177,72 @@ class FakeProc:
 
     def remove(self, pid: int) -> None:
         shutil.rmtree(os.path.join(self.root, str(pid)))
+
+
+QUIET_COVERAGE = '''
+[claude-code]
+version = "2.1.0"
+mode = "interactive"
+configuration = "hq-route-1"
+covered = true
+gaps = []
+stop_backstop = false
+resident = ["mcp-server"]
+
+[codex]
+version = "0.166.0"
+mode = "interactive"
+configuration = "hq-route-1"
+covered = true
+gaps = []
+stop_backstop = false
+resident = []
+'''
+
+
+def strong_text(harnesses=('claude-code', 'codex'), sustained=False, shutdown=False, gaps=None) -> str:
+    """A strong qualification file: every named harness with the same flags."""
+    if gaps is None:
+        gaps = [] if sustained else ['no qualified strong-hold route']
+    listed = ', '.join(json.dumps(g) for g in gaps)
+    return ''.join(f'[{h}]\nversion = "1"\nmode = "interactive"\nconfiguration = "strong-route-1"\n'
+                   f'sustained = {str(sustained).lower()}\nshutdown = {str(shutdown).lower()}\ngaps = [{listed}]\n\n'
+                   for h in harnesses)
+
+
+def strong_paths(directory: str, harnesses=('claude-code', 'codex'), quiet: str = QUIET_COVERAGE, **strong):
+    """Qualification files and a harnesses.toml under `directory`; the strong file from strong_text."""
+    from .strong_coverage import Paths
+    os.makedirs(directory, exist_ok=True)
+    paths = Paths(quiet=os.path.join(directory, 'quiet-host-coverage.toml'),
+                  strong=os.path.join(directory, 'strong-hold-coverage.toml'),
+                  harnesses=os.path.join(directory, 'harnesses.toml'))
+    with open(paths.quiet, 'w') as f:
+        f.write(quiet)
+    with open(paths.strong, 'w') as f:
+        f.write(strong_text(harnesses, **strong))
+    with open(paths.harnesses, 'w') as f:
+        f.write(''.join(f'[harnesses.{h}]\ncommand = "{h}"\n\n' for h in harnesses))
+    return paths
+
+
+def with_boot(request: dict, boot_id: str) -> dict:
+    """A copy of a verifier request with `recipient.process.bootId` replaced: Relay's fixture
+    handles carry no boot identity, which this host's /proc evidence needs."""
+    copy = json.loads(json.dumps(request))
+    copy['recipient']['process']['bootId'] = boot_id
+    return copy
+
+
+class FakeCgroup:
+    """A cgroup v2 tree: `cgroup.procs` per cgroup path."""
+
+    def __init__(self, root: str):
+        self.root = root
+        os.makedirs(root, exist_ok=True)
+
+    def set(self, path: str, pids) -> None:
+        directory = os.path.join(self.root, path.lstrip('/'))
+        os.makedirs(directory, exist_ok=True)
+        with open(os.path.join(directory, 'cgroup.procs'), 'w') as f:
+            f.write(''.join(f'{pid}\n' for pid in pids))

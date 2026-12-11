@@ -5,7 +5,7 @@ import tomllib
 
 from turn_pause.record import Frozen
 
-__all__ = ['CoverageError', 'Entry', 'load']
+__all__ = ['CoverageError', 'Entry', 'load', 'read_toml', 'text']
 
 FILE_LIMIT = 64 * 1024
 TEXT_LIMIT = 256
@@ -26,13 +26,14 @@ class Entry(Frozen):
                            'resident')
 
 
-def _text(value, where: str) -> str:
+def text(value, where: str) -> str:
     if not isinstance(value, str) or not value or _CONTROL.search(value) or len(value.encode()) > TEXT_LIMIT:
         raise CoverageError(f'{where} must be 1-{TEXT_LIMIT} bytes of text without control characters')
     return value
 
 
-def load(path: str) -> dict[str, Entry]:
+def read_toml(path: str) -> dict:
+    """A bounded qualification file, parsed; CoverageError when missing or invalid."""
     try:
         with open(path, 'rb') as handle:
             raw = handle.read(FILE_LIMIT + 1)
@@ -41,9 +42,13 @@ def load(path: str) -> dict[str, Entry]:
     if len(raw) > FILE_LIMIT:
         raise CoverageError(f'{path}: over {FILE_LIMIT} bytes')
     try:
-        data = tomllib.loads(raw.decode('utf-8'))
+        return tomllib.loads(raw.decode('utf-8'))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise CoverageError(f'{path}: {error}') from None
+
+
+def load(path: str) -> dict[str, Entry]:
+    data = read_toml(path)
     if not data:
         raise CoverageError(f'{path}: names no harness')
     if len(data) > HARNESS_LIMIT:
@@ -51,7 +56,7 @@ def load(path: str) -> dict[str, Entry]:
     entries = {}
     for harness, table in data.items():
         where = f'{path}: [{harness}]'
-        _text(harness, where)
+        text(harness, where)
         if not isinstance(table, dict) or set(table) != _KEYS:
             raise CoverageError(f'{where} must have exactly {sorted(_KEYS)}')
         for key in ('covered', 'stop_backstop'):
@@ -64,10 +69,10 @@ def load(path: str) -> dict[str, Entry]:
             raise CoverageError(f'{where} resident must be a list of at most {RESIDENT_LIMIT}')
         for pattern in resident:
             try:
-                re.compile(_text(pattern, f'{where} resident'))
+                re.compile(text(pattern, f'{where} resident'))
             except re.error as error:
                 raise CoverageError(f'{where} resident {pattern!r}: {error}') from None
-        entries[harness] = Entry(harness=harness, **{k: _text(table[k], f'{where} {k}') for k in _TEXT_KEYS},
-                                 covered=table['covered'], gaps=tuple(_text(g, f'{where} gaps') for g in gaps),
+        entries[harness] = Entry(harness=harness, **{k: text(table[k], f'{where} {k}') for k in _TEXT_KEYS},
+                                 covered=table['covered'], gaps=tuple(text(g, f'{where} gaps') for g in gaps),
                                  stop_backstop=table['stop_backstop'], resident=tuple(resident))
     return entries

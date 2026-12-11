@@ -13,7 +13,7 @@ _FORMS = {
     ('hq', 'quiesce'): {
         'wait': ({'--slice', '--attachment-id'}, {'--json'}),
         'status': (set(), {'--json'}),
-        'verify': (set(), {'--json'}),
+        'verify': ({'--operation-id'}, {'--json'}),
         'release': ({'--operation-id'}, {'--json'}),
         'extend': ({'--revision', '--expires', '--operation-id'}, {'--json'}),
     },
@@ -26,7 +26,20 @@ _FORMS = {
         'extend': ({'--revision', '--expires-at', '--operation-id'}, set()),
         'watch': (set(), set()),
     },
+    # Relay's own recipient and issuer commands for strong holds (plan ruling 18).
+    ('relay', 'broadcast'): {
+        'lookup': (set(), set()),
+        'read': (set(), set()),
+        'status': (set(), set()),
+        'received': ({'--revision', '--operation-id'}, set()),
+        'accept': ({'--revision', '--operation-id', '--receipt-id'}, set()),
+        'decline': ({'--revision', '--operation-id', '--receipt-id', '--reason'}, set()),
+        'check': ({'--revision', '--operation-id'}, set()),
+        'close': ({'--revision', '--operation-id'}, set()),
+    },
 }
+# Verbs that name no request id.
+_ID_LESS = frozenset({('relay', 'broadcast', 'lookup')})
 # Verbs admitted under a hold only for a request the binding is held under.
 _OWN_REQUEST = frozenset({'wait', 'received', 'check'})
 # Waits on the harness's own children: probed hook names (hook-tool-names, codex 0.166.0);
@@ -36,15 +49,19 @@ _CONTROL_TOOLS = {'codex': frozenset({'collaborationwait_agent', 'clocksleep'}),
 _SHELL_TOOLS = {'claude-code': frozenset({'Bash'}), 'codex': frozenset({'Bash'})}
 
 
-# kind 'hold' | 'control' | 'competing'; verb and request_id for a hold command.
-Call = namedtuple('Call', 'kind verb request_id', defaults=(None, None))
+# kind 'hold' | 'control' | 'competing'; for a hold command its verb, request id and family
+# ('hq quiesce', 'relay quiet-host' or 'relay broadcast').
+Call = namedtuple('Call', 'kind verb request_id family', defaults=(None, None, None))
 
 
 COMPETING = Call('competing')
 
 
-def hold_command(argv: list[str]) -> tuple[str, str] | None:
-    """(verb, request UUID) when argv is exactly a hold-command form, else None."""
+def hold_command(argv: list[str]) -> tuple[str, str | None] | None:
+    """(verb, request UUID) when argv is exactly a hold-command form, else None; the
+    id-less `relay broadcast lookup` gives (verb, None)."""
+    if tuple(argv[:3]) in _ID_LESS:
+        return (argv[2], None) if len(argv) == 3 else None
     if len(argv) < 4:
         return None
     verbs = _FORMS.get((argv[0], argv[1]))
@@ -81,7 +98,7 @@ def classify(harness: str, tool: str, tool_input: dict) -> Call:
         argv = _command_argv(tool_input)
         form = hold_command(argv) if argv else None
         if form:
-            return Call('hold', form[0], form[1])
+            return Call('hold', form[0], form[1], f'{argv[0]} {argv[1]}')
     return COMPETING
 
 

@@ -1,9 +1,12 @@
 """The quiet-host guard: one native hook call in, at most one JSON object out.
 
 Before each competing start it asks Relay afresh (`quiet-host.lookup`) and refuses only on
-a positive answer; no positive answer is ever cached. Everything else, a crash included,
-allows the call. It records the evidence the verifier reads (store.Binding) and never
-writes Tasks or signals a process. docs/quiet-host.md; plan rulings 5, 9 and 10."""
+a positive answer; no positive answer is ever cached. Under a strong-hold fence (a local
+file, strong_guard) every covered write is refused without asking Relay, and while a
+pending or active fence file exists a crash on PreToolUse refuses the call. Otherwise
+anything it cannot judge, a crash included, allows the call. It records the evidence the
+verifier reads (store.Binding) and never writes Tasks or signals a process.
+docs/quiet-host.md; plan rulings 5, 9 and 10."""
 import os
 import sys
 import time
@@ -12,7 +15,7 @@ from turn_pause import adapters
 from turn_pause.prompt import is_genuine
 from turn_pause.record import jdumps, jloads
 
-from . import control, relay_socket, store, text
+from . import control, fence, relay_socket, store, strong_guard, text
 
 __all__ = ['handle', 'main', 'now_ms']
 
@@ -23,6 +26,8 @@ PAYLOAD_LIMIT = 1024 * 1024
 TOOLS_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 COVERAGE_PATH = os.path.join(os.path.dirname(TOOLS_DIR), 'local', 'harnesses', 'quiet-host-coverage.toml')
 PROC = '/proc'
+# `hq quiesce` verbs that serve a strong hold (status, receipt and verification).
+STRONG_HQ_VERBS = frozenset({'verify', 'status', 'release'})
 
 
 def now_ms() -> int:
@@ -52,10 +57,24 @@ def main(argv: list[str], stdin=None, stdout=None, stderr=None, env=os.environ) 
         if output is not None:
             stdout.write(jdumps(output) + '\n')
             stdout.flush()
-    except BaseException as error:  # fail open: the call proceeds
+    except BaseException as error:  # fail open, unless a strong fence file exists
         message = f'{type(error).__name__}: {error}'.replace('\n', ' ')
         print(f'quiet-host-guard: {event}: {message}', file=stderr)
+        if event == 'PreToolUse' and _fence_present(env):
+            stdout.write(jdumps(_deny(text.FENCE_UNREADABLE)) + '\n')
+            stdout.flush()
     return 0
+
+
+def _fence_present(env) -> bool:
+    """Whether a pending or active fence file exists (fail closed). A session environment
+    that names no state directory has no fence location (plan ruling 20)."""
+    try:
+        return fence.any_file(env)
+    except KeyError:
+        return False
+    except BaseException:
+        return True
 
 
 def _context(event: str, body: str) -> dict:
@@ -65,27 +84,6 @@ def _context(event: str, body: str) -> dict:
 def _deny(reason: str) -> dict:
     return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                                    'permissionDecisionReason': reason}}
-
-
-def _bind(record: store.Binding, key: str, env) -> None:
-    """Ruling 9: the incarnation is the registry row's process handle, re-read on every
-    event: a SessionStart can run before Relay's own hook rewrites the row."""
-    process = relay_socket.registry_process(key, env)
-    if process is not None and process != record.process:
-        record.reset(process)
-
-
-def _note_lookup(record: store.Binding, result, now: int) -> None:
-    """Record the lookup's state and obligations; discharge refused requests it no longer names."""
-    record.lastLookup = result.state
-    if result.state != 'known':
-        return
-    named = {request_id for request_id, _ in result.obligations}
-    for request_id in sorted(named):
-        record.request(request_id, now)
-    for request_id, entry in record.requests.items():
-        if entry['refused'] is not None and entry['discharged'] is None and request_id not in named:
-            entry['discharged'] = now
 
 
 def _latch(record: store.Binding, now: int) -> None:
@@ -100,9 +98,14 @@ def _earliest(obligations) -> tuple[str, int]:
     return min(obligations, key=lambda pair: (pair[1], pair[0]))
 
 
-def _notice(harness: str, event: str, obligations) -> dict:
-    ordered = sorted(obligations, key=lambda pair: (pair[1], pair[0]))
-    return _context(event, text.notice(harness, [request_id for request_id, _ in ordered], ordered[0][1]))
+def _notice(harness: str, event: str, obligations, strong) -> dict | None:
+    parts = []
+    if obligations:
+        ordered = sorted(obligations, key=lambda pair: (pair[1], pair[0]))
+        parts.append(text.notice(harness, [request_id for request_id, _ in ordered], ordered[0][1]))
+    if strong is not None:
+        parts.append(strong_guard.notice(harness, strong))
+    return _context(event, '\n\n'.join(parts)) if parts else None
 
 
 def handle(harness: str, event: str, payload: dict, env, now: int) -> dict | None:
@@ -110,30 +113,66 @@ def handle(harness: str, event: str, payload: dict, env, now: int) -> dict | Non
         return None
     key = store.binding_key(harness, payload)
     agent = adapters.agent_of(payload)
+    # Ruling 9: the incarnation is the registry row's process handle, re-read on every event:
+    # a SessionStart can run before Relay's own hook rewrites the row.
+    process = relay_socket.registry_process(key, env)
+    strong = strong_guard.applicable(env, key, process)
+    output = _event(harness, event, payload, env, now, key, agent, process, strong)
+    if strong is not None:
+        _register(env, key, strong, now)
+    return output
+
+
+def _bound(process, strong, now: int, fn=None):
+    """An update that rebinds the incarnation, counts the event under each strong fence, then
+    applies fn."""
+    def apply(record):
+        record.rebind(process)
+        if strong is not None:
+            strong_guard.touch(record, strong, now)
+        if fn is not None:
+            fn(record)
+    return apply
+
+
+def _register(env, key: str, strong, now: int) -> None:
+    """Plan ruling 13: register entrants after the decision; the reply never changes it."""
+    results = strong_guard.register(env, key, store.read_binding(env, key), strong)
+    if results:
+        def entered(record):
+            for request_id, result in results.items():
+                record.strong_entry(request_id, now)['entered'] = result
+        store.update(env, key, entered, now)
+
+
+def _event(harness: str, event: str, payload: dict, env, now: int, key: str, agent, process,
+           strong) -> dict | None:
     if event == 'PreToolUse':
-        return _pre_tool_use(harness, payload, env, now, key, agent)
+        return _pre_tool_use(harness, payload, env, now, key, agent, process, strong)
     if event in ('PostToolUse', 'PostToolUseFailure'):
         call_id = payload.get('tool_use_id')
-
-        def finished(record):
-            _bind(record, key, env)
-            record.drop_in_flight(lambda k, v: k != call_id)
-        store.update(env, key, finished, now)
+        store.update(env, key, _bound(process, strong, now,
+                                      lambda record: record.drop_in_flight(lambda k, v: k != call_id)), now)
         return None
     if event in ('Stop', 'SubagentStop'):
         if event == 'SubagentStop' and agent is None:
+            if strong is not None:
+                store.update(env, key, _bound(process, strong, now), now)
             return None   # no agent id closes nothing (turn-pause's fallback)
 
         def stopped(record):
-            _bind(record, key, env)
             record.drop_in_flight(lambda k, v: v.get('agent') != agent)
             if event == 'Stop':
                 record.lastStopAt = now
                 record.stopWithWait = record.waitInTurn
                 record.waitInTurn = False
-        record = store.update(env, key, stopped, now)
+        record = store.update(env, key, _bound(process, strong, now, stopped), now)
         if event != 'Stop' or record is None or payload.get('stop_hook_active') is not False:
             return None
+        if strong is not None:
+            blocked = strong_guard.backstop(harness, record, strong, COVERAGE_PATH)
+            if blocked is not None:
+                return blocked
         return _backstop(harness, key, record, env, now)
     result = relay_socket.lookup(key, env, now)
     if event == 'UserPromptSubmit':
@@ -141,9 +180,8 @@ def handle(harness: str, event: str, payload: dict, env, now: int) -> dict | Non
         genuine = isinstance(prompt, str) and is_genuine(prompt, harness)
 
         def prompted(record):
-            _bind(record, key, env)
             record.drop_in_flight(lambda k, v: v.get('agent') is not None)
-            _note_lookup(record, result, now)
+            record.note_lookup(result, now)
             if genuine:
                 record.lastPromptAt = now
                 for entry in record.requests.values():
@@ -153,52 +191,81 @@ def handle(harness: str, event: str, payload: dict, env, now: int) -> dict | Non
                         entry['unknownPrompt'] = True
                     if entry['discharged'] is not None and now >= entry['discharged']:
                         entry['promptAfter'] = True
-        store.update(env, key, prompted, now)
+        store.update(env, key, _bound(process, strong, now, prompted), now)
     else:   # SessionStart
-
-        def started(record):
-            _bind(record, key, env)
-            _note_lookup(record, result, now)
-        store.update(env, key, started, now)
-    return _notice(harness, event, result.obligations) if result.obligations else None
+        store.update(env, key, _bound(process, strong, now, lambda record: record.note_lookup(result, now)), now)
+    return _notice(harness, event, result.obligations, strong)
 
 
-def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent) -> dict | None:
+def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent, process, strong) -> dict | None:
     tool = payload.get('tool_name')
+    tool = tool if isinstance(tool, str) else ''
     tool_input = payload.get('tool_input')
-    call = control.classify(harness, tool if isinstance(tool, str) else '',
-                            tool_input if isinstance(tool_input, dict) else {})
+    tool_input = tool_input if isinstance(tool_input, dict) else {}
+    call = control.classify(harness, tool, tool_input)
     call_id = payload.get('tool_use_id')
     if not isinstance(call_id, str) or not call_id:
         call_id = f'anonymous-{now}'
 
     def attempt(record):   # written before the lookup, so a drain read in between sees it
-        _bind(record, key, env)
         record.lastActivityAt = now
         if call.kind == 'hold' and call.verb == 'wait':
             record.waitInTurn = True
         if call.kind == 'competing':
-            record.add_in_flight(call_id, tool if isinstance(tool, str) else '?', agent, now)
-    store.update(env, key, attempt, now)
+            record.add_in_flight(call_id, tool or '?', agent, now)
+    record = store.update(env, key, _bound(process, strong, now, attempt), now)
     result = relay_socket.lookup(key, env, now)
     named = frozenset(request_id for request_id, _ in result.obligations)
-    if result.obligations and not control.admitted_under_hold(call, named):
-        def refuse(record):
-            _note_lookup(record, result, now)
-            record.drop_in_flight(lambda k, v: k != call_id)
-            for request_id in sorted(named):
-                entry = record.request(request_id, now)
-                if entry['refused'] is None:
-                    entry['refused'] = now
-        store.update(env, key, refuse, now)
-        request_id, expires_at = _earliest(result.obligations)
-        return _deny(text.refusal(harness, request_id, expires_at))
+    quiet_admits = not result.obligations or control.admitted_under_hold(call, named)
 
-    def admitted(record):
-        _note_lookup(record, result, now)
-        if call.kind == 'competing' and not result.obligations:
-            _latch(record, now)
-    store.update(env, key, admitted, now)
+    def refuse(strong_refused: bool):
+        def apply(record):
+            record.note_lookup(result, now)
+            record.drop_in_flight(lambda k, v: k != call_id)
+            if not quiet_admits:
+                for request_id in sorted(named):
+                    entry = record.request(request_id, now)
+                    if entry['refused'] is None:
+                        entry['refused'] = now
+            if strong_refused:
+                for request_id in strong.ids:
+                    entry = record.strong_entry(request_id, now)
+                    if entry['refused'] is None:
+                        entry['refused'] = now
+        store.update(env, key, apply, now)
+
+    def quiet_refusal() -> str:
+        request_id, expires_at = _earliest(result.obligations)
+        return text.refusal(harness, request_id, expires_at)
+
+    if strong is None:
+        if not quiet_admits:
+            refuse(False)
+            return _deny(quiet_refusal())
+
+        def admitted(record):
+            record.note_lookup(result, now)
+            if call.kind == 'competing' and not result.obligations:
+                _latch(record, now)
+        store.update(env, key, admitted, now)
+        return None
+    verdict = strong_guard.judge(harness, tool, tool_input, record, strong, now)
+    if not verdict.admit:
+        refuse(True)
+        return _deny(strong_guard.refusal(harness, record, strong, verdict, env))
+    # Plan ruling 19: a request-linked park, and a hold call for an applicable strong id, pass
+    # a quiet-host hold; every other admitted call needs the quiet path's admission too.
+    strong_own = (verdict.kind == 'hold' and call.request_id in strong.ids
+                  and (call.family == 'relay broadcast' or call.verb in STRONG_HQ_VERBS))
+    if verdict.kind != 'park' and not strong_own and not quiet_admits:
+        refuse(False)
+        return _deny(text.quiet_under_strong(quiet_refusal(), strong.fences))
+
+    def admitted_strong(record):   # no quiet continuation is latched while a strong fence applies
+        record.note_lookup(result, now)
+        if strong_own and call.verb == 'verify':
+            record.strong_entry(call.request_id, now)['verifyAt'] = now
+    store.update(env, key, admitted_strong, now)
     return None
 
 

@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from quiet_host import coverage, process, store, verifier
-from quiet_host.testing import U, V, FakeProc
+from quiet_host.strong_coverage import Paths
+from quiet_host.testing import U, V, FakeCgroup, FakeProc
 
 TOOLS = Path(__file__).resolve().parent
 NOW = 1_800_000_000_000
@@ -66,7 +67,7 @@ def observe_frame(w, slots=ACTIVE, waits=(), evidence=0, agent=AGENT, member=Non
 
 
 def answer(w, request):
-    reply = verifier.answer(request, str(w.cov), w.env, NOW, proc=w.proc.root)
+    reply = verifier.answer(request, Paths(quiet=str(w.cov), strong='', harnesses=''), w.env, NOW, proc=w.proc.root)
     assert reply['request'] == request
     return reply
 
@@ -126,8 +127,7 @@ def test_authorize_local_user_only(world):
     assert answer(world, authorize_frame(exemption=exempt, releaser=exempt['member']))['authorized'] is True
     for over in ({'issuer': {'agentId': AGENT, 'process': world.member}}, {'expiresAt': None},
                  {'expiresAt': NOW - 1}, {'expiresAt': NOW + 60_000},
-                 {'exemption': exempt, 'releaser': {'agentId': 'codex:other', 'process': world.member}},
-                 {'purpose': 'shared-subsystem'}):
+                 {'exemption': exempt, 'releaser': {'agentId': 'codex:other', 'process': world.member}}):
         assert answer(world, authorize_frame(**over))['authorized'] is False, over
 
 
@@ -155,7 +155,8 @@ def test_codex_gap_not_covered(world):
 
 def test_coverage_missing_file_exits_1(world, tmp_path):
     out = io.StringIO()
-    code = verifier.main(io.StringIO(json.dumps(frame('coverage')) + '\n'), out, str(tmp_path / 'absent.toml'),
+    code = verifier.main(io.StringIO(json.dumps(frame('coverage')) + '\n'), out,
+                         Paths(quiet=str(tmp_path / 'absent.toml'), strong='', harnesses=''),
                          world.env)
     assert code == 1 and out.getvalue() == ''
 
@@ -432,7 +433,8 @@ def test_reply_shapes_match_relay_validators(world):
                                  '{"schema":1,"call":"coverage","pad":"' + 'x' * 70000 + '"}'])
 def test_main_rejects_bad_input(world, raw):
     out = io.StringIO()
-    assert verifier.main(io.StringIO(raw + '\n'), out, str(world.cov), world.env) == 1
+    assert verifier.main(io.StringIO(raw + '\n'), out, Paths(quiet=str(world.cov), strong='', harnesses=''),
+                         world.env) == 1
     assert out.getvalue() == ''
 
 
@@ -478,3 +480,76 @@ def test_process_alive(world):
     assert process.alive(dict(world.member, bootId='boot-2'), world.proc.root) is False
     assert process.alive(dict(world.member, bootId=None), world.proc.root) is None
     assert process.alive(dict(world.member, host='elsewhere'), world.proc.root) is None
+
+
+# accounted and within: the strong-hold drain reading (plan Task 4, ruling 7)
+
+SCOPE = '/agents.slice/s1.scope'
+
+
+@pytest.fixture
+def scoped(tmp_path):
+    proc = FakeProc(str(tmp_path / 'sproc'))
+    cgroups = FakeCgroup(str(tmp_path / 'cgroup'))
+    member = proc.add(100, 1, ['claude'], cgroup=SCOPE)
+    return proc, cgroups, member
+
+
+def test_accounted_resident_and_orphan(scoped):
+    proc, cgroups, member = scoped
+    proc.add(101, 100, ['node', 'mcp-server.js'], cgroup=SCOPE)          # resident
+    proc.add(102, 100, ['relay', 'broadcast', 'check', U, '--revision', '1'], cgroup=SCOPE)   # hold command
+    proc.add(103, 1, ['pytest', '-q'], cgroup=SCOPE)                     # reparented, still in the scope
+    proc.add(104, 1, ['other'], cgroup='/user.slice/x.scope')            # elsewhere
+    proc.add(105, 100, ['zombie'], state='Z', cgroup=SCOPE)
+    cgroups.set(SCOPE, [100, 101, 102, 103, 105])
+    assert process.accounted(member, ('mcp-server',), proc.root, cgroups.root) == ['pid 103: pytest']
+    proc.remove(103)
+    cgroups.set(SCOPE, [100, 101, 102, 105])
+    assert process.accounted(member, ('mcp-server',), proc.root, cgroups.root) == []
+    assert process.accounted(member, (), proc.root, cgroups.root) == ['pid 101: node mcp-server.js']
+
+
+def test_accounted_unknown_when_cgroup_unreadable_or_member_handle_stale(scoped):
+    proc, cgroups, member = scoped
+    assert process.accounted(member, (), proc.root, cgroups.root) is None          # no cgroup.procs
+    cgroups.set(SCOPE, [100])
+    assert process.accounted(member, (), proc.root, cgroups.root) == []
+    assert process.accounted(dict(member, start='999'), (), proc.root, cgroups.root) is None   # PID reuse
+    assert process.accounted(dict(member, bootId=None), (), proc.root, cgroups.root) is None
+    os.remove(os.path.join(proc.root, '100', 'cgroup'))
+    assert process.accounted(member, (), proc.root, cgroups.root) is None
+
+
+def test_accounted_excludes_the_member_ancestors(scoped):
+    proc, cgroups, _ = scoped
+    proc.add(200, 1, ['bash'], cgroup=SCOPE)
+    member = proc.add(201, 200, ['claude'], cgroup=SCOPE)
+    cgroups.set(SCOPE, [200, 201])
+    assert process.accounted(member, (), proc.root, cgroups.root) == []
+
+
+def test_within_member_descendant_or_cgroup(scoped):
+    proc, _, member = scoped
+    proc.add(110, 100, ['bash'], cgroup='/elsewhere')
+    proc.add(111, 110, ['tasks'], cgroup='/elsewhere')
+    proc.add(112, 1, ['tasks'], cgroup=SCOPE)
+    proc.add(113, 1, ['tasks'], cgroup='/user.slice/other.scope')
+    assert process.within(100, member, proc.root) is True
+    assert process.within(111, member, proc.root) is True
+    assert process.within(112, member, proc.root) is True
+    assert process.within(113, member, proc.root) is False
+    assert process.within(999, member, proc.root) is None                 # gone: cannot place it
+    assert process.within(113, dict(member, start='9'), proc.root) is None
+
+
+def test_accounted_reads_child_cgroups(tmp_path):
+    # Review impl round 1, M4: a process in a child cgroup of the session's cgroup is the
+    # session's (as `within` already says) and must be accounted.
+    proc, cgroups = FakeProc(str(tmp_path / 'proc')), FakeCgroup(str(tmp_path / 'cgroup'))
+    member = proc.add(4242, 1, ['claude'], start='123456', cgroup=SCOPE)
+    proc.add(6000, 1, ['cargo', 'build'], cgroup=SCOPE + '/delegated')
+    cgroups.set(SCOPE, [4242])
+    cgroups.set(SCOPE + '/delegated', [6000])
+    found = process.accounted(member, (), proc.root, cgroups.root)
+    assert found is not None and any('pid 6000' in ref for ref in found)

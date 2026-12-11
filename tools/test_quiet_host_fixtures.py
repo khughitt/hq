@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from quiet_host import guard, store, verifier
+from quiet_host.strong_coverage import Paths
 from quiet_host.testing import HANDLE, U, V, FakeProc, World, denied, fire
 
 TOOLS = Path(__file__).resolve().parent
@@ -105,7 +106,8 @@ class Scene:
     def answer(self, request):
         """The verifier's reply; with QUIET_HOST_REPLY_LOG set, also appended there as one JSON line for
         tools/quiet-host-relay-smoke --replies, which passes it through Relay's own validators."""
-        reply = verifier.answer(request, self.coverage, self.env, self.t, proc=self.proc.root)
+        reply = verifier.answer(request, Paths(quiet=self.coverage, strong='', harnesses=''), self.env, self.t,
+                                proc=self.proc.root)
         log = os.environ.get('QUIET_HOST_REPLY_LOG')
         if log:
             with open(log, 'a') as f:

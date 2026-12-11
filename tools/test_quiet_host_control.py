@@ -20,7 +20,7 @@ def kind(command, harness="claude-code"):
 
 HOLD_FORMS = [
     f"hq quiesce wait {U}", f"hq quiesce wait {U} --slice 30 --attachment-id {V}", f"hq quiesce status {U}",
-    f"hq quiesce verify {U} --json", f"hq quiesce release {U} --operation-id {V}",
+    f"hq quiesce verify {U} --json", f"hq quiesce verify {U} --operation-id {V}", f"hq quiesce release {U} --operation-id {V}",
     f"hq quiesce extend {U} --revision 2 --expires 1h", f"relay quiet-host wait {U} --slice-ms 590000",
     f"relay quiet-host status {U} --verified", f"relay quiet-host received {U}", f"relay quiet-host check {U}",
     f"relay quiet-host close {U} --operation-id {V}", f"relay quiet-host extend {U} --revision 2 --expires-at 9",
@@ -134,3 +134,28 @@ def test_notice_names_requests_and_wait(utc):
     assert U in notice and V in notice and "2027-01-15T08:00:00Z" in notice
     assert f"hq quiesce wait {U}" in notice
     assert "will be refused" in notice
+
+
+BROADCAST_FORMS = [
+    "relay broadcast lookup", f"relay broadcast read {U}", f"relay broadcast status {U}",
+    f"relay broadcast received {U} --revision 1 --operation-id {V}",
+    f"relay broadcast accept {U} --revision 1 --operation-id {V} --receipt-id {V}",
+    f"relay broadcast decline {U} --revision 1 --operation-id {V} --receipt-id {V} --reason busy",
+    f"relay broadcast check {U} --revision 1 --operation-id {V}", f"relay broadcast close {U} --revision 1",
+]
+
+
+@pytest.mark.parametrize("command", BROADCAST_FORMS)
+def test_relay_broadcast_forms(command):
+    call = control.classify("claude-code", "Bash", {"command": command})
+    assert call.kind == "hold"
+    assert call.request_id == (None if command.endswith("lookup") else U)
+
+
+@pytest.mark.parametrize("command", [
+    f"relay broadcast lookup {U}", f"relay broadcast read {U} --json", f"relay broadcast open {U} --file x",
+    f"relay broadcast check {U} --recipient f", f"relay broadcast accept {U} --reason r",
+    f"relay broadcast enter {U}", "relay broadcast read",
+])
+def test_relay_broadcast_other_forms_compete(command):
+    assert kind(command) == "competing"

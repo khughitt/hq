@@ -1,10 +1,12 @@
 # Quiet-host holds
 
-Type: guide, data model; document types 1. Binding records and the qualification file
-use schema 1. This describes current code: HQ's side of Relay's quiet-host hold is
-implemented but **not wired**. No harness runs the guard, Relay has no
-`RELAY_HOLD_VERIFIER` pointing at the verifier, and the pinned relay (v0.11.0) predates
-the quiet-host producer. Wiring, qualification and activation belong to hq-50b5f3.
+Type: guide, data model; document types 1. Binding records, fence files and the
+qualification files use schema 1. This describes current code: HQ's side of Relay's
+quiet-host hold and of its strong holds (`shared-subsystem`, `save-for-shutdown`;
+[Strong holds](#strong-holds)) is implemented but **not wired**. No harness runs the
+guard, Relay has no `RELAY_HOLD_VERIFIER` pointing at the verifier, and the pinned relay
+(v0.11.0) predates the quiet-host producer. Wiring, qualification and activation belong
+to hq-50b5f3 and its strong-hold successor.
 
 A quiet-host hold lets the local user run one measurement on an otherwise quiet host.
 Relay records the hold and answers lookups. HQ's guard refuses other agent sessions'
@@ -38,10 +40,11 @@ offset; there is no default. Each verb runs `relay quiet-host` (the checkout's
 | `extend` | `extend ID --revision N --expires-at MS --operation-id UUID` | 0; 1; 2 usage |
 
 `request` needs a caller-generated `--id`. Reuse that id on retry after a lost reply.
-`request` refuses the following with exit 2, before any Relay call:
+The verbs below are the quiet-host ones; a strong purpose, and any id this host holds a
+strong fence for, takes the strong path ([Strong holds](#strong-holds)). For a quiet-host
+hold `request` refuses the following with exit 2, before any Relay call:
 
-- any purpose other than `quiet-host` (`shared-subsystem` and `save-for-shutdown`
-  belong to hq-21aaa3);
+- any purpose other than `quiet-host`, `shared-subsystem` or `save-for-shutdown`;
 - any scope other than `host`;
 - a deadline that is not in the future;
 - an expiry that is not strictly later than the deadline;
@@ -308,3 +311,242 @@ exemption, through Relay's `holdFields`, `validObservation`, `validCoverage` and
   while they run.
 - **Status is current, not a certificate.** The exempt runner's own host-load checks
   judge the measurement.
+
+## Strong holds
+
+A strong hold (`shared-subsystem` or `save-for-shutdown`) asks every agent session on the
+host to stop writing, close out and park its Tasks claims with a request-linked park, so
+the local user can change a shared subsystem or shut down. Relay records the hold
+(`relay broadcast`), its rows and their milestones. HQ installs a local **fence** before
+Relay opens the hold; the guard refuses covered writes while the fence stands, admits
+only the closeout forms below, and the verifier reports each row's evidence. Nothing here
+writes Tasks: a session parks its own work, and `hq quiesce verify` only reads Tasks. A
+release never resumes a task.
+
+### Commands
+
+```text
+hq quiesce request --id UUID --purpose shared-subsystem|save-for-shutdown --scope NAME \
+    --reason TEXT --deadline WHEN [--exempt AGENT_ID --exempt-reason TEXT] \
+    [--external-gap TEXT ...] [--json]
+hq quiesce status ID [--json]
+hq quiesce verify ID [--operation-id UUID] [--json]
+hq quiesce release ID [--operation-id UUID] [--json]
+```
+
+Every Relay call is `relay broadcast VERB`. Only the local user outside every agent
+session (`relay whoami` answering `outside`) installs, completes or removes a fence.
+
+| Verb | What it does | Exit |
+| --- | --- | --- |
+| `request` | Refuses `--expires`, `--exempt-releaser`, `--exempt` with `save-for-shutdown`, more than four `--external-gap` and bad text (exit 2). Then: `whoami` must be `outside`; the exempt row's handle from `relay list --json`; under a per-id lock, `broadcast status ID` must answer `NOT_FOUND` (or this host's matching pending fence, a retry); the fence is written and synced as `pending` with the configuration identity; `broadcast open ID --file`; the fence turns `active` at Relay's revision. A Relay refusal (`ADMISSION_DISABLED`, `BINDING_UNCONFIRMED`, `INVALID_INPUT`, `VERIFIER_UNAVAILABLE`, `FORBIDDEN`, `HOLD_CAPACITY`, `ACQUISITION_EXPIRED`, `ID_CONFLICT`) removes the pending fence; any other failure keeps it and says how to finish or remove it. A retry reopens the stored proposal. | 0 open; 1 refused or failed; 2 usage |
+| `status` | `broadcast status ID`: the fence state, the stored reason, purpose, scope, deadline, verdict, one line per row (Relay's reason or held/released, then the milestones present), `missing`, late joiners, the external gaps (Relay's `gaps`), and the coverage gaps from Relay's `coverage` evidence with `coverage: not current` when it is incomplete, or `coverage: unknown` when Relay holds none. Without Relay it prints the fence state and `Relay unavailable: the fence still refuses covered writes`. A pending fence also prints how to finish it. | 0; 1 |
+| `verify` | [Park evidence](#park-evidence), then `broadcast check ID --revision R --operation-id U` per row (`--recipient FILE` for a row other than the caller's), then a fresh status. An agent sees its own row and `claims to park: ...`; the local user checks every row and sees each row's outcome. Another agent's row with no process handle is reported `no process binding; not checked`, and one row's failed check does not stop the others. `--operation-id` replays one row's check. | 0 held (agent: `quiescent` or `released`; local user: `all-held`, `ready-for-shutdown` or `released`, every row checked); 3 incomplete; 1 error or a failed check |
+| `release` | Under the per-id lock: `broadcast status ID`, closing the fence from a `close` Relay already holds; a pending fence is activated when Relay has the hold, removed when Relay answers `NOT_FOUND` and the last open attempt is at least 30 s old, and otherwise kept (local user only). An active fence: `broadcast close ID --revision R --operation-id U`, then the fence closes at Relay's close revision. Then a discharge check per row (a row with no process handle is reported and not checked; a failed check does not stop the others), and `task parks remain; no task was resumed`. | 0 every row released; 3 otherwise; 1 error or a failed check |
+
+`wait` and `extend` refuse a strong id with exit 2: a strong hold has no expiry and no
+waiter.
+
+### The fence
+
+`<state>/hq/quiesce/fences/<id>.json`, mode 0600, where `<state>` is `$XDG_STATE_HOME`,
+else `~/.local/state`. Fields: `id`, `purpose`, `scope`, `deadline`, `exemption`,
+`externalGaps`, `configuration`, `state` (`pending`, `active` or `closed`), `revision`,
+`closeRevision`, `installedAt`, `attemptAt`, `closedAt`. Writes are durable (file
+synced, renamed, directory synced). At most eight fences are pending or active at once; closed fences do not count. A closed fence moves to
+`fences/closed/` and is pruned after seven days. Per-id locks live in `fences/locks/`.
+
+**Removing a stuck fence by hand.** A fence Relay can no longer close (Relay's state
+lost, a hold Relay never opened while `release` cannot reach it) refuses every agent
+session's work until it is removed. As the local user, outside any agent session,
+remove `<state>/hq/quiesce/fences/<id>.json`; `hq quiesce status ID` and `release`
+print that path. There is no force flag, and an agent cannot remove it because the
+fence refuses the write.
+
+### The guard under a fence
+
+While any `pending` or `active` fence file exists, the guard reads every fence on each
+call, in installation order, and drops fences whose exemption names this binding's exact
+registry handle. A fence file it cannot read refuses everything but hold calls. A guard
+that crashes, or a launcher that cannot load the guard, denies a `PreToolUse` while a
+fence file exists (the launcher checks with the standard library only).
+
+Every call that is not a hold or control call or a closeout form is a covered write and
+is refused before Relay is asked. The refusal names each applicable hold and the steps:
+`relay broadcast received ID --revision N`, accept, close out, park with
+`hold:<id>` in the next step, then `hq quiesce verify ID`. On its first event under an
+active fence a binding registers with Relay (`broadcast.enter` on the socket, 0.25 s
+bound), and it asks again on every later event until Relay answers registered or exempt,
+so while Relay is down each event spends up to 0.25 s per active fence; the reply never
+changes the decision. Prompt and SessionStart events add a
+notice and never block.
+
+Closeout forms (one command, no `$`, backticks, newline or unquoted shell operators):
+
+| Form | Admitted while |
+| --- | --- |
+| `hq quiesce verify|status|release ID`, `relay broadcast read|received|accept|decline|check|close|status ID`, `relay broadcast lookup` | always (hold calls); `hq quiesce verify` also records the binding's `verifyAt` |
+| `tasks show|list|prime`, `tasks retained state`, Claude Code `Read`, `Grep`, `Glob`, `TaskStop` | until the binding is sealed |
+| `tasks note ID ...`, `tasks attach ID ...` | not sealed, Relay recorded this row accepted at the last verification, that verification is at most 120 s old, and `ID` is among the claims it found held |
+| `tasks park ID NEXT` | as for notes, and `NEXT` carries `hold:<id>` for every applicable strong fence |
+
+A binding is **sealed** when `hq quiesce verify` finds it accepted, parked or verified
+empty, drained (empty in-flight ledger, no competing process) both before and after its
+Tasks read, with no guard event in between, and the binding asked for verification
+itself (`verifyAt`). A sealed binding is refused everything but hold calls. A new
+registry handle is a new incarnation: its strong evidence starts empty.
+
+Overlap with a quiet-host hold: a quiet refusal stands except for a request-linked
+`tasks park` that a strong fence admits and the hold calls for an applicable strong id.
+Reads, notes and attachments need both gates.
+
+### Park evidence
+
+`hq quiesce verify` reads Tasks once per run: `tasks claims --json` (the claim store) and
+`tasks list --parked --all-projects --json`, each within 15 s. A failed, timed-out,
+malformed or warning-carrying read stores nothing and exits 1.
+
+For each row it verifies, `verify` first takes a drain reading (guard event count, the
+in-flight ledger, and `process.accounted`: the member's descendants and the pids in its
+cgroup v2, less the member, its ancestors, zombies, resident patterns, hold commands and
+hook launchers). Then, for a binding whose record matches the row's process, it stores:
+
+- `claims`: every claim on this host HQ has seen the binding hold under this fence (only
+  grows). A claim is the binding's when its session is one of the binding's forms
+  (Claude Code: the session UUID or `claude-code:<uuid>`; parks `claude:<uuid>`; Codex:
+  the native id) or its pid is the member, a descendant or in its cgroup.
+- `current`: the claims held now. Closeout writes are admitted only for these.
+- `park`: `all` when every claim has a park on this host by one of the binding's forms
+  whose next step carries `hold:<id>`; `empty` when the binding holds no claims; `None`
+  with a reason otherwise (still claimed, started by another session, no
+  request-linked park, more than 32 claims, an unattributable live claim on this host).
+  `handoff` is true when every linked park's next step has at least 16 bytes besides
+  hold tokens, or the set is empty.
+
+### The verifier's strong answers
+
+Requests with a strong purpose go to `quiet_host.strong_verifier`; any unreadable fence
+or qualification file exits 1, which Relay reads as unknown.
+
+- **authorize** is true only for the local user at revision zero, before the deadline,
+  for a `pending` or `active` fence whose proposal matches the frame and whose pinned
+  configuration is still current (never a `save-for-shutdown` with an exemption). The
+  reply carries the fence's configuration.
+- **observe** answers in order: no fence; a discharge frame (positive only for a fence
+  closed at exactly the frame's revision); a closed fence for an acquire frame; a frame
+  whose purpose or scope differs; no guard evidence for this incarnation (no binding
+  record, another process, overflow, or no entry for this hold); a changed configuration
+  (`fence: lost`, `guard coverage lost`). Otherwise `fence` is `sustained` for a sealed
+  binding whose harness is qualified, else `entry`; `park` is the stored disposition when
+  it was collected at most 20 s ago; `resources` is true only when sealed, the ledger is
+  empty and `process.accounted` finds nothing; `handoff` needs fresh park evidence and,
+  for `save-for-shutdown`, a `shutdown = true` entry. `missing` is null only when all of
+  those hold. A positive park observation is stamped with its collection time. Every
+  observation carries `revision` (microseconds), the fence's configuration and
+  `observedAt`.
+- **coverage** is complete only when the fence is active and matches, the frame's, the
+  fence's and the current configuration agree, and every harness declared in
+  `harnesses.toml` is qualified (`sustained = true`, no gaps; `shutdown = true` for
+  `save-for-shutdown`). Otherwise it lists up to four gaps, fence and configuration first.
+
+### Strong qualification file
+
+`local/harnesses/strong-hold-coverage.toml`, seeded by `just setup` from
+`examples/harnesses/strong-hold-coverage.toml`, which lists every declared harness
+unqualified. Keys per harness: `version`, `mode`, `configuration` (text), `sustained`
+and `shutdown` (booleans), `gaps` (at most four strings); no other keys. The
+configuration identity is `strong:` plus the first 16 hex digits of the SHA-256 of both
+qualification files' bytes (length-prefixed). `request` pins it in the fence; every
+later answer for that hold carries the pinned value.
+
+### Rulings in force
+
+These are the plan's rulings (hq-21aaa3, plan revision 6, approved 2026-12-11), as
+current behaviour.
+
+1. The fence is installed by `hq quiesce request` before Relay opens the hold, and only
+   by the local user; `authorize` is true only for a matching fence.
+2. Under a strong fence every call that is not a hold, control or closeout form is a
+   covered write, whatever the hold's scope.
+3. Closeout is an allowlist of exact forms (above).
+4. A park is request-linked when its next step contains `hold:<id>`, for every applicable
+   fence.
+5. Park evidence is collected by `hq quiesce verify`, not the verifier, and is accepted
+   for 20 s.
+6. A binding's claims only grow under a fence; attribution is by session form or pid,
+   and an unattributable live claim withholds park evidence.
+7. `resources` needs a sealed binding, an empty ledger and nothing competing in its
+   process subtree or cgroup.
+8. `handoff` needs at least 16 bytes of next step besides hold tokens, and for
+   `save-for-shutdown` a `shutdown = true` qualification.
+9. The evidence revision is the verifier's own microsecond clock.
+10. The configuration identity covers the two qualification files and is pinned per hold.
+11. Strong qualification has its own operator file.
+12. The guard fails closed only while a pending or active fence file exists.
+13. Entrants register with `broadcast.enter`; the reply never changes a decision.
+14. Strong holds have no waiter: `wait` and `extend` refuse a strong id.
+15. Executable and package names stay.
+16. The Stop backstop is reused and still off.
+17. A fence Relay can no longer close is removed by hand.
+18. Recipients use Relay's own `relay broadcast` commands, admitted as hold calls.
+19. A quiet-host hold does not refuse a request-linked park a strong fence admits, nor a
+    hold call for an applicable strong id (the user's ruling at approval).
+20. The fence directory follows the session's `XDG_STATE_HOME` or `HOME`.
+21. A strong hold has no delegated releaser.
+
+### Checking strong holds against Relay
+
+`tools/strong-hold-relay-smoke --relay-tree DIR [--tasks BIN]` runs HQ's strong side
+against Relay's code (a tree extracted as for the quiet-host smoke) and a disposable
+Tasks project, isolated under a temporary `HOME`, `XDG_*` and `RELAY_STATE_DIR` with git
+kept off the host's configuration. Before the first Tasks write it checks that the
+Tasks registry it sees is empty and, after, that the project's records lie inside the
+run. Its checks: fixture parity (four emitted fixture verifiers through Relay's
+`validBroadcastObservation` and `applyObservation`, on one hold and row: `entry-fenced`,
+`quiescent`, an invalidation carrying `fence: lost`, `released`); the lifecycle (request,
+refusal, receipt and acceptance on the socket, verify, a request-linked park, a busy pid
+blocking the seal, the seal, `all-held`); a Relay restart with the fence still refusing;
+an entrant; release; and 50 timed `observe` calls (p95 at most 500 ms). The `hq quiesce`
+verbs run through a generated copy of `tools/hq` that reads the run's temporary
+qualification files, and `verify` through a generated script over the real `/proc` and
+a cgroup root the tool controls.
+
+`tools/strong-hold-relay-smoke --emit-fixture-verifier OUT --case CASE` writes, into an
+empty `OUT`, the HQ state for one case of Relay's writer-hold fixture
+(`tools/fixtures/writer-hold/exchange.json`, copied from relay `251de1d`) and a
+FIXTURE-ONLY `OUT/verifier`. It differs from the production launcher in three ways: a
+fake `/proc` and cgroup root under `OUT`; the park evidence's collection time set to
+each call's time; and, for the fixture id, the recipient's `bootId` (null in the
+fixture, which reads unknown to HQ and to Relay's own probe) replaced by the arranged
+boot id, with the original request echoed.
+
+### Limits
+
+- **Park evidence age.** The verifier reads park evidence up to 20 s old.
+- **Takeovers.** A task released or closed by someone else while in a binding's claim
+  list reads unlinked until the hold closes. A closeout write needs a verification at
+  most 120 s old. A task parked since the last verification still takes notes until the
+  next `hq quiesce verify` or until that verification is 120 s old, because the claims it
+  found held still list it.
+- **Unattributed claims.** A live claim on this host that HQ cannot attribute withholds
+  park evidence from every binding until it is parked or released. Codex workers and
+  sessions of harnesses other than Claude Code and Codex cannot be attributed to Tasks
+  claims. The relay-identity and Codex claim and park session forms are assumptions the
+  isolated run does not exercise.
+- **Processes outside the cgroup.** A process moved out of the session's cgroup (for
+  example by `systemd-run`) is not accounted.
+- **Nothing is qualified.** Every harness ships unqualified, so no row reads
+  `sustained` and no hold reads `all-held` until a qualification task fills the strong
+  file. `ready-for-shutdown` stays unreachable until a harness's resource evidence is
+  qualified (`shutdown`).
+- **Closeout scope.** A closeout cannot commit work in progress or restore a host
+  pointer.
+- **Identity scope.** The configuration identity covers the two qualification files,
+  not guard code or hook wiring.
+- **State root.** A session whose `HOME` or `XDG_STATE_HOME` differs sees no fence.
+- **Whole host.** Under any strong hold every hooked agent session on the host stops,
+  whatever the hold's scope.
+- **No delegated releaser.** The spec allows one, but Relay's `closeBroadcast` admits
+  only the issuer or the local user, so `request` refuses `--exempt-releaser`.
+- **Overlap.** Under an overlapping quiet-host hold a note or an attachment waits for
+  that hold; only the park and the hold's own calls pass.

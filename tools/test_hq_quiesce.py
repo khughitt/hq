@@ -134,11 +134,12 @@ def test_request_exemption_usage_errors(relay, extra):
     assert relay.calls() == []
 
 
-def test_shared_purpose_names_its_owner(relay, capsys):
+def test_strong_purpose_refuses_an_expiry(relay, capsys):
     args = list(request_args())
     args[args.index("quiet-host")] = "shared-subsystem"
     assert run(relay, *args) == 2
-    assert "hq-21aaa3" in capsys.readouterr().err
+    assert "a strong hold has no expiry" in capsys.readouterr().err
+    assert relay.calls() == []
 
 
 def test_request_exemption_file(relay, tmp_path):

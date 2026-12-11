@@ -1,0 +1,178 @@
+{
+  "schema": 1,
+  "cases": [
+    {
+      "case": "partial",
+      "reply": {
+        "request": {
+          "schema": 1,
+          "call": "observe",
+          "id": "19542bac-1df6-47fa-aae3-149cf0c8551c",
+          "revision": 1,
+          "host": "h",
+          "purpose": "shared-subsystem",
+          "scope": "records",
+          "configuration": "fixture:v1",
+          "membershipRevision": 1,
+          "recipient": {
+            "agentId": "codex:writer",
+            "process": {
+              "platform": "linux",
+              "host": "h",
+              "bootId": null,
+              "pid": 4242,
+              "start": "100"
+            }
+          },
+          "permitted": "acquire"
+        },
+        "observation": {
+          "revision": 1,
+          "configuration": "fixture:v1",
+          "observedAt": 1800000000002,
+          "refs": [
+            "hq:guard/1"
+          ],
+          "park": null,
+          "resources": false,
+          "handoff": false,
+          "fence": "entry",
+          "discharged": false,
+          "missing": "receipt and park outstanding"
+        }
+      },
+      "sha256": "ec2965827b1ffcf3e8b9a850f2a447b84d8a931db5d6227b3d6e0cef7f8714c2",
+      "expected": "incomplete"
+    },
+    {
+      "case": "quiescent",
+      "reply": {
+        "request": {
+          "schema": 1,
+          "call": "observe",
+          "id": "19542bac-1df6-47fa-aae3-149cf0c8551c",
+          "revision": 1,
+          "host": "h",
+          "purpose": "shared-subsystem",
+          "scope": "records",
+          "configuration": "fixture:v1",
+          "membershipRevision": 1,
+          "recipient": {
+            "agentId": "codex:writer",
+            "process": {
+              "platform": "linux",
+              "host": "h",
+              "bootId": null,
+              "pid": 4242,
+              "start": "100"
+            }
+          },
+          "permitted": "acquire"
+        },
+        "observation": {
+          "revision": 2,
+          "configuration": "fixture:v1",
+          "observedAt": 1800000000003,
+          "refs": [
+            "hq:guard/1",
+            "tasks:park/1"
+          ],
+          "park": "all",
+          "resources": true,
+          "handoff": true,
+          "fence": "sustained",
+          "discharged": false,
+          "missing": null
+        }
+      },
+      "sha256": "4fb0825167ded3ce5b79b0424ed7bb7b9d48b647a7770c0ccec021e33efac66a",
+      "expected": "held"
+    },
+    {
+      "case": "invalidated",
+      "reply": {
+        "request": {
+          "schema": 1,
+          "call": "observe",
+          "id": "19542bac-1df6-47fa-aae3-149cf0c8551c",
+          "revision": 1,
+          "host": "h",
+          "purpose": "shared-subsystem",
+          "scope": "records",
+          "configuration": "fixture:v1",
+          "membershipRevision": 1,
+          "recipient": {
+            "agentId": "codex:writer",
+            "process": {
+              "platform": "linux",
+              "host": "h",
+              "bootId": null,
+              "pid": 4242,
+              "start": "100"
+            }
+          },
+          "permitted": "acquire"
+        },
+        "observation": {
+          "revision": 3,
+          "configuration": "fixture:v1",
+          "observedAt": 1800000000004,
+          "refs": [
+            "hq:guard/2"
+          ],
+          "park": null,
+          "resources": false,
+          "handoff": false,
+          "fence": "lost",
+          "discharged": false,
+          "missing": "guard coverage lost"
+        }
+      },
+      "sha256": "654c63f8c6d5fab48ec06d780b605143eab84c4d2d01553e81657a5819b189d3",
+      "expected": "incomplete"
+    },
+    {
+      "case": "released",
+      "reply": {
+        "request": {
+          "schema": 1,
+          "call": "observe",
+          "id": "19542bac-1df6-47fa-aae3-149cf0c8551c",
+          "revision": 2,
+          "host": "h",
+          "purpose": "shared-subsystem",
+          "scope": "records",
+          "configuration": "fixture:v1",
+          "membershipRevision": 1,
+          "recipient": {
+            "agentId": "codex:writer",
+            "process": {
+              "platform": "linux",
+              "host": "h",
+              "bootId": null,
+              "pid": 4242,
+              "start": "100"
+            }
+          },
+          "permitted": "discharge"
+        },
+        "observation": {
+          "revision": 4,
+          "configuration": "fixture:v1",
+          "observedAt": 1800000000005,
+          "refs": [
+            "hq:release/2"
+          ],
+          "park": null,
+          "resources": false,
+          "handoff": false,
+          "fence": null,
+          "discharged": true,
+          "missing": null
+        }
+      },
+      "sha256": "7ffa4c819ee52c8f9d508d1bec4f588b1609bc296b1519473307181338883ea1",
+      "expected": "released"
+    }
+  ]
+}
