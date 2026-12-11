@@ -49,8 +49,9 @@ _CONTROL_TOOLS = {'codex': frozenset({'collaborationwait_agent', 'clocksleep'}),
 _SHELL_TOOLS = {'claude-code': frozenset({'Bash'}), 'codex': frozenset({'Bash'})}
 
 
-# kind 'hold' | 'control' | 'competing'; verb and request_id for a hold command.
-Call = namedtuple('Call', 'kind verb request_id', defaults=(None, None))
+# kind 'hold' | 'control' | 'competing'; for a hold command its verb, request id and family
+# ('hq quiesce', 'relay quiet-host' or 'relay broadcast').
+Call = namedtuple('Call', 'kind verb request_id family', defaults=(None, None, None))
 
 
 COMPETING = Call('competing')
@@ -97,7 +98,7 @@ def classify(harness: str, tool: str, tool_input: dict) -> Call:
         argv = _command_argv(tool_input)
         form = hold_command(argv) if argv else None
         if form:
-            return Call('hold', form[0], form[1])
+            return Call('hold', form[0], form[1], f'{argv[0]} {argv[1]}')
     return COMPETING
 
 

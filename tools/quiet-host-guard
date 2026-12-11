@@ -1,21 +1,48 @@
 #!/usr/bin/env -S python3 -S
-"""quiet-host-guard: hq's quiet-host guard for Claude Code and Codex (inactive until
-hq-50b5f3 wires it).
+"""quiet-host-guard: hq's quiet-host and strong-hold guard for Claude Code and Codex
+(inactive until hq-50b5f3 and its strong-hold successor wire it).
 
     quiet-host-guard --harness claude-code|codex EVENT  < native hook payload
 
 Prints at most one JSON object and exits 0. It refuses a competing start only on a fresh
-positive Relay answer; anything it cannot judge, a failure to load included, allows the
-call. docs/quiet-host.md.
+positive Relay answer, and every covered write while a strong-hold fence applies. Anything
+it cannot judge, a failure to load included, allows the call, except a PreToolUse call
+while a pending or active strong-hold fence file exists, which it refuses.
+docs/quiet-host.md.
 """
 import os
 import sys
 
+# Kept in step with quiet_host.text.FENCE_UNREADABLE (a test compares them).
+FENCE_UNREADABLE = ('HQ cannot read its strong-hold fence state on this host, so every write is refused until '
+                    'the local user repairs it. This call was not run. Only hold commands (hq quiesce status, '
+                    'hq quiesce verify, relay broadcast ...) may run; do not retry other work.')
+
+
+def fence_file_present() -> bool:
+    """quiet_host.fence.any_file, with only `os`: a `.json` name directly in the fence directory."""
+    env = os.environ
+    base = env.get('XDG_STATE_HOME') or (os.path.join(env['HOME'], '.local', 'state') if env.get('HOME') else None)
+    if base is None:
+        return False
+    try:
+        return any(name.endswith('.json') for name in os.listdir(os.path.join(base, 'hq', 'quiesce', 'fences')))
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
 try:
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
     from quiet_host.guard import main
-except BaseException as error:  # fail open: a broken install allows the call
+except BaseException as error:  # fail open, unless a strong fence file exists
     print(f'quiet-host-guard: cannot load: {error!r}', file=sys.stderr)
+    if sys.argv[-1:] == ['PreToolUse'] and fence_file_present():
+        reason = FENCE_UNREADABLE.replace('\\', '\\\\').replace('"', '\\"')
+        sys.stdout.write('{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", '
+                         f'"permissionDecisionReason": "{reason}"}}}}\n')
+        sys.stdout.flush()
     sys.exit(0)
 
 sys.exit(main(sys.argv[1:]))

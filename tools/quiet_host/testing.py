@@ -19,13 +19,15 @@ class FakeRelay:
     """A Unix-socket server answering `quiet-host.lookup` per `mode`.
 
     modes: 'answer' (obligations), 'unknown-op', 'silent', 'mismatch', 'oversize', 'push-first'.
-    `obligations` is a list of (id, expiresAt). `on_answer(request)` runs before each reply."""
+    `obligations` is a list of (id, expiresAt). `on_answer(request)` runs before each reply.
+    `broadcast.enter` is answered per `enter_mode`: 'ok' (registered), 'refuse' or 'silent'."""
 
     def __init__(self, state_dir: str):
         self.state_dir = state_dir
         self.path = os.path.join(state_dir, 'serve.sock')
         self.mode = 'answer'
         self.obligations: list[tuple[str, int]] = []
+        self.enter_mode = 'ok'
         self.requests: list[dict] = []
         self.on_answer = None
         self._server: socket.socket | None = None
@@ -76,6 +78,15 @@ class FakeRelay:
             if self.on_answer:
                 self.on_answer(request)
             rid = request.get('reqId')
+            if request.get('op') == 'broadcast.enter':
+                if self.enter_mode == 'silent':
+                    time.sleep(0.5)
+                    return
+                reply = ({'reqId': rid, 'ok': True, 'id': request.get('id'), 'registered': True,
+                          'membershipRevision': 2, 'acquisitionEnded': False} if self.enter_mode == 'ok' else
+                         {'reqId': rid, 'ok': False, 'error': {'code': 'STALE_HOLD', 'message': 'stale'}})
+                conn.sendall(json.dumps(reply).encode() + b'\n')
+                return
             if self.mode == 'silent':
                 time.sleep(0.5)
                 return
@@ -110,6 +121,15 @@ class World:
         self.agents[agent_id] = {'id': agent_id, 'process': dict(handle or HANDLE)}
         with open(os.path.join(self.env['RELAY_STATE_DIR'], 'agents.json'), 'w') as f:
             json.dump({'schema': 2, 'generation': U, 'revision': len(self.agents), 'agents': self.agents}, f)
+
+    def install_fence(self, request_id: str = U, state: str = 'active', exemption=None,
+                      purpose: str = 'shared-subsystem', scope: str = 'records', configuration: str = 'strong:test'):
+        """A strong-hold fence as `hq quiesce request` leaves it."""
+        from . import fence
+        proposal = {'purpose': purpose, 'deadline': 4_000_000_000_000, 'scope': scope, 'exemption': exemption,
+                    'externalGaps': []}
+        installed = fence.install(self.env, request_id, proposal, configuration, 1_800_000_000_000)
+        return fence.activate(self.env, request_id, 1) if state == 'active' else installed
 
     def close(self):
         self.relay.stop()
