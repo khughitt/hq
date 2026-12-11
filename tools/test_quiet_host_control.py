@@ -20,7 +20,7 @@ def kind(command, harness="claude-code"):
 
 HOLD_FORMS = [
     f"hq quiesce wait {U}", f"hq quiesce wait {U} --slice 30 --attachment-id {V}", f"hq quiesce status {U}",
-    f"hq quiesce verify {U} --json", f"hq quiesce release {U} --operation-id {V}",
+    f"hq quiesce verify {U} --json", f"hq quiesce verify {U} --operation-id {V}", f"hq quiesce release {U} --operation-id {V}",
     f"hq quiesce extend {U} --revision 2 --expires 1h", f"relay quiet-host wait {U} --slice-ms 590000",
     f"relay quiet-host status {U} --verified", f"relay quiet-host received {U}", f"relay quiet-host check {U}",
     f"relay quiet-host close {U} --operation-id {V}", f"relay quiet-host extend {U} --revision 2 --expires-at 9",

@@ -80,6 +80,8 @@ def add_parser(commands) -> None:
         p = verb(name, text)
         p.add_argument("id", type=uuid_text)
         p.add_argument("--json", action="store_true")
+        if name == "verify":
+            p.add_argument("--operation-id", type=uuid_text, help="replay one row's check (strong holds)")
     wait = verb("wait", "wait one slice for the hold's release")
     wait.add_argument("id", type=uuid_text)
     wait.add_argument("--slice", type=int, default=DEFAULT_SLICE_S, help=f"seconds, 1-{MAX_SLICE_S} "
@@ -334,6 +336,9 @@ def run(args, env: dict[str, str], paths: strong_coverage.Paths | None = None) -
     try:
         if args.quiesce_command == "request":
             return request(args, env, paths)
+        if args.quiesce_command == "verify" and fence.read(env, args.id) is not None:
+            return quiesce_strong.verify(args, env, relay_bin(env), now_ms,
+                                         lambda reply, lines: emit(args, reply, lines), paths)
         if args.quiesce_command in ("status", "verify"):
             return show(args, env, args.quiesce_command == "verify")
         if args.quiesce_command == "wait":

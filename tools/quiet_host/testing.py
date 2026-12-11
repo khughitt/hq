@@ -160,9 +160,13 @@ class FakeProc:
         with open(os.path.join(root, 'sys', 'kernel', 'random', 'boot_id'), 'w') as f:
             f.write(boot + '\n')
 
-    def add(self, pid: int, ppid: int, argv: list[str], start: str = '1000', state: str = 'S') -> dict:
+    def add(self, pid: int, ppid: int, argv: list[str], start: str = '1000', state: str = 'S',
+            cgroup: str | None = None) -> dict:
         directory = os.path.join(self.root, str(pid))
         os.makedirs(directory, exist_ok=True)
+        if cgroup is not None:
+            with open(os.path.join(directory, 'cgroup'), 'w') as f:
+                f.write(f'0::{cgroup}\n')
         comm = os.path.basename(argv[0])[:15] if argv else 'x'
         fields = [state, str(ppid)] + ['0'] * 17 + [start] + ['0'] * 30
         with open(os.path.join(directory, 'stat'), 'w') as f:
@@ -220,3 +224,17 @@ def strong_paths(directory: str, harnesses=('claude-code', 'codex'), quiet: str 
     with open(paths.harnesses, 'w') as f:
         f.write(''.join(f'[harnesses.{h}]\ncommand = "{h}"\n\n' for h in harnesses))
     return paths
+
+
+class FakeCgroup:
+    """A cgroup v2 tree: `cgroup.procs` per cgroup path."""
+
+    def __init__(self, root: str):
+        self.root = root
+        os.makedirs(root, exist_ok=True)
+
+    def set(self, path: str, pids) -> None:
+        directory = os.path.join(self.root, path.lstrip('/'))
+        os.makedirs(directory, exist_ok=True)
+        with open(os.path.join(directory, 'cgroup.procs'), 'w') as f:
+            f.write(''.join(f'{pid}\n' for pid in pids))

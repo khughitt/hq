@@ -11,7 +11,7 @@ import pytest
 
 from quiet_host import coverage, process, store, verifier
 from quiet_host.strong_coverage import Paths
-from quiet_host.testing import U, V, FakeProc
+from quiet_host.testing import U, V, FakeCgroup, FakeProc
 
 TOOLS = Path(__file__).resolve().parent
 NOW = 1_800_000_000_000
@@ -480,3 +480,64 @@ def test_process_alive(world):
     assert process.alive(dict(world.member, bootId='boot-2'), world.proc.root) is False
     assert process.alive(dict(world.member, bootId=None), world.proc.root) is None
     assert process.alive(dict(world.member, host='elsewhere'), world.proc.root) is None
+
+
+# accounted and within: the strong-hold drain reading (plan Task 4, ruling 7)
+
+SCOPE = '/agents.slice/s1.scope'
+
+
+@pytest.fixture
+def scoped(tmp_path):
+    proc = FakeProc(str(tmp_path / 'sproc'))
+    cgroups = FakeCgroup(str(tmp_path / 'cgroup'))
+    member = proc.add(100, 1, ['claude'], cgroup=SCOPE)
+    return proc, cgroups, member
+
+
+def test_accounted_resident_and_orphan(scoped):
+    proc, cgroups, member = scoped
+    proc.add(101, 100, ['node', 'mcp-server.js'], cgroup=SCOPE)          # resident
+    proc.add(102, 100, ['relay', 'broadcast', 'check', U, '--revision', '1'], cgroup=SCOPE)   # hold command
+    proc.add(103, 1, ['pytest', '-q'], cgroup=SCOPE)                     # reparented, still in the scope
+    proc.add(104, 1, ['other'], cgroup='/user.slice/x.scope')            # elsewhere
+    proc.add(105, 100, ['zombie'], state='Z', cgroup=SCOPE)
+    cgroups.set(SCOPE, [100, 101, 102, 103, 105])
+    assert process.accounted(member, ('mcp-server',), proc.root, cgroups.root) == ['pid 103: pytest']
+    proc.remove(103)
+    cgroups.set(SCOPE, [100, 101, 102, 105])
+    assert process.accounted(member, ('mcp-server',), proc.root, cgroups.root) == []
+    assert process.accounted(member, (), proc.root, cgroups.root) == ['pid 101: node mcp-server.js']
+
+
+def test_accounted_unknown_when_cgroup_unreadable_or_member_handle_stale(scoped):
+    proc, cgroups, member = scoped
+    assert process.accounted(member, (), proc.root, cgroups.root) is None          # no cgroup.procs
+    cgroups.set(SCOPE, [100])
+    assert process.accounted(member, (), proc.root, cgroups.root) == []
+    assert process.accounted(dict(member, start='999'), (), proc.root, cgroups.root) is None   # PID reuse
+    assert process.accounted(dict(member, bootId=None), (), proc.root, cgroups.root) is None
+    os.remove(os.path.join(proc.root, '100', 'cgroup'))
+    assert process.accounted(member, (), proc.root, cgroups.root) is None
+
+
+def test_accounted_excludes_the_member_ancestors(scoped):
+    proc, cgroups, _ = scoped
+    proc.add(200, 1, ['bash'], cgroup=SCOPE)
+    member = proc.add(201, 200, ['claude'], cgroup=SCOPE)
+    cgroups.set(SCOPE, [200, 201])
+    assert process.accounted(member, (), proc.root, cgroups.root) == []
+
+
+def test_within_member_descendant_or_cgroup(scoped):
+    proc, _, member = scoped
+    proc.add(110, 100, ['bash'], cgroup='/elsewhere')
+    proc.add(111, 110, ['tasks'], cgroup='/elsewhere')
+    proc.add(112, 1, ['tasks'], cgroup=SCOPE)
+    proc.add(113, 1, ['tasks'], cgroup='/user.slice/other.scope')
+    assert process.within(100, member, proc.root) is True
+    assert process.within(111, member, proc.root) is True
+    assert process.within(112, member, proc.root) is True
+    assert process.within(113, member, proc.root) is False
+    assert process.within(999, member, proc.root) is None                 # gone: cannot place it
+    assert process.within(113, dict(member, start='9'), proc.root) is None

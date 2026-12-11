@@ -11,7 +11,8 @@ from turn_pause.record import jdumps, jloads
 
 __all__ = ['BINDING_LIMIT', 'Binding', 'CLAIM_LIMIT', 'IN_FLIGHT_LIMIT', 'REASON_LIMIT', 'REQUEST_LIMIT',
            'STRONG_LIMIT', 'StoreFull',
-           'binding_key', 'binding_path', 'quiesce_dir', 'read_binding', 'read_reason', 'save_reason', 'update']
+           'agent_ids', 'binding_key', 'binding_path', 'quiesce_dir', 'read_binding', 'read_reason', 'save_reason',
+           'update']
 
 REASON_LIMIT = 64
 BINDING_LIMIT = 256
@@ -199,6 +200,26 @@ def read_binding(env, key: str) -> Binding | None:
             return Binding.from_json(jloads(handle.read()))
     except (OSError, ValueError, TypeError):
         return None
+
+
+def agent_ids(env) -> tuple[str, ...]:
+    """The agentId of every readable binding record, sorted."""
+    try:
+        names = os.listdir(_bindings_dir(env))
+    except OSError:
+        return ()
+    found = set()
+    for name in names:
+        if not name.endswith('.json'):
+            continue
+        try:
+            with open(os.path.join(_bindings_dir(env), name), encoding='utf-8') as handle:
+                agent = Binding.from_json(jloads(handle.read())).agentId
+        except (OSError, ValueError, TypeError):
+            continue
+        if isinstance(agent, str):
+            found.add(agent)
+    return tuple(sorted(found))
 
 
 def update(env, key: str, fn, now_ms: int) -> Binding | None:

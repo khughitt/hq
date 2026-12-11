@@ -1,12 +1,14 @@
-"""Process evidence from /proc: handle liveness, and a bounded scan of a member's live
-descendants for competing work (ruling 2). Linux only; nothing here signals a process."""
+"""Process evidence from /proc: handle liveness, a bounded scan of a member's live
+descendants for competing work (ruling 2), and for strong holds the same scan over the
+member's cgroup v2 as well (`accounted`) and whether a pid is the member's (`within`).
+Linux only; nothing here signals a process."""
 import os
 import re
 import time
 
 from .control import hold_command
 
-__all__ = ['SCAN_LIMIT', 'SCAN_TIME_S', 'alive', 'competing', 'has_wait', 'hold_argv']
+__all__ = ['SCAN_LIMIT', 'SCAN_TIME_S', 'accounted', 'alive', 'competing', 'has_wait', 'hold_argv', 'within']
 
 SCAN_LIMIT = 4096
 SCAN_TIME_S = 0.3
@@ -148,23 +150,17 @@ def _subtree(children, root: int) -> list[int]:
     return out
 
 
-def competing(member: dict, waits: list[dict], resident: tuple[str, ...], proc: str = '/proc',
-              limit: int = SCAN_LIMIT) -> list[str] | None:
-    """Up to four refs naming the member's competing live descendants; [] when drained;
-    None when the scan cannot finish inside its bound."""
-    try:
-        table = _table(proc, limit)
-    except ScanBound:
-        return None
-    root = member['pid']
-    children = _descendants(table, root)
-    descendants = _subtree(children, root)
-    parent = {pid: table[pid][0] for pid in descendants}
+def _refs(table, children, candidates, root: int, waits: list[dict], resident: tuple[str, ...],
+          proc: str) -> list[str]:
+    """Up to four refs naming the competing processes among `candidates`: wait processes, hold
+    commands, hook launchers, resident matches, their subtrees and launcher-only parents are
+    not competing."""
+    parent = {pid: table[pid][0] for pid in candidates if pid in table}
     wait_ids = {(w['pid'], w['start']) for w in waits if isinstance(w, dict) and 'pid' in w}
     patterns = [re.compile(p) for p in resident]
-    argvs = {pid: _argv(proc, pid) for pid in descendants}
+    argvs = {pid: _argv(proc, pid) for pid in candidates}
     excluded: set[int] = set()
-    for pid in descendants:
+    for pid in candidates:
         argv = argvs[pid]
         command = ' '.join(argv)
         launcher_side = ((pid, table[pid][1]) in wait_ids or hold_argv(argv) is not None or _hook_launcher(argv))
@@ -181,12 +177,97 @@ def competing(member: dict, waits: list[dict], resident: tuple[str, ...], proc: 
                 excluded.add(up)
                 current = up
     refs = []
-    for pid in sorted(set(descendants) - excluded):
+    for pid in sorted(set(candidates) - excluded):
         text = _CONTROL.sub(' ', _program(argvs[pid]))
         refs.append(f'pid {pid}: {text}'.encode()[:200].decode('utf-8', 'ignore'))
         if len(refs) == REF_LIMIT:
             break
     return refs
+
+
+def competing(member: dict, waits: list[dict], resident: tuple[str, ...], proc: str = '/proc',
+              limit: int = SCAN_LIMIT) -> list[str] | None:
+    """Up to four refs naming the member's competing live descendants; [] when drained;
+    None when the scan cannot finish inside its bound."""
+    try:
+        table = _table(proc, limit)
+    except ScanBound:
+        return None
+    root = member['pid']
+    children = _descendants(table, root)
+    return _refs(table, children, _subtree(children, root), root, waits, resident, proc)
+
+
+def _cgroup(proc: str, pid: int) -> str | None:
+    """The pid's cgroup v2 path (`0::/path`), or None when unreadable."""
+    try:
+        for line in _read(os.path.join(proc, str(pid), 'cgroup')).splitlines():
+            if line.startswith('0::'):
+                return line[3:] or None
+    except (OSError, UnicodeDecodeError):
+        return None
+    return None
+
+
+def _ancestors(table, pid: int) -> set[int]:
+    seen: set[int] = set()
+    while pid in table and table[pid][0] not in seen and table[pid][0] > 0:
+        pid = table[pid][0]
+        seen.add(pid)
+    return seen
+
+
+def accounted(member: dict, resident: tuple[str, ...], proc: str = '/proc', cgroup_root: str = '/sys/fs/cgroup',
+              limit: int = SCAN_LIMIT) -> list[str] | None:
+    """Competing processes among the member's descendants and its cgroup's processes (which
+    catches reparented children), as up to four refs; [] when none; None when the member is
+    not alive by its handle, its cgroup cannot be read or a bound is exceeded (ruling 7)."""
+    if alive(member, proc) is not True:
+        return None
+    root = member['pid']
+    path = _cgroup(proc, root)
+    if path is None:
+        return None
+    try:
+        listed = _read(os.path.join(cgroup_root, path.lstrip('/'), 'cgroup.procs')).split()
+    except (OSError, UnicodeDecodeError):
+        return None
+    try:
+        table = _table(proc, limit)
+    except ScanBound:
+        return None
+    children = _descendants(table, root)
+    grouped = {int(p) for p in listed if p.isdigit()}
+    candidates = (set(_subtree(children, root)) | grouped) - {root} - _ancestors(table, root)
+    candidates = sorted(pid for pid in candidates if pid in table and table[pid][2] not in ('Z', 'X', 'x'))
+    return _refs(table, children, candidates, root, [], resident, proc)
+
+
+def within(pid: int, member: dict, proc: str = '/proc', cgroup_root: str = '/sys/fs/cgroup') -> bool | None:
+    """Whether `pid` is the member, a descendant of it or in its cgroup: True, False when it
+    provably is not, None when the member is not alive by its handle or a cgroup cannot be
+    read. `cgroup_root` is accepted for symmetry with `accounted`; membership is read from
+    /proc."""
+    if alive(member, proc) is not True:
+        return None
+    root = member['pid']
+    if pid == root:
+        return True
+    seen, current = set(), pid
+    while current not in seen:
+        seen.add(current)
+        stat = _stat(proc, current)
+        if stat is None:
+            break
+        if stat[0] == root:
+            return True
+        if stat[0] <= 1:
+            break
+        current = stat[0]
+    mine, theirs = _cgroup(proc, root), _cgroup(proc, pid)
+    if mine is None or theirs is None:
+        return None
+    return theirs == mine or theirs.startswith(mine.rstrip('/') + '/')
 
 
 def has_wait(member: dict, request_id: str, proc: str = '/proc', limit: int = SCAN_LIMIT) -> bool:

@@ -13,7 +13,7 @@ _FORMS = {
     ('hq', 'quiesce'): {
         'wait': ({'--slice', '--attachment-id'}, {'--json'}),
         'status': (set(), {'--json'}),
-        'verify': (set(), {'--json'}),
+        'verify': ({'--operation-id'}, {'--json'}),
         'release': ({'--operation-id'}, {'--json'}),
         'extend': ({'--revision', '--expires', '--operation-id'}, {'--json'}),
     },

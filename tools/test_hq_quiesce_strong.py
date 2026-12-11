@@ -216,3 +216,244 @@ def test_quiet_purpose_still_takes_the_quiet_path(relay):
     assert run(relay, *args) == 0
     assert relay.calls()[0]["argv"][:2] == ["quiet-host", "open"] and no_fence(relay)
     assert run(relay, *args[:-2]) == 2   # quiet-host still needs --expires
+
+
+# verify (Task 4)
+
+from quiet_host import parks, store   # noqa: E402
+from quiet_host.testing import HANDLE as MEMBER, FakeCgroup, FakeProc   # noqa: E402
+
+SCOPE = "/agents.slice/s.scope"
+AGENT = "claude-code:S"
+TASK = "hq-aaaaaa"
+NEXT = f"rerun the import check hold:{ID}"
+
+
+@pytest.fixture
+def world(relay, tmp_path):
+    """An active fence, the member's process in its own scope, a binding the guard saw, and a
+    tasks stub whose replies a test sets."""
+    fence.install(relay.env, ID, {"purpose": "shared-subsystem", "deadline": NOW + 600_000, "scope": "records",
+                                  "exemption": None, "externalGaps": []}, "strong:x", NOW)
+    fence.activate(relay.env, ID, 1)
+    proc = FakeProc(str(tmp_path / "proc"))
+    cgroups = FakeCgroup(str(tmp_path / "cgroup"))
+    proc.add(MEMBER["pid"], 1, ["claude"], start=MEMBER["start"], cgroup=SCOPE)
+    cgroups.set(SCOPE, [MEMBER["pid"]])
+    tasks = tmp_path / "tasks"
+    tasks.write_text("#!/usr/bin/env python3\nimport json, os, sys\n"
+                     "open(os.environ['FAKE_TASKS_LOG'], 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                     "replies = json.load(open(os.environ['FAKE_TASKS_REPLIES']))\n"
+                     "reply = replies['claims' if sys.argv[1] == 'claims' else 'list']\n"
+                     "sys.stdout.write(json.dumps(reply['stdout']))\nsys.exit(reply.get('rc', 0))\n")
+    tasks.chmod(0o755)
+    relay.env.update(HQ_TASKS=str(tasks), FAKE_TASKS_LOG=str(tmp_path / "tasks.log"),
+                     FAKE_TASKS_REPLIES=str(tmp_path / "tasks.json"))
+
+    class World:
+        env = relay.env
+
+        def tasks(self, claims=(), parked=(), rc=0):
+            (tmp_path / "tasks.json").write_text(json.dumps({
+                "claims": {"stdout": {"claims": [{"id": t, "session": s, "host": "test-host", "pid": p, "live": True}
+                                                 for t, s, p in claims]}, "rc": rc},
+                "list": {"stdout": {"tasks": [{"id": t, "park": {"next_step": n, "session": s, "host": "test-host",
+                                                                 "at": "2026-12-11T00:00:00Z"}}
+                                              for t, s, n in parked], "warnings": []}, "rc": rc}}))
+
+        def tasks_reads(self):
+            log = tmp_path / "tasks.log"
+            return log.read_text().splitlines() if log.exists() else []
+
+        def guard_saw(self, agent=AGENT, verify=True, handle=MEMBER, **fields):
+            def apply(r):
+                r.process = dict(handle)
+                e = r.strong_entry(ID, NOW)
+                e["verifyAt"] = NOW if verify else None
+                e.update(fields)
+            store.update(relay.env, agent, apply, NOW)
+
+        def entry(self, agent=AGENT):
+            return store.read_binding(relay.env, agent).strong[ID]
+
+    w = World()
+    w.proc, w.cgroups = proc, cgroups
+    w.tasks()
+    return w
+
+
+def row(agent=AGENT, handle=MEMBER, accepted=True):
+    return {"agentId": agent, "process": handle, "reason": None, "received": {"at": NOW},
+            "decision": {"result": {"accepted": accepted, "reason": None if accepted else "busy"}} if accepted
+            is not None else None, "parked": None, "quiescent": None, "released": None}
+
+
+def own_view(accepted=True, close=None):
+    return {"stdout": {"id": ID, "purpose": "shared-subsystem", "scope": "records", "revision": 2 if close else 1,
+                       "deadline": NOW + 600_000, "close": close, "row": row(accepted=accepted)}, "rc": 0}
+
+
+def cohort_view(rows, verdict="incomplete", close=None):
+    return {"stdout": {"id": ID, "purpose": "shared-subsystem", "scope": "records", "revision": 2 if close else 1,
+                       "deadline": NOW + 600_000, "close": close, "rows": rows, "verdict": verdict, "missing": [],
+                       "lateJoiners": [], "gaps": [], "coverage": None}, "rc": 0}
+
+
+RESOLVED = {"stdout": {"schema": 1, "status": "resolved", "agent": {"id": AGENT, "process": MEMBER}}, "rc": 0}
+
+
+def checked(outcome="incomplete"):
+    return {"stdout": {"id": ID, "recipient": {"agentId": AGENT, "process": MEMBER}, "outcome": outcome,
+                       "observation": None}, "rc": 0}
+
+
+def verify(relay, world, *extra):
+    args = cli.parser().parse_args(["quiesce", "verify", ID, *extra])
+    return quiesce_strong.verify(args, relay.env, quiesce.relay_bin(relay.env), lambda: NOW,
+                                 lambda reply, lines: print("\n".join(lines)), relay.paths,
+                                 proc=world.proc.root, cgroup_root=world.cgroups.root)
+
+
+def checks(relay):
+    return [c for c in relay.calls() if c["argv"][:2] == ["broadcast", "check"]]
+
+
+def test_verify_agent_collects_then_checks_own_row(relay, world, capsys):
+    relay.reply(whoami=RESOLVED, broadcast_status=own_view(), broadcast_check=checked())
+    world.tasks(claims=[(TASK, "S", 9)])
+    world.guard_saw()
+    assert verify(relay, world) == 3
+    e = world.entry()
+    assert e["claims"] == [TASK] and e["current"] == [TASK] and e["accepted"] is True and e["sealedAt"] is None
+    assert e["park"]["disposition"] is None and e["park"]["collectedAt"] == NOW
+    [call] = checks(relay)
+    assert "--recipient" not in call["argv"] and call["argv"][call["argv"].index("--revision") + 1] == "1"
+    out = capsys.readouterr().out
+    assert f"claims to park: {TASK}" in out and "operation id" in out
+
+
+def test_verify_seals_only_when_requested_parked_and_drained(relay, world):
+    relay.reply(whoami=RESOLVED, broadcast_status=own_view(), broadcast_check=checked("quiescent"))
+    world.tasks(parked=[(TASK, "claude:S", NEXT)])
+    world.guard_saw(verify=False, claims=[TASK])
+    verify(relay, world)
+    assert world.entry()["park"]["disposition"] == "all" and world.entry()["sealedAt"] is None
+    relay.reply(whoami=OUTSIDE, broadcast_status=cohort_view([row()]), broadcast_check=checked())
+    verify(relay, world)
+    assert world.entry()["sealedAt"] is None
+    world.guard_saw(verify=True)
+    assert verify(relay, world) in (0, 3)
+    assert world.entry()["sealedAt"] == NOW
+
+
+def test_verify_does_not_seal_an_unaccepted_row(relay, world):
+    relay.reply(whoami=RESOLVED, broadcast_status=own_view(accepted=False), broadcast_check=checked())
+    world.guard_saw()
+    verify(relay, world)
+    assert world.entry()["accepted"] is False and world.entry()["sealedAt"] is None
+
+
+def test_verify_does_not_seal_when_a_call_lands_during_the_tasks_read(relay, world, monkeypatch):
+    relay.reply(whoami=RESOLVED, broadcast_status=own_view(), broadcast_check=checked())
+    world.guard_saw()
+    real = parks.read_tasks
+
+    def racing(env):
+        seen = real(env)
+
+        def bump(r):
+            r.strong[ID]["events"] += 1
+        store.update(env, AGENT, bump, NOW)
+        return seen
+    monkeypatch.setattr(parks, "read_tasks", racing)
+    verify(relay, world)
+    assert world.entry()["park"]["disposition"] == "empty" and world.entry()["sealedAt"] is None
+
+
+def test_verify_does_not_seal_with_a_call_in_flight(relay, world):
+    relay.reply(whoami=RESOLVED, broadcast_status=own_view(), broadcast_check=checked())
+    world.guard_saw()
+    store.update(relay.env, AGENT, lambda r: r.add_in_flight("t1", "Bash", None, NOW), NOW)
+    verify(relay, world)
+    assert world.entry()["sealedAt"] is None
+
+
+def test_verify_does_not_seal_when_a_prefence_start_is_still_running(relay, world):
+    relay.reply(whoami=RESOLVED, broadcast_status=own_view(), broadcast_check=checked())
+    world.guard_saw()
+    world.proc.add(5000, MEMBER["pid"], ["tasks", "start", "hq-bbbbbb"], cgroup=SCOPE)
+    world.cgroups.set(SCOPE, [MEMBER["pid"], 5000])
+    world.tasks(claims=[("hq-bbbbbb", "S", 5000)])
+    verify(relay, world)
+    assert world.entry()["sealedAt"] is None and world.entry()["claims"] == ["hq-bbbbbb"]
+
+
+def test_verify_local_user_checks_every_row_with_one_tasks_read(relay, world):
+    other = {**MEMBER, "pid": 4300}
+    world.proc.add(4300, 1, ["codex"], start=MEMBER["start"], cgroup="/agents.slice/t.scope")
+    world.cgroups.set("/agents.slice/t.scope", [4300])
+    relay.reply(whoami=OUTSIDE, broadcast_status=cohort_view([row(), row("codex:T", other)]),
+                broadcast_check=checked())
+    world.guard_saw()
+    world.guard_saw("codex:T", handle=other)
+    verify(relay, world)
+    assert len([r for r in world.tasks_reads() if r.startswith("claims")]) == 1
+    recipients = [c["recipient"] for c in checks(relay)]
+    assert recipients == [{"agentId": AGENT, "process": MEMBER}, {"agentId": "codex:T", "process": other}]
+    assert world.entry("codex:T")["park"]["disposition"] == "empty"
+
+
+def test_verify_tasks_unavailable_exits_1_and_stores_nothing(relay, world):
+    relay.reply(whoami=RESOLVED, broadcast_status=own_view(), broadcast_check=checked())
+    world.tasks(rc=1)
+    world.guard_saw()
+    before = world.entry()
+    assert verify(relay, world) == 1
+    assert world.entry() == before and checks(relay) == []
+
+
+def test_verify_when_whoami_cannot_answer_stores_nothing(relay, world, capsys):
+    relay.reply(whoami={"stdout": None, "rc": 1}, broadcast_status=own_view())
+    world.guard_saw()
+    before = world.entry()
+    assert verify(relay, world) == 1
+    assert "relay whoami did not answer; nothing verified" in capsys.readouterr().err
+    assert world.entry() == before and world.tasks_reads() == [] and checks(relay) == []
+
+
+def test_verify_reconciles_a_close_made_through_relay(relay, world):
+    relay.reply(whoami=OUTSIDE, broadcast_status=cohort_view([row()], verdict="released",
+                                                             close={"revision": 2, "at": NOW}),
+                broadcast_check=checked("released"))
+    assert verify(relay, world) == 0
+    assert fence.read(relay.env, ID).state == "closed" and fence.read(relay.env, ID).closeRevision == 2
+    assert world.tasks_reads() == []
+    assert checks(relay)[0]["argv"][checks(relay)[0]["argv"].index("--revision") + 1] == "2"
+
+
+def test_verify_exit_codes(relay, world):
+    world.guard_saw()
+    relay.reply(whoami=RESOLVED, broadcast_status=own_view(), broadcast_check=checked("quiescent"))
+    assert verify(relay, world) == 0
+    relay.reply(whoami=RESOLVED, broadcast_status=own_view(), broadcast_check=checked("entry-fenced"))
+    assert verify(relay, world) == 3
+    relay.reply(whoami=RESOLVED, broadcast_status=own_view(), broadcast_check={"stdout": None, "rc": 1,
+                                                                               "stderr": "relay: STALE_HOLD: x\n"})
+    assert verify(relay, world) == 1
+    relay.reply(whoami=OUTSIDE, broadcast_status=cohort_view([row()], verdict="all-held"), broadcast_check=checked())
+    assert verify(relay, world) == 0
+
+
+def test_verify_replays_operation_id(relay, world):
+    op = "11111111-2222-4333-8444-555555555555"
+    relay.reply(whoami=RESOLVED, broadcast_status=own_view(), broadcast_check=checked())
+    world.guard_saw()
+    verify(relay, world, "--operation-id", op)
+    [call] = checks(relay)
+    assert call["argv"][call["argv"].index("--operation-id") + 1] == op
+
+
+def test_verify_dispatches_for_a_strong_id(relay, world, monkeypatch):
+    seen = []
+    monkeypatch.setattr(quiesce_strong, "verify", lambda *a, **k: seen.append(a) or 0)
+    assert run(relay, "verify", ID) == 0 and seen
