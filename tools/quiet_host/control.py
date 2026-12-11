@@ -26,7 +26,20 @@ _FORMS = {
         'extend': ({'--revision', '--expires-at', '--operation-id'}, set()),
         'watch': (set(), set()),
     },
+    # Relay's own recipient and issuer commands for strong holds (plan ruling 18).
+    ('relay', 'broadcast'): {
+        'lookup': (set(), set()),
+        'read': (set(), set()),
+        'status': (set(), set()),
+        'received': ({'--revision', '--operation-id'}, set()),
+        'accept': ({'--revision', '--operation-id', '--receipt-id'}, set()),
+        'decline': ({'--revision', '--operation-id', '--receipt-id', '--reason'}, set()),
+        'check': ({'--revision', '--operation-id'}, set()),
+        'close': ({'--revision', '--operation-id'}, set()),
+    },
 }
+# Verbs that name no request id.
+_ID_LESS = frozenset({('relay', 'broadcast', 'lookup')})
 # Verbs admitted under a hold only for a request the binding is held under.
 _OWN_REQUEST = frozenset({'wait', 'received', 'check'})
 # Waits on the harness's own children: probed hook names (hook-tool-names, codex 0.166.0);
@@ -43,8 +56,11 @@ Call = namedtuple('Call', 'kind verb request_id', defaults=(None, None))
 COMPETING = Call('competing')
 
 
-def hold_command(argv: list[str]) -> tuple[str, str] | None:
-    """(verb, request UUID) when argv is exactly a hold-command form, else None."""
+def hold_command(argv: list[str]) -> tuple[str, str | None] | None:
+    """(verb, request UUID) when argv is exactly a hold-command form, else None; the
+    id-less `relay broadcast lookup` gives (verb, None)."""
+    if tuple(argv[:3]) in _ID_LESS:
+        return (argv[2], None) if len(argv) == 3 else None
     if len(argv) < 4:
         return None
     verbs = _FORMS.get((argv[0], argv[1]))
