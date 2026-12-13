@@ -37,8 +37,8 @@ are whole-file renders.
 A file renders in the schema its runtime reads: `{"schema": 2, "subscribers": …}`, or
 `{"schema": 3, "searchPath": …, "subscribers": …}` with `search_path` in it, placeholders
 and all. The list must be one relay accepts once this home is expanded (distinct,
-normalized, without `:`), and the table is refused otherwise. v0.11.0, the
-standalone pin, reads schema 3, so only the `reconcile-v0.11.0` file holds the list. The
+normalized, without `:`), and the table is refused otherwise. v0.13.0, the
+standalone pin, reads schema 3, so only the `reconcile-v0.13.0` file holds the list. The
 user confirms the list at the activation that first uses it; a later edit changes the
 digest of each file that holds it, and so needs a new deployment and new qualification of
 its routes.
@@ -64,7 +64,12 @@ the live runtime and file untouched.
 
 `check` checks current and effective target policy paths independently. Every
 live policy keeps a target path for the same home, event and matcher, unless a
-named removal retires its subscribers. A policy can move to another group for
+named removal retires its subscribers or a route drop ends it. A built-in relay
+policy (`relay-hooks`, `relay-provenance`) has no subscriber to retire: an entry in
+`route_drops` (`{ home, event, policy, owner }`, owner a task id holding the ruling)
+lets the target end that policy's route on one home's event. `check` refuses a drop
+without an owner, of a policy that is not built in, listed twice, naming no live
+route, or whose target still routes the policy. A policy can move to another group for
 that event and matcher. The two literal Claude Notification matchers are disjoint.
 Overlap involving other matchers is rejected.
 
@@ -91,7 +96,7 @@ contains those exact deployed JSON bytes under
 qualification before records exist. It starts from the live routes and applies
 the slice's own targets. It inherits subscriber definitions used by the
 live files and those referenced by the slice. The slice can add `runtimes`, `subscribers` and
-`target_files`, and can name `reconciliation_next` and `removals`. Each
+`target_files`, and can name `reconciliation_next`, `removals` and `route_drops`. Each
 `[[moves]]` entry has a `home`, the zero-based `binding` index in that home's
 ordered array, and replacement `lines` using the same syntax as `next`. For example,
 a slice that moves a Codex Stop binding to a new native command can contain
@@ -216,8 +221,7 @@ An owner allowance becomes `{}`. On a transport failure, agy's own termination
 reasons and positive safe-integer refires allow the turn to end. Other failures
 produce a one-line `continue` reason. Stop loads v0.5.0 and calls the guard once.
 The separate native Stop refresh still heals settings. All three agy relay
-bindings use v0.5.0 and the digest-addressed file shared with Claude Code and
-both Codex homes. Reconciliation selects the same subscribers in `reconcile-v0.11.0`.
+bindings use v0.5.0 and the digest-addressed file shared with Claude Code. Reconciliation selects the same subscribers in `reconcile-v0.13.0`.
 
 The activation reference `hq-a83688:agy-owner-activation` reserves a note on
 hq-a83688 for the user's grant. On a candidate branch, the reference alone
@@ -244,21 +248,54 @@ notice after donor-2 was frozen, and donor-2 has no subscriber for it. The line
 has a 5 second timeout. Relay's latency support covers only the measured native
 entries, so with this extra line SessionStart latency is unknown by relay's rule.
 The user accepted this limitation on hq-8185d3. Stop is unaffected. Every other Claude
-Code relay line keeps the shared file. The
-Codex homes and the work Claude Code home are unchanged.
+Code relay line keeps the shared file. The work Claude Code home is unchanged.
 
-Their remaining donor lines stay `native` and are not delivered. Each `owner` names
-the open task responsible for its later activation. hq-2e7bf4 owns the Codex
-SessionStart profile and capture notices. hq-fe88ef owns the Codex claim guard, the
+Its remaining donor lines stay `native` and are not delivered. Each `owner` names
+the open task responsible for its later activation. hq-fe88ef owns the Codex claim guard, the
 work Claude Code profile line, and the placement of `tasks notices` once a later
-candidate replaces donor-2. The Codex routes cannot qualify while Codex's hook timeout
-kills relay's subscriber supervisor, which relay-e200ec tracks.
+candidate replaces donor-2.
 
 The activation reference `hq-a83688:claude-donor-activation` reserves a note on
 hq-a83688 for the user's grant. Before merging, deploy and preflight on each host,
 then pause Claude Code sessions. To roll back, revert the merge with
 `git revert -m 1 <merge>` and restart Claude Code sessions. The digest-addressed file
 can stay deployed.
+
+## Codex cutover
+
+Both Codex homes run their seven relay lines (SessionStart, UserPromptSubmit,
+PreToolUse, PermissionRequest, SubagentStop, Stop, SubagentStart) on the v0.13.0
+runtime, each home with its own digest-addressed file: `codex-v0.13.0` and
+`codex-work-v0.13.0` (templates `local/relay/subscribers.codex.template.json` and
+`subscribers.codex-work.template.json`), the frozen hq-2e7bf4 candidate render-3. The
+personal home's SessionStart line carries the halt, stale-instructions, index-repair,
+profile and capture notices; the work home's carries the profile notice only, as the
+work Claude Code home does. Their native profile and capture lines are gone, and so is
+the Codex SessionEnd relay line: Codex's 3 s SessionEnd cap leaves that route's
+`outerFailure` unknown, so it cannot qualify (the user's 2026-12-13 ruling on
+relay-2a834e), and Codex registry rows wait for `relay reap`. `familiar` keeps its live
+`harnesses = ["claude-code", "codex"]` selector in these files because relay validates
+its Stop `privateFields` against the harnesses it selects. The SessionStart notice
+policies (`claude-sessionstart`, `claude-profile`, `capture-notice`) are `existing` states
+under the user's 2026-12-13 grant to activate before relay measured these compositions
+(`hq-2e7bf4:codex-cutover-decision`, activation `hq-2e7bf4:codex-activation`): `codex.json`
+has no build entry for them yet. Their owner, hq-b186a6, moves them to `relay` states
+citing `codex.json` once relay's Codex build entry ships. Policy equivalence passed for
+the capture, index, profile and stale notices at Codex 0.168.0 and 0.177.4, interactive
+and non-interactive; the fixtures have no halt-notice case, so that notice was not
+replayed. `familiar` cannot prove ownership in the replay, so full composition rests on
+live-session evidence. The Codex claim guard and state refresh stay native.
+
+To activate, on each host that shares the settings and from the reviewed branch
+revisions of hq and `local/`: install the v0.13.0 runtime (`just relay-install`), run
+`tools/hook-routes deploy live` for the branch table, which installs `codex-v0.13.0`,
+`codex-work-v0.13.0` and `reconcile-v0.13.0`, then `tools/hook-routes preflight` with no
+`runtime`, `deployed-file` or `deployed-digest` finding. Then merge hq and `local/`, check
+`relay --version` and restart Codex sessions.
+
+To roll back, revert the merge in hq and in `local/` with `git revert -m 1 <merge>`,
+run `just relay-subscribers` and restart Codex sessions. The digest-addressed files can
+stay deployed.
 
 ## Claude Code AskUserQuestion route
 
@@ -279,9 +316,13 @@ with `git revert -m 1 <merge>` and restart Claude Code sessions.
 
 ## Donor policy equivalence
 
-`tools/hook-routes equivalence --next DIR --out FILE` reads the frozen
-`render candidate` directory. It verifies the manifest hashes, subscriber-file
-addresses and binding runtime identity. The pinned relay selects the subscribers
+`tools/hook-routes equivalence --next DIR --out FILE [--candidate SLICE]` reads the frozen
+`render candidate` directory; `--candidate` names the slice it was rendered from, so runtimes
+the slice adds resolve as they did at render. It verifies the manifest hashes, subscriber-file
+addresses and binding runtime identity. A relay line the live render already carries
+unchanged, on the same home and event, is not replayed when the candidate does not carry
+its composition; any other address the directory lacks is refused, including a live
+composition moved to another event. The pinned relay selects the subscribers
 for each binding and dispatches the unchanged bytes through its public hook CLI.
 The output contains a `policyEquivalence` evidence string for each applicable
 policy and case, including the binding, harness, target version, session mode,
@@ -301,8 +342,10 @@ delivery and failure, instruction drift, missing-index repair, empty and
 nonempty capture queues, and Stop refresh. A recorded event describes one
 target version and session mode. The shipped synthetic inputs cover the
 interactive Claude Code 2.1.325 and Codex 0.168.0 fixture targets documented
-by relay, and Claude Code 2.1.331 in both interactive and non-interactive
-(`claude -p`) mode, derived from relay's live payload captures at that version.
+by relay, Claude Code 2.1.331 in both interactive and non-interactive
+(`claude -p`) mode, derived from relay's live payload captures at that version, and
+Codex 0.177.4 SessionStart in both interactive and non-interactive (`codex exec`)
+mode, derived from relay's contract-run payload captures at that version.
 Other targets require sourced fixtures of their own. These strings
 supply the policy check in a qualification row. Live delivery and latency
 have their own evidence requirements.

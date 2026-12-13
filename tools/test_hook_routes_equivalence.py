@@ -39,11 +39,11 @@ def executable(path, source):
 def schema_3_runtime(monkeypatch):
     """The installed relay that reads schema 3."""
     install = os.environ.get("HQ_TEST_RELAY_ROOT")
-    script = (Path(install) if install else Path.home() / ".local/share/relay") / "v0.11.0/node_modules/relay/bin/relay.js"
+    script = (Path(install) if install else Path.home() / ".local/share/relay") / "v0.13.0/node_modules/relay/bin/relay.js"
     if not script.is_file():
         assert not install, "missing CI relay installation"
-        pytest.skip("relay v0.11.0 is not installed")
-    monkeypatch.setitem(TABLE.runtimes, "v0.11.0", replace(TABLE.runtimes["v0.11.0"], script=str(script)))
+        pytest.skip("relay v0.13.0 is not installed")
+    monkeypatch.setitem(TABLE.runtimes, "v0.13.0", replace(TABLE.runtimes["v0.13.0"], script=str(script)))
 
 
 def candidate(root, subscribers, event="SessionStart", version="v0.5.0", search_path=None):
@@ -375,7 +375,7 @@ def test_schema_3_file_replays_a_notice_through_its_search_path(schema_3_runtime
         pytest.skip("an owner command is absent")
     search_path = TABLE.search_directories(Path.home()) if start == "hq" else ["/usr/bin", "/bin"]
     review = candidate(tmp_path / "candidate", [notice(["git-index-health", "--session-start"], "git-index-repair")],
-                       version="v0.11.0", search_path=search_path)
+                       version="v0.13.0", search_path=search_path)
     row, = equivalence.run(TABLE, review, cases(tmp_path, ["index-needing-repair"]), scratch=tmp_path / "scratch",
                            path_env=os.environ["PATH"])
     assert row.status == "passed", row.line
@@ -488,3 +488,64 @@ def test_observer_failure_preserves_independent_delivery(portable_replay, tmp_pa
         assert all(message in composition for message in diagnostics)
         # Another policy's native/relay observations never ride on the composition line.
         assert " native={" not in composition and " relay={" not in composition
+
+
+def _referencing(root, address, event="SessionStart"):
+    """A candidate whose only relay line names `address` on `event` without carrying its bytes."""
+    command, script = TABLE.runtimes["v0.5.0"].argv(Path.home())
+    settings = {"hooks": {event: [{"hooks": [{"type": "command", "timeout": 600,
+        "command": f"'{command}' '{script}' hook --harness claude-code --outer-ms 600000 "
+                   f"--subscribers '{Path.home() / '.config/relay' / address}' {event}"}]}]}}
+    name = TABLE.homes["claude"].path
+    (root / name).parent.mkdir(parents=True)
+    (root / name).write_text(json.dumps(settings))
+    (root / "manifest.json").write_text(json.dumps({"kind": "candidate", "files": {
+        name: sha256((root / name).read_bytes()).hexdigest()}}))
+    return root
+
+
+def test_unchanged_live_composition_is_not_replayed(tmp_path):
+    from hook_routes.render import subscriber_address, subscriber_bytes
+
+    home = Path.home()
+    live = TABLE.subscriber_files["donor-2-shared"]
+    address = subscriber_address(live, subscriber_bytes(TABLE, live, home), home)
+    files = equivalence._reviewed(_referencing(tmp_path / "candidate", address))
+    assert list(equivalence._bindings(TABLE, files, home, tmp_path / "scratch")) == []
+
+
+def test_live_composition_moved_to_another_event_is_refused(tmp_path):
+    from hook_routes.render import subscriber_address, subscriber_bytes
+
+    home = Path.home()
+    live = TABLE.subscriber_files["donor-2-shared"]
+    address = subscriber_address(live, subscriber_bytes(TABLE, live, home), home)
+    files = equivalence._reviewed(_referencing(tmp_path / "candidate", address, "UserPromptSubmit"))
+    with pytest.raises(ValueError, match="unknown candidate address"):
+        list(equivalence._bindings(TABLE, files, home, tmp_path / "scratch"))
+
+
+def test_address_neither_live_nor_in_the_candidate_is_refused(tmp_path):
+    files = equivalence._reviewed(_referencing(tmp_path / "candidate", f"v0.5.0-{'0' * 12}/relay/subscribers.json"))
+    with pytest.raises(ValueError, match="unknown candidate address"):
+        list(equivalence._bindings(TABLE, files, Path.home(), tmp_path / "scratch"))
+
+
+def test_cli_replays_against_the_candidate_slice_runtimes(tmp_path, monkeypatch):
+    from hook_routes import cli
+
+    slice_file = tmp_path / "candidate.toml"
+    slice_file.write_text("""
+        [runtimes."v9.9.9"]
+        command = "/usr/bin/node"
+        script = "~/.local/share/relay/v9.9.9/node_modules/relay/bin/relay.js"
+        commit = "0000000000000000000000000000000000000000"
+        subscriber_schema = 3
+        """)
+    seen = []
+    monkeypatch.setattr(cli, "load", lambda path, **_: TABLE)
+    monkeypatch.setattr(equivalence, "run", lambda table, *args, **kwargs: seen.append(table) or [])
+    args = [*TRACKED_CLI, "equivalence", "--next", str(tmp_path), "--out"]
+    assert cli.main([*args, str(tmp_path / "plain.txt")]) == 0
+    assert cli.main([*args, str(tmp_path / "slice.txt"), "--candidate", str(slice_file)]) == 0
+    assert ["v9.9.9" in table.runtimes for table in seen] == [False, True]

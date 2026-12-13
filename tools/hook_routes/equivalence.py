@@ -12,6 +12,7 @@ import tempfile
 from typing import Literal
 
 from . import relay_runtime
+from .render import render_live
 
 __all__ = ["DEFAULT_CASES", "EvidenceLine", "run"]
 
@@ -124,8 +125,18 @@ def _policies(table, config, home):
     return result
 
 
+def _live_lines(table, home):
+    """(settings path, event, argv) of each live hook line: a candidate that keeps one does not replay it."""
+    rendered = render_live(table, home)
+    return {(settings.path, event, tuple(shlex.split(hook["command"])))
+            for settings in table.homes.values() if settings.harness != "agy" and settings.path in rendered
+            for event, groups in json.loads(rendered[settings.path])["hooks"].items()
+            for group in groups for hook in group["hooks"]}
+
+
 def _bindings(table, files, home, scratch):
     used = set()
+    live = _live_lines(table, home)
     for key, settings in table.homes.items():
         if settings.harness == "agy" or settings.path not in files:
             continue
@@ -139,6 +150,8 @@ def _bindings(table, files, home, scratch):
                         raise ValueError(f"unknown candidate relay command: {argv}")
                     address = Path(argv[8]).relative_to(home / ".config/relay").as_posix()
                     if re.fullmatch(r"v[0-9.]+/relay/subscribers\.json", address):
+                        continue
+                    if address not in files and (settings.path, event, tuple(argv)) in live:
                         continue
                     match = ADDRESS.fullmatch(address)
                     if not match or address not in files:

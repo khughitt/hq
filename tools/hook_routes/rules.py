@@ -306,7 +306,32 @@ def _preserves_selection(line, entry, target_line, target_entry, binding, tool):
     return _includes_filter(target_entry.kinds, kinds) and _includes_filter(target_entry.tools, tools)
 
 
+def _check_route_drops(table):
+    """Each drop names an owner and a built-in route that the live table has and the target ends."""
+    live, target = set(), set()
+    for name, _, _, binding, line, _ in _configuration(table, target=False):
+        live.update((name, binding.event, policy) for policy in line.policies)
+    for name, _, _, binding, line, _ in _configuration(table, target=True):
+        target.update((name, binding.event, policy) for policy in line.policies)
+    seen = set()
+    for drop in table.route_drops:
+        key = (drop.home, drop.event, drop.policy)
+        where = ":".join(key)
+        if not _text(drop.owner) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*-[a-f0-9]{6}", drop.owner):
+            yield Finding("route-drop", where, "route drop needs an authorizing owner task")
+        elif drop.policy not in RELAY_BUILTINS:
+            yield Finding("route-drop", where, "only a relay built-in route can be dropped; retire a subscriber with removals")
+        elif key in seen:
+            yield Finding("route-drop", where, "route is listed for dropping twice")
+        elif key not in live:
+            yield Finding("route-drop", where, "no live route to drop")
+        elif key in target:
+            yield Finding("route-drop", where, "the target still routes this policy")
+        seen.add(key)
+
+
 def _check_cutover_coverage(table, removals):
+    dropped = {(drop.home, drop.event, drop.policy) for drop in table.route_drops}
     target_policies = {}
     target_entries = {}
     for name, home, _, binding, line, files in _configuration(table, target=True):
@@ -322,7 +347,7 @@ def _check_cutover_coverage(table, removals):
         where = _where(name, binding, index)
         entries = selected_entries(table, files, home, binding, line)
         for policy in _declared_policies(table, line, entries):
-            if policy in target_policies.get(key, ()):
+            if policy in target_policies.get(key, ()) or (name, binding.event, policy) in dropped:
                 continue
             retired = {entry.name for entry in entries if table.subscribers[entry.name].policy == policy}
             if retired and retired <= removals and policy not in RELAY_BUILTINS:
@@ -374,6 +399,7 @@ def validate(table: Table, *, home: Path | None = None, records: bool = True) ->
         findings.extend(finding for finding in _check_subscriber_paths(table, home, target=True) if finding not in findings)
     findings.extend(_check_reconciliation(table, removals))
     findings.extend(_check_removals(table, removals))
+    findings.extend(_check_route_drops(table))
     return findings
 
 
