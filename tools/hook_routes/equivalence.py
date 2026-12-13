@@ -12,6 +12,7 @@ import tempfile
 from typing import Literal
 
 from . import relay_runtime
+from .render import subscriber_address, subscriber_bytes
 
 __all__ = ["DEFAULT_CASES", "EvidenceLine", "run"]
 
@@ -124,8 +125,15 @@ def _policies(table, config, home):
     return result
 
 
+def _live_addresses(table, home):
+    """Digest addresses of the live compositions: a candidate that keeps one does not replay it."""
+    return {subscriber_address(source, subscriber_bytes(table, source, home), home)
+            for source in table.subscriber_files.values() if source.path is None and source.runtime is not None}
+
+
 def _bindings(table, files, home, scratch):
     used = set()
+    live = _live_addresses(table, home)
     for key, settings in table.homes.items():
         if settings.harness == "agy" or settings.path not in files:
             continue
@@ -139,6 +147,8 @@ def _bindings(table, files, home, scratch):
                         raise ValueError(f"unknown candidate relay command: {argv}")
                     address = Path(argv[8]).relative_to(home / ".config/relay").as_posix()
                     if re.fullmatch(r"v[0-9.]+/relay/subscribers\.json", address):
+                        continue
+                    if address in live and address not in files:
                         continue
                     match = ADDRESS.fullmatch(address)
                     if not match or address not in files:

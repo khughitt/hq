@@ -488,3 +488,53 @@ def test_observer_failure_preserves_independent_delivery(portable_replay, tmp_pa
         assert all(message in composition for message in diagnostics)
         # Another policy's native/relay observations never ride on the composition line.
         assert " native={" not in composition and " relay={" not in composition
+
+
+def _referencing(root, address):
+    """A candidate whose only relay line names `address` without carrying its bytes."""
+    command, script = TABLE.runtimes["v0.5.0"].argv(Path.home())
+    settings = {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "timeout": 600,
+        "command": f"'{command}' '{script}' hook --harness claude-code --outer-ms 600000 "
+                   f"--subscribers '{Path.home() / '.config/relay' / address}' SessionStart"}]}]}}
+    name = TABLE.homes["claude"].path
+    (root / name).parent.mkdir(parents=True)
+    (root / name).write_text(json.dumps(settings))
+    (root / "manifest.json").write_text(json.dumps({"kind": "candidate", "files": {
+        name: sha256((root / name).read_bytes()).hexdigest()}}))
+    return root
+
+
+def test_unchanged_live_composition_is_not_replayed(tmp_path):
+    from hook_routes.render import subscriber_address, subscriber_bytes
+
+    home = Path.home()
+    live = TABLE.subscriber_files["donor-2-shared"]
+    address = subscriber_address(live, subscriber_bytes(TABLE, live, home), home)
+    files = equivalence._reviewed(_referencing(tmp_path / "candidate", address))
+    assert list(equivalence._bindings(TABLE, files, home, tmp_path / "scratch")) == []
+
+
+def test_address_neither_live_nor_in_the_candidate_is_refused(tmp_path):
+    files = equivalence._reviewed(_referencing(tmp_path / "candidate", f"v0.5.0-{'0' * 12}/relay/subscribers.json"))
+    with pytest.raises(ValueError, match="unknown candidate address"):
+        list(equivalence._bindings(TABLE, files, Path.home(), tmp_path / "scratch"))
+
+
+def test_cli_replays_against_the_candidate_slice_runtimes(tmp_path, monkeypatch):
+    from hook_routes import cli
+
+    slice_file = tmp_path / "candidate.toml"
+    slice_file.write_text("""
+        [runtimes."v9.9.9"]
+        command = "/usr/bin/node"
+        script = "~/.local/share/relay/v9.9.9/node_modules/relay/bin/relay.js"
+        commit = "0000000000000000000000000000000000000000"
+        subscriber_schema = 3
+        """)
+    seen = []
+    monkeypatch.setattr(cli, "load", lambda path, **_: TABLE)
+    monkeypatch.setattr(equivalence, "run", lambda table, *args, **kwargs: seen.append(table) or [])
+    args = [*TRACKED_CLI, "equivalence", "--next", str(tmp_path), "--out"]
+    assert cli.main([*args, str(tmp_path / "plain.txt")]) == 0
+    assert cli.main([*args, str(tmp_path / "slice.txt"), "--candidate", str(slice_file)]) == 0
+    assert ["v9.9.9" in table.runtimes for table in seen] == [False, True]

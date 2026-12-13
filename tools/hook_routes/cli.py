@@ -17,7 +17,7 @@ from .qualification import qualification_findings
 from .references import changed_codex_entries, donor_references
 from .render import check_live, render_candidate, render_live, render_next
 from .rules import checkout_path_findings, route_status, validate
-from .table import HQ, load
+from .table import HQ, load, load_candidate
 from .verify import verify_live
 
 __all__ = ["main"]
@@ -136,6 +136,7 @@ def main(argv):
     replay = commands.add_parser("equivalence", help="compare frozen relay candidates with native fixture callers")
     replay.add_argument("--next", required=True, type=Path)
     replay.add_argument("--out", required=True, type=Path)
+    replay.add_argument("--candidate", type=Path, help="the slice the review directory was rendered from")
     status = commands.add_parser("status", help="show route states, donor references or changed Codex trust keys")
     modes = status.add_mutually_exclusive_group()
     modes.add_argument("--donor", metavar="PATH")
@@ -183,6 +184,8 @@ def main(argv):
         if args.command == "equivalence":
             if args.out.exists():
                 raise ValueError(f"evidence destination already exists: {args.out}")
+            if args.candidate is not None:
+                table = load_candidate(table, args.candidate)
             with tempfile.TemporaryDirectory(prefix="hook-equivalence-") as scratch:
                 rows = equivalence.run(table, args.next, equivalence.DEFAULT_CASES,
                                        scratch=Path(scratch), path_env=os.environ.get("PATH", os.defpath))

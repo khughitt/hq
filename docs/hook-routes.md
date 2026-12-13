@@ -284,9 +284,12 @@ with `git revert -m 1 <merge>` and restart Claude Code sessions.
 
 ## Donor policy equivalence
 
-`tools/hook-routes equivalence --next DIR --out FILE` reads the frozen
-`render candidate` directory. It verifies the manifest hashes, subscriber-file
-addresses and binding runtime identity. The pinned relay selects the subscribers
+`tools/hook-routes equivalence --next DIR --out FILE [--candidate SLICE]` reads the frozen
+`render candidate` directory; `--candidate` names the slice it was rendered from, so runtimes
+the slice adds resolve as they did at render. It verifies the manifest hashes, subscriber-file
+addresses and binding runtime identity. A relay line that still names a live digest-addressed
+composition the candidate does not carry is not replayed; any other address the directory
+lacks is refused. The pinned relay selects the subscribers
 for each binding and dispatches the unchanged bytes through its public hook CLI.
 The output contains a `policyEquivalence` evidence string for each applicable
 policy and case, including the binding, harness, target version, session mode,
