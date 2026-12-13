@@ -4,8 +4,8 @@ Type: guide, data model; document types 1. Binding records, fence files and the
 qualification files use schema 1. This describes current code: HQ's side of Relay's
 quiet-host hold and of its strong holds (`shared-subsystem`, `save-for-shutdown`;
 [Strong holds](#strong-holds)) is implemented but **not wired**. No harness runs the
-guard, Relay has no `RELAY_HOLD_VERIFIER` pointing at the verifier, and the pinned relay
-(v0.11.0) predates the quiet-host producer. Wiring, qualification and activation belong
+guard and Relay has no `RELAY_HOLD_VERIFIER` pointing at the verifier. The pinned relay
+(v0.13.0) ships the quiet-host producer, which nothing here calls yet. Wiring, qualification and activation belong
 to hq-50b5f3 and its strong-hold successor.
 
 A quiet-host hold lets the local user run one measurement on an otherwise quiet host.

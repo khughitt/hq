@@ -4,8 +4,8 @@ Type: guide; document types 1. Install, upgrade and recover the pinned standalon
 runtime and hook images. See [home links](../home-links.md) for launcher ownership
 and [capabilities](../harness-capabilities.md) for native/adapter/policy boundaries.
 
-`relay/package.json` selects v0.11.0; `relay/package-lock.json` fixes its commit to
-`282f47fe672066595845473710228ca0c493194f`. The declared home launcher resolves to
+`relay/package.json` selects v0.13.0; `relay/package-lock.json` fixes its commit to
+`166347d99a07b5ddb36b6498dc64ce8c782ff4d7`. The declared home launcher resolves to
 `relay/bin/relay`, which reads that pin and runs the versioned installation under
 `$HOME/.local/share/relay/` (falling back to the account's passwd home when
 `HOME` is overridden and `RELAY_INSTALL_ROOT` is unset). Node and npm come from `/usr/bin`.
@@ -26,13 +26,13 @@ before an unreachable host can do that only with approval that names it.
 On each host, `just relay-subscribers` runs `tools/hook-routes deploy live`.
 It installs each subscriber file named by the live route table and its reconciliation
 file. The active hook base is `~/.config/relay/v0.5.0-<digest-prefix>`. The reconciliation
-base is `~/.config/relay/v0.11.0-<digest-prefix>`, because the standalone v0.11.0 refuses
+base is `~/.config/relay/v0.13.0-<digest-prefix>`, because the standalone v0.13.0 refuses
 the hooks' schema-2 file. Every pin move moves `reconciliation_file` to a file for the
 new runtime, and a rollback reverts both together: the file's runtime must equal the pin,
 and its base directory is named after that runtime. Different bytes
 at an existing destination cause a refusal. A cutover keeps the previous base for
-rollback until the user accepts it and confirms its removal: a rollback to v0.10.0 reuses
-the retained v0.10.0 installation and its `~/.config/relay/v0.10.0-<digest-prefix>`
+rollback until the user accepts it and confirms its removal: a rollback to v0.11.0 reuses
+the retained v0.11.0 installation and its `~/.config/relay/v0.11.0-<digest-prefix>`
 reconciliation base. Run `just relay-reap` for reconciliation.
 It points `XDG_CONFIG_HOME` at the live table's `reconciliation_file` base. Relay treats
 an absent file as no subscribers and a failing subscriber as a diagnostic, so its exit
@@ -61,7 +61,7 @@ Schema 2 resolves each subscriber's `argv[0]` on `PATH` and passes later argumen
 literally. A relay that reads schema 3 finds it only in the file's `searchPath`, which hq
 renders from `search_path` in `local/harnesses/hook-routes.toml` for a runtime declaring
 `subscriber_schema = 3`; that list is also the subscriber's `PATH`. v0.5.0 and v0.6.0 read
-schema 2. v0.7.0 through v0.11.0 read schema 3 only.
+schema 2. v0.7.0 through v0.13.0 read schema 3 only.
 The active templates use `env` followed by familiar's checkout path
 and the `observe` command. The ops command guard is retired and no retained
 configuration names it.

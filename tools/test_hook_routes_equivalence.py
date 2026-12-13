@@ -39,11 +39,11 @@ def executable(path, source):
 def schema_3_runtime(monkeypatch):
     """The installed relay that reads schema 3."""
     install = os.environ.get("HQ_TEST_RELAY_ROOT")
-    script = (Path(install) if install else Path.home() / ".local/share/relay") / "v0.11.0/node_modules/relay/bin/relay.js"
+    script = (Path(install) if install else Path.home() / ".local/share/relay") / "v0.13.0/node_modules/relay/bin/relay.js"
     if not script.is_file():
         assert not install, "missing CI relay installation"
-        pytest.skip("relay v0.11.0 is not installed")
-    monkeypatch.setitem(TABLE.runtimes, "v0.11.0", replace(TABLE.runtimes["v0.11.0"], script=str(script)))
+        pytest.skip("relay v0.13.0 is not installed")
+    monkeypatch.setitem(TABLE.runtimes, "v0.13.0", replace(TABLE.runtimes["v0.13.0"], script=str(script)))
 
 
 def candidate(root, subscribers, event="SessionStart", version="v0.5.0", search_path=None):
@@ -375,7 +375,7 @@ def test_schema_3_file_replays_a_notice_through_its_search_path(schema_3_runtime
         pytest.skip("an owner command is absent")
     search_path = TABLE.search_directories(Path.home()) if start == "hq" else ["/usr/bin", "/bin"]
     review = candidate(tmp_path / "candidate", [notice(["git-index-health", "--session-start"], "git-index-repair")],
-                       version="v0.11.0", search_path=search_path)
+                       version="v0.13.0", search_path=search_path)
     row, = equivalence.run(TABLE, review, cases(tmp_path, ["index-needing-repair"]), scratch=tmp_path / "scratch",
                            path_env=os.environ["PATH"])
     assert row.status == "passed", row.line
