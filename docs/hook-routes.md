@@ -275,11 +275,23 @@ the Codex SessionEnd relay line: Codex's 3 s SessionEnd cap leaves that route's
 `outerFailure` unknown, so it cannot qualify (the user's 2026-12-13 ruling on
 relay-2a834e), and Codex registry rows wait for `relay reap`. `familiar` keeps its live
 `harnesses = ["claude-code", "codex"]` selector in these files because relay validates
-its Stop `privateFields` against the harnesses it selects. Their policies are `relay`
-states citing `codex.json` and the activation reference `hq-2e7bf4:codex-activation`.
-Policy equivalence passed for every notice at Codex 0.168.0 and 0.177.4, interactive and
-non-interactive; `familiar` cannot prove ownership in the replay, so full composition
-rests on live-session evidence. The Codex claim guard and state refresh stay native.
+its Stop `privateFields` against the harnesses it selects. The SessionStart notice
+policies (`claude-sessionstart`, `claude-profile`, `capture-notice`) are `existing` states
+under the user's 2026-12-13 grant to activate before relay measured these compositions
+(`hq-2e7bf4:codex-cutover-decision`, activation `hq-2e7bf4:codex-activation`): `codex.json`
+has no build entry for them yet. Their owner, hq-b186a6, moves them to `relay` states
+citing `codex.json` once relay's Codex build entry ships. Policy equivalence passed for
+the capture, index, profile and stale notices at Codex 0.168.0 and 0.177.4, interactive
+and non-interactive; the fixtures have no halt-notice case, so that notice was not
+replayed. `familiar` cannot prove ownership in the replay, so full composition rests on
+live-session evidence. The Codex claim guard and state refresh stay native.
+
+To activate, on each host that shares the settings and from the reviewed branch
+revisions of hq and `local/`: install the v0.13.0 runtime (`just relay-install`), run
+`tools/hook-routes deploy live` for the branch table, which installs `codex-v0.13.0`,
+`codex-work-v0.13.0` and `reconcile-v0.13.0`, then `tools/hook-routes preflight` with no
+`runtime`, `deployed-file` or `deployed-digest` finding. Then merge hq and `local/`, check
+`relay --version` and restart Codex sessions.
 
 To roll back, revert the merge in hq and in `local/` with `git revert -m 1 <merge>`,
 run `just relay-subscribers` and restart Codex sessions. The digest-addressed files can
@@ -307,9 +319,10 @@ with `git revert -m 1 <merge>` and restart Claude Code sessions.
 `tools/hook-routes equivalence --next DIR --out FILE [--candidate SLICE]` reads the frozen
 `render candidate` directory; `--candidate` names the slice it was rendered from, so runtimes
 the slice adds resolve as they did at render. It verifies the manifest hashes, subscriber-file
-addresses and binding runtime identity. A relay line that still names a live digest-addressed
-composition the candidate does not carry is not replayed; any other address the directory
-lacks is refused. The pinned relay selects the subscribers
+addresses and binding runtime identity. A relay line the live render already carries
+unchanged, on the same home and event, is not replayed when the candidate does not carry
+its composition; any other address the directory lacks is refused, including a live
+composition moved to another event. The pinned relay selects the subscribers
 for each binding and dispatches the unchanged bytes through its public hook CLI.
 The output contains a `policyEquivalence` evidence string for each applicable
 policy and case, including the binding, harness, target version, session mode,

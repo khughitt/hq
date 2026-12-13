@@ -490,12 +490,12 @@ def test_observer_failure_preserves_independent_delivery(portable_replay, tmp_pa
         assert " native={" not in composition and " relay={" not in composition
 
 
-def _referencing(root, address):
-    """A candidate whose only relay line names `address` without carrying its bytes."""
+def _referencing(root, address, event="SessionStart"):
+    """A candidate whose only relay line names `address` on `event` without carrying its bytes."""
     command, script = TABLE.runtimes["v0.5.0"].argv(Path.home())
-    settings = {"hooks": {"SessionStart": [{"hooks": [{"type": "command", "timeout": 600,
+    settings = {"hooks": {event: [{"hooks": [{"type": "command", "timeout": 600,
         "command": f"'{command}' '{script}' hook --harness claude-code --outer-ms 600000 "
-                   f"--subscribers '{Path.home() / '.config/relay' / address}' SessionStart"}]}]}}
+                   f"--subscribers '{Path.home() / '.config/relay' / address}' {event}"}]}]}}
     name = TABLE.homes["claude"].path
     (root / name).parent.mkdir(parents=True)
     (root / name).write_text(json.dumps(settings))
@@ -512,6 +512,17 @@ def test_unchanged_live_composition_is_not_replayed(tmp_path):
     address = subscriber_address(live, subscriber_bytes(TABLE, live, home), home)
     files = equivalence._reviewed(_referencing(tmp_path / "candidate", address))
     assert list(equivalence._bindings(TABLE, files, home, tmp_path / "scratch")) == []
+
+
+def test_live_composition_moved_to_another_event_is_refused(tmp_path):
+    from hook_routes.render import subscriber_address, subscriber_bytes
+
+    home = Path.home()
+    live = TABLE.subscriber_files["donor-2-shared"]
+    address = subscriber_address(live, subscriber_bytes(TABLE, live, home), home)
+    files = equivalence._reviewed(_referencing(tmp_path / "candidate", address, "UserPromptSubmit"))
+    with pytest.raises(ValueError, match="unknown candidate address"):
+        list(equivalence._bindings(TABLE, files, home, tmp_path / "scratch"))
 
 
 def test_address_neither_live_nor_in_the_candidate_is_refused(tmp_path):
