@@ -221,8 +221,7 @@ An owner allowance becomes `{}`. On a transport failure, agy's own termination
 reasons and positive safe-integer refires allow the turn to end. Other failures
 produce a one-line `continue` reason. Stop loads v0.5.0 and calls the guard once.
 The separate native Stop refresh still heals settings. All three agy relay
-bindings use v0.5.0 and the digest-addressed file shared with Claude Code and
-both Codex homes. Reconciliation selects the same subscribers in `reconcile-v0.13.0`.
+bindings use v0.5.0 and the digest-addressed file shared with Claude Code. Reconciliation selects the same subscribers in `reconcile-v0.13.0`.
 
 The activation reference `hq-a83688:agy-owner-activation` reserves a note on
 hq-a83688 for the user's grant. On a candidate branch, the reference alone
@@ -249,21 +248,42 @@ notice after donor-2 was frozen, and donor-2 has no subscriber for it. The line
 has a 5 second timeout. Relay's latency support covers only the measured native
 entries, so with this extra line SessionStart latency is unknown by relay's rule.
 The user accepted this limitation on hq-8185d3. Stop is unaffected. Every other Claude
-Code relay line keeps the shared file. The
-Codex homes and the work Claude Code home are unchanged.
+Code relay line keeps the shared file. The work Claude Code home is unchanged.
 
-Their remaining donor lines stay `native` and are not delivered. Each `owner` names
-the open task responsible for its later activation. hq-2e7bf4 owns the Codex
-SessionStart profile and capture notices. hq-fe88ef owns the Codex claim guard, the
+Its remaining donor lines stay `native` and are not delivered. Each `owner` names
+the open task responsible for its later activation. hq-fe88ef owns the Codex claim guard, the
 work Claude Code profile line, and the placement of `tasks notices` once a later
-candidate replaces donor-2. The Codex routes cannot qualify while Codex's hook timeout
-kills relay's subscriber supervisor, which relay-e200ec tracks.
+candidate replaces donor-2.
 
 The activation reference `hq-a83688:claude-donor-activation` reserves a note on
 hq-a83688 for the user's grant. Before merging, deploy and preflight on each host,
 then pause Claude Code sessions. To roll back, revert the merge with
 `git revert -m 1 <merge>` and restart Claude Code sessions. The digest-addressed file
 can stay deployed.
+
+## Codex cutover
+
+Both Codex homes run their seven relay lines (SessionStart, UserPromptSubmit,
+PreToolUse, PermissionRequest, SubagentStop, Stop, SubagentStart) on the v0.13.0
+runtime, each home with its own digest-addressed file: `codex-v0.13.0` and
+`codex-work-v0.13.0` (templates `local/relay/subscribers.codex.template.json` and
+`subscribers.codex-work.template.json`), the frozen hq-2e7bf4 candidate render-3. The
+personal home's SessionStart line carries the halt, stale-instructions, index-repair,
+profile and capture notices; the work home's carries the profile notice only, as the
+work Claude Code home does. Their native profile and capture lines are gone, and so is
+the Codex SessionEnd relay line: Codex's 3 s SessionEnd cap leaves that route's
+`outerFailure` unknown, so it cannot qualify (the user's 2026-12-13 ruling on
+relay-2a834e), and Codex registry rows wait for `relay reap`. `familiar` keeps its live
+`harnesses = ["claude-code", "codex"]` selector in these files because relay validates
+its Stop `privateFields` against the harnesses it selects. Their policies are `relay`
+states citing `codex.json` and the activation reference `hq-2e7bf4:codex-activation`.
+Policy equivalence passed for every notice at Codex 0.168.0 and 0.177.4, interactive and
+non-interactive; `familiar` cannot prove ownership in the replay, so full composition
+rests on live-session evidence. The Codex claim guard and state refresh stay native.
+
+To roll back, revert the merge in hq and in `local/` with `git revert -m 1 <merge>`,
+run `just relay-subscribers` and restart Codex sessions. The digest-addressed files can
+stay deployed.
 
 ## Claude Code AskUserQuestion route
 
