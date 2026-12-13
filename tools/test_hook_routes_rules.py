@@ -167,6 +167,71 @@ def test_cutover_changing_unmoved_binding_refused(table):
     assert _findings(replace(table, target_files={"shared": shadow})) == ["cutover-scope"]
 
 
+def _session_end(table, *, policy="relay-hooks", target=()):
+    """A live built-in relay line on SessionEnd whose binding moves to `target`."""
+    from hook_routes.table import RouteState
+
+    line = replace(_relay(), policies=(policy,), subscriber_file="shared", relay_kind="session-end", states={})
+    end = Binding("SessionEnd", None, (line,), next=target)
+    return replace(_stop(table, end), states={policy: RouteState("existing", "owner-123456", grant="grant")})
+
+
+def test_dropping_a_builtin_route_needs_a_named_drop(table):
+    from hook_routes.table import RouteDrop
+
+    table = _session_end(table)
+    assert _findings(table) == ["missing-route"]
+    dropped = replace(table, route_drops=(RouteDrop("codex", "SessionEnd", "relay-hooks", "owner-123456"),))
+    assert _findings(dropped) == []
+
+
+@pytest.mark.parametrize("policy, drop", [
+    ("relay-hooks", ("codex", "SessionEnd", "relay-hooks", "")),
+    ("guard", ("codex", "SessionEnd", "guard", "owner-123456")),
+    ("relay-hooks", ("codex", "Stop", "relay-hooks", "owner-123456")),
+])
+def test_route_drop_needs_owner_builtin_and_a_dropped_live_route(table, policy, drop):
+    from hook_routes.table import RouteDrop
+
+    table = replace(_session_end(table, policy=policy), route_drops=(RouteDrop(*drop),))
+    assert "route-drop" in _findings(table)
+
+
+def test_route_drop_refused_while_the_target_keeps_the_route(table):
+    from hook_routes.table import RouteDrop
+
+    table = _session_end(table)
+    kept = replace(_session_end(table, target=table.homes["codex"].bindings[0].lines),
+                   route_drops=(RouteDrop("codex", "SessionEnd", "relay-hooks", "owner-123456"),))
+    assert _findings(kept) == ["route-drop"]
+
+
+def test_route_drop_listed_twice_refused(table):
+    from hook_routes.table import RouteDrop
+
+    drop = RouteDrop("codex", "SessionEnd", "relay-hooks", "owner-123456")
+    assert _findings(replace(_session_end(table), route_drops=(drop, drop))) == ["route-drop"]
+
+
+def test_candidate_slice_names_route_drops(table, tmp_path):
+    from hook_routes.table import RouteDrop, load_candidate
+
+    candidate = tmp_path / "candidate.toml"
+    candidate.write_text("""
+        route_drops = [{home = "codex", event = "SessionEnd", policy = "relay-hooks", owner = "owner-123456"}]
+
+        [[moves]]
+        home = "codex"
+        binding = 0
+        lines = []
+        """)
+    live = replace(_session_end(table), homes={"codex": replace(
+        table.homes["codex"], bindings=(replace(_session_end(table).homes["codex"].bindings[0], next=None),))})
+    proposed = load_candidate(live, candidate)
+    assert proposed.route_drops == (RouteDrop("codex", "SessionEnd", "relay-hooks", "owner-123456"),)
+    assert _findings(proposed) == []
+
+
 def test_removal_without_owner_refused(table):
     from hook_routes.table import Removal
 

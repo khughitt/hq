@@ -64,7 +64,12 @@ the live runtime and file untouched.
 
 `check` checks current and effective target policy paths independently. Every
 live policy keeps a target path for the same home, event and matcher, unless a
-named removal retires its subscribers. A policy can move to another group for
+named removal retires its subscribers or a route drop ends it. A built-in relay
+policy (`relay-hooks`, `relay-provenance`) has no subscriber to retire: an entry in
+`route_drops` (`{ home, event, policy, owner }`, owner a task id holding the ruling)
+lets the target end that policy's route on one home's event. `check` refuses a drop
+without an owner, of a policy that is not built in, listed twice, naming no live
+route, or whose target still routes the policy. A policy can move to another group for
 that event and matcher. The two literal Claude Notification matchers are disjoint.
 Overlap involving other matchers is rejected.
 
@@ -91,7 +96,7 @@ contains those exact deployed JSON bytes under
 qualification before records exist. It starts from the live routes and applies
 the slice's own targets. It inherits subscriber definitions used by the
 live files and those referenced by the slice. The slice can add `runtimes`, `subscribers` and
-`target_files`, and can name `reconciliation_next` and `removals`. Each
+`target_files`, and can name `reconciliation_next`, `removals` and `route_drops`. Each
 `[[moves]]` entry has a `home`, the zero-based `binding` index in that home's
 ordered array, and replacement `lines` using the same syntax as `next`. For example,
 a slice that moves a Codex Stop binding to a new native command can contain

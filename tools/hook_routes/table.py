@@ -7,7 +7,7 @@ import tomllib
 from typing import Literal
 
 __all__ = [
-    "Binding", "Finding", "Line", "NOTICES", "Removal", "RollbackBase", "RouteState", "Subscriber",
+    "Binding", "Finding", "Line", "NOTICES", "Removal", "RollbackBase", "RouteDrop", "RouteState", "Subscriber",
     "SubscriberFile", "Table", "TargetSubscriberFile", "expand_path", "load", "load_candidate", "HQ",
 ]
 
@@ -45,6 +45,15 @@ class RouteState:
 @dataclass(frozen=True)
 class Removal:
     subscriber: str
+    owner: str
+
+
+@dataclass(frozen=True)
+class RouteDrop:
+    """A built-in relay policy whose route a cutover ends on one home's event, by its owner's ruling."""
+    home: str
+    event: str
+    policy: str
     owner: str
 
 
@@ -168,6 +177,7 @@ class Table:
     target_files: dict[str, TargetSubscriberFile] = field(default_factory=dict)
     reconciliation_next: str | None = None
     removals: tuple[Removal, ...] = ()
+    route_drops: tuple[RouteDrop, ...] = ()
     rollback_bases: dict[str, RollbackBase] = field(default_factory=dict)
     # Where a schema-3 relay finds subscriber commands, in order.
     search_path: tuple[str, ...] = ()
@@ -389,6 +399,7 @@ def load(path: Path, *, source: Path = HQ, launch: Path | None = None) -> Table:
         target_files=_named(data.get("target_files", {}), _target_file),
         reconciliation_next=data.get("reconciliation_next"),
         removals=tuple(Removal(**fields) for fields in data.get("removals", ())),
+        route_drops=tuple(RouteDrop(**fields) for fields in data.get("route_drops", ())),
         rollback_bases=_named(data.get("rollback_bases", {}), _rollback_base),
         search_path=tuple(data.get("search_path", ())),
         source=source,
@@ -408,7 +419,8 @@ def _candidate_additions(current, definitions, construct, where):
 def load_candidate(table: Table, path: Path) -> Table:
     with path.open("rb") as source:
         data = tomllib.load(source)
-    unknown = data.keys() - {"moves", "subscribers", "runtimes", "target_files", "reconciliation_next", "removals"}
+    unknown = data.keys() - {"moves", "subscribers", "runtimes", "target_files", "reconciliation_next", "removals",
+                         "route_drops"}
     if unknown:
         raise ValueError(f"unknown candidate fields: {', '.join(sorted(unknown))}")
 
@@ -447,6 +459,7 @@ def load_candidate(table: Table, path: Path) -> Table:
         target_files=target_files,
         reconciliation_next=data.get("reconciliation_next"),
         removals=removals,
+        route_drops=tuple(RouteDrop(**fields) for fields in data.get("route_drops", ())),
     )
     _validate_structure(proposed)
     return proposed
