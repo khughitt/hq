@@ -18,6 +18,7 @@ __all__ = ["DEFAULT_CASES", "EvidenceLine", "run"]
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/hook-equivalence"
 DEFAULT_CASES = FIXTURES / "cases.json"
+_CAPTURE_DONOR_REVISION = "d4238a981ec907f9b131444b8dae4dde1d2b9b91"
 CASES = {
     "clean-checkout": {"profile", "stale", "index", "capture"},
     "stale-lore-fragment": {"stale"}, "index-needing-repair": {"index"},
@@ -244,8 +245,20 @@ def _assets(table, root, path_env, selected, home):
         _copy(binary.parents[1] / "src/hostkit", dest / "hostkit/src/hostkit")
         (root / "owners/git-index-health").symlink_to("../home/d/hostkit/bin/git-index-health")
     if "capture" in policies:
+        # The retired native capture route lives only in Ops history.
+        git_env = {"PATH": os.defpath, "HOME": str(root / "home"),
+                   "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         for name in ("hooks/capture-notice", "bin/mindful-op"):
-            _copy(ops / name, dest / "ops" / name)
+            source = f"{_CAPTURE_DONOR_REVISION}:{name}"
+            result = subprocess.run(["git", "--no-replace-objects", "-C", str(ops), "show", source],
+                                    env=git_env, capture_output=True)
+            if result.returncode:
+                raise ValueError(f"read capture replay donor {source} from Ops: "
+                                 f"{os.fsdecode(result.stderr).strip()}")
+            target = dest / "ops" / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(result.stdout)
+            target.chmod(0o755)
         binary = _source("mindful", path_env)
         binds.append((binary.parents[1], Path("/packages/mindful")))
         (root / "owners/mindful").symlink_to("/packages/mindful/bin/mindful")

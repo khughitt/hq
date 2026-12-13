@@ -415,6 +415,49 @@ def test_observer_packages_ignore_env_wrapped_ops_guard(tmp_path):
     assert equivalence._observer_packages(table, tmp_path) == [tmp_path / "d/peer-c"]
 
 
+def test_capture_replay_reads_pinned_donor_after_its_removal(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    ops = home / "d" / "ops"
+    ops.mkdir(parents=True)
+    config = tmp_path / "gitconfig"
+    config.touch()
+    env = {
+        "HOME": str(home), "PATH": os.defpath, "GIT_CONFIG_GLOBAL": str(config),
+        "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+        "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+    }
+
+    def git(*args):
+        return subprocess.run(["git", "-C", str(ops), *args], env=env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    git("init")
+    assert Path(git("rev-parse", "--show-toplevel")).resolve() == ops.resolve()
+    assert Path(git("rev-parse", "--absolute-git-dir")).resolve().is_relative_to(ops.resolve())
+    donor = {"hooks/capture-notice": "print('notice')", "bin/mindful-op": "print('op')"}
+    for relative, source in donor.items():
+        executable(ops / relative, source)
+    git("add", *donor)
+    git("-c", "core.hooksPath=/dev/null", "commit", "-m", "Capture donor")
+    monkeypatch.setattr(equivalence, "_CAPTURE_DONOR_REVISION", git("rev-parse", "HEAD"))
+    for relative in donor:
+        (ops / relative).unlink()
+    git("add", "-u", "--", *donor)
+    git("-c", "core.hooksPath=/dev/null", "commit", "-m", "Retire donor")
+
+    binaries = tmp_path / "commands" / "bin"
+    for name in ("mindful", "tasks"):
+        executable(binaries / name, "pass")
+    fixture = tmp_path / "fixture"
+    equivalence._assets(TABLE, fixture, str(binaries), {"mindful": "capture"}, home)
+
+    for relative, source in donor.items():
+        replay = fixture / "home" / "d" / "ops" / relative
+        assert replay.read_text() == "#!/usr/bin/python3\n" + source
+        assert os.access(replay, os.X_OK)
+        assert not (ops / relative).exists()
+
+
 def test_native_profile_uses_deployed_checkout(tmp_path):
     deployed = tmp_path / "home" / "d" / "lore"
     replacement = tmp_path / "alternate"
