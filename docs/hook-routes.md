@@ -37,8 +37,9 @@ are whole-file renders.
 A file renders in the schema its runtime reads: `{"schema": 2, "subscribers": …}`, or
 `{"schema": 3, "searchPath": …, "subscribers": …}` with `search_path` in it, placeholders
 and all. The list must be one relay accepts once this home is expanded (distinct,
-normalized, without `:`), and the table is refused otherwise. v0.13.0, the
-standalone pin, reads schema 3, so only the `reconcile-v0.13.0` file holds the list. The
+normalized, without `:`), and the table is refused otherwise. v0.14.0, the
+standalone pin, and v0.13.0, the Codex hook runtime, read schema 3, so `reconcile-v0.14.0`,
+`codex-v0.13.0` and `codex-work-v0.13.0` hold the list. The
 user confirms the list at the activation that first uses it; a later edit changes the
 digest of each file that holds it, and so needs a new deployment and new qualification of
 its routes.
@@ -221,7 +222,7 @@ An owner allowance becomes `{}`. On a transport failure, agy's own termination
 reasons and positive safe-integer refires allow the turn to end. Other failures
 produce a one-line `continue` reason. Stop loads v0.5.0 and calls the guard once.
 The separate native Stop refresh still heals settings. All three agy relay
-bindings use v0.5.0 and the digest-addressed file shared with Claude Code. Reconciliation selects the same subscribers in `reconcile-v0.13.0`.
+bindings use v0.5.0 and the digest-addressed file shared with Claude Code. Reconciliation selects the same subscribers in `reconcile-v0.14.0`.
 
 The activation reference `hq-a83688:agy-owner-activation` reserves a note on
 hq-a83688 for the user's grant. On a candidate branch, the reference alone
@@ -276,11 +277,11 @@ the Codex SessionEnd relay line: Codex's 3 s SessionEnd cap leaves that route's
 relay-2a834e), and Codex registry rows wait for `relay reap`. `familiar` keeps its live
 `harnesses = ["claude-code", "codex"]` selector in these files because relay validates
 its Stop `privateFields` against the harnesses it selects. The SessionStart notice
-policies (`claude-sessionstart`, `claude-profile`, `capture-notice`) are `existing` states
-under the user's 2026-12-13 grant to activate before relay measured these compositions
-(`hq-2e7bf4:codex-cutover-decision`, activation `hq-2e7bf4:codex-activation`): `codex.json`
-has no build entry for them yet. Their owner, hq-b186a6, moves them to `relay` states
-citing `codex.json` once relay's Codex build entry ships. Policy equivalence passed for
+policies (`claude-sessionstart`, `claude-profile`, `capture-notice`) are `relay` states
+citing `codex.json` from relay v0.14.0 (`c78a6451bf8f559a466dbed8934e5c244491edb1`),
+which carries both v0.13.0 Codex build entries (relay `166347d9`, personal `334812c5...`
+and work `8f762e62...`, linux; activation `hq-2e7bf4:codex-activation`, restored from the
+temporary 2026-12-13 existing-state grant by hq-b186a6). Policy equivalence passed for
 the capture, halt, index, profile and stale notices at Codex 0.168.0 and 0.177.4,
 interactive and non-interactive (capture, index, profile and stale on hq-2e7bf4; halt
 added and replayed on hq-b65c94). `familiar` cannot prove ownership in the replay, so
