@@ -281,10 +281,11 @@ under the user's 2026-12-13 grant to activate before relay measured these compos
 (`hq-2e7bf4:codex-cutover-decision`, activation `hq-2e7bf4:codex-activation`): `codex.json`
 has no build entry for them yet. Their owner, hq-b186a6, moves them to `relay` states
 citing `codex.json` once relay's Codex build entry ships. Policy equivalence passed for
-the capture, index, profile and stale notices at Codex 0.168.0 and 0.177.4, interactive
-and non-interactive; the fixtures have no halt-notice case, so that notice was not
-replayed. `familiar` cannot prove ownership in the replay, so full composition rests on
-live-session evidence. The Codex claim guard and state refresh stay native.
+the capture, halt, index, profile and stale notices at Codex 0.168.0 and 0.177.4,
+interactive and non-interactive (capture, index, profile and stale on hq-2e7bf4; halt
+added and replayed on hq-b65c94). `familiar` cannot prove ownership in the replay, so
+full composition rests on live-session evidence. The Codex claim guard and state refresh
+stay native.
 
 To activate, on each host that shares the settings and from the reviewed branch
 revisions of hq and `local/`: install the v0.13.0 runtime (`just relay-install`), run
@@ -339,7 +340,10 @@ failed composition line and a nonzero command exit. The destination must be new.
 
 The recorded corpus in `tools/fixtures/hook-equivalence/` covers profile
 delivery and failure, instruction drift, missing-index repair, empty and
-nonempty capture queues, and Stop refresh. A recorded event describes one
+nonempty capture queues, clean and halted projects, and Stop refresh. Every
+mapped donor policy selected by a binding must be covered by at least one
+corpus case for that harness and event, or the run refuses with a missing
+fixture coverage error. A recorded event describes one
 target version and session mode. The shipped synthetic inputs cover the
 interactive Claude Code 2.1.325 and Codex 0.168.0 fixture targets documented
 by relay, Claude Code 2.1.331 in both interactive and non-interactive

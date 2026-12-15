@@ -20,10 +20,11 @@ FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/hook-equivalence"
 DEFAULT_CASES = FIXTURES / "cases.json"
 _CAPTURE_DONOR_REVISION = "d4238a981ec907f9b131444b8dae4dde1d2b9b91"
 CASES = {
-    "clean-checkout": {"profile", "stale", "index", "capture"},
+    "clean-checkout": {"profile", "stale", "index", "capture", "halt"},
     "stale-lore-fragment": {"stale"}, "index-needing-repair": {"index"},
     "capture-queue-empty": {"capture"}, "capture-queue-nonempty": {"capture"},
-    "profile-unresolved": {"profile"}, "harness-state-refresh": {"refresh"},
+    "profile-unresolved": {"profile"}, "project-halted": {"halt"},
+    "harness-state-refresh": {"refresh"},
 }
 POLICIES = {
     ("lore", "hook", "profile-notice"): ("profile", "notice"),
@@ -233,7 +234,7 @@ def _assets(table, root, path_env, selected, home):
                 _copy(owner_root / name, owner / name)
         _copy(source, owner / "bin/lore")
         (root / "owners/lore").symlink_to("../home/d/lore/bin/lore")
-    if policies & {"stale", "index"}:
+    if policies & {"stale", "index", "halt"}:
         for name in ("hooks/claude-sessionstart", "bin/git-index-health", "bin/linked.py"):
             _copy(ops / name, dest / "ops" / name)
         for name in ("ops-projects", "assemble-instructions"):
@@ -326,15 +327,20 @@ def run(table, next_dir: Path, cases: Path, *, scratch: Path, path_env: str) -> 
     home = Path.home()
     scratch.mkdir(parents=True, exist_ok=True)
     bindings = list(_bindings(table, _reviewed(next_dir), home, scratch))
+    mapped = {policy for policy, _ in POLICIES.values()}
+    for key, harness, event, _version, _package, _budget, _data, selected in bindings:
+        relevant = {p for p in selected.values() if p in mapped}
+        covered = {p for row in corpus if (row["harness"], row["event"]) == (harness, event)
+                   for p in relevant & CASES[row["case"]]}
+        if relevant - covered:
+            raise ValueError(f"{key}/{event}: missing fixture coverage for {sorted(relevant - covered)}")
     lines = []
     for key, harness, event, version, package, budget, data, selected in bindings:
-        relevant = {p for p in selected.values() if p in set.union(*CASES.values())}
-        covered = set()
+        relevant = {p for p in selected.values() if p in mapped}
         for row in corpus:
             policies = relevant & CASES[row["case"]]
             if (row["harness"], row["event"]) != (harness, event) or not policies:
                 continue
-            covered.update(policies)
             with tempfile.TemporaryDirectory(dir=scratch) as temp:
                 base = Path(temp)
                 tree = base / "fixture"
@@ -389,8 +395,6 @@ def run(table, next_dir: Path, cases: Path, *, scratch: Path, path_env: str) -> 
                                           f"composition failed {binding} {harness} {row['version']} {row['sessionMode']} "
                                           f"{provenance} diagnostic={json.dumps(diagnostic)} "
                                           f"relayCommit={table.runtimes[version].commit} configDigest={sha256(data).hexdigest()}"))
-        if relevant - covered:
-            raise ValueError(f"{key}/{event}: missing fixture coverage for {sorted(relevant - covered)}")
     if not lines:
         raise ValueError("candidate has no donor policy equivalence bindings")
     return lines

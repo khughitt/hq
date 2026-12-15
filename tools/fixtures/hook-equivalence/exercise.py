@@ -74,6 +74,14 @@ def prepare():
     git(CWD, "commit", "-qm", "fixture")
     if CASE["case"] == "index-needing-repair":
         (CWD / ".git/index").unlink()
+    if CASE["case"] == "project-halted":
+        res = subprocess.run(
+            [ROOT / "owners/tasks", "add", "Fixture halt", "--tag", "halt",
+             "--size", "xs", "--complexity", "low", "--process", "direct", "-p", "0"],
+            cwd=CWD, env=ENV, text=True, capture_output=True,
+        )
+        if res.returncode:
+            raise ValueError(f"fixture tasks add: {res.stderr or res.stdout}")
     if "refresh" in CASE["selected"].values():
         # agy replaced its settings link with a regular file; the refresh heals it into local/.
         initialize(HQ)
@@ -144,6 +152,11 @@ def observation(policy, context, success, diagnostic):
         success = success and (context.startswith("profile: unresolved") == (CASE["case"] == "profile-unresolved"))
     if policy == "stale":
         success = success and bool(context) == (CASE["case"] == "stale-lore-fragment")
+    if policy == "halt":
+        if CASE["case"] == "project-halted":
+            success = success and context.startswith("halt: demo is under stop-work halt ") and "(Fixture halt)" in context
+        else:
+            success = success and context == ""
     return {"ok": bool(success), "value": value, "diagnostic": diagnostic}
 
 
@@ -153,6 +166,7 @@ def exercise(side):
         answers = {}
         commands = {"profile": SYNC / "lore/hooks/claude-profile", "capture": SYNC / "ops/hooks/capture-notice",
                     "stale": SYNC / "ops/hooks/claude-sessionstart", "index": SYNC / "ops/hooks/claude-sessionstart",
+                    "halt": SYNC / "ops/hooks/claude-sessionstart",
                     "refresh": HQ / ".githooks/harness-state-refresh"}
         by_command = {}
         for policy in CASE["policies"]:
@@ -161,11 +175,15 @@ def exercise(side):
                 by_command[command] = invoke([command], payload)
             result = by_command[command]
             context = result.stdout
-            if policy in {"stale", "index"}:
+            if policy in {"stale", "index", "halt"}:
                 # The composite donor emits distinct stale, halt and index lines.
-                pieces = [line for line in context.splitlines(keepends=True)
-                          if line.startswith("index:") == (policy == "index")
-                          and not line.startswith(("halt:", "tasks:"))]
+                if policy == "index":
+                    pieces = [line for line in context.splitlines(keepends=True) if line.startswith("index:")]
+                elif policy == "halt":
+                    pieces = [line for line in context.splitlines(keepends=True) if line.startswith(("halt:", "tasks:"))]
+                else:
+                    pieces = [line for line in context.splitlines(keepends=True)
+                              if not line.startswith(("index:", "halt:", "tasks:"))]
                 context = "".join(pieces)
             if policy in {"capture", "index"}:
                 context = context.removesuffix("\n")

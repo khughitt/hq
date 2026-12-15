@@ -46,7 +46,7 @@ def schema_3_runtime(monkeypatch):
     monkeypatch.setitem(TABLE.runtimes, "v0.13.0", replace(TABLE.runtimes["v0.13.0"], script=str(script)))
 
 
-def candidate(root, subscribers, event="SessionStart", version="v0.5.0", search_path=None):
+def candidate(root, subscribers, event="SessionStart", version="v0.5.0", search_path=None, home_key="claude"):
     config = {"schema": 2, "subscribers": subscribers}
     if search_path is not None:
         config = {"schema": 3, "searchPath": search_path, "subscribers": subscribers}
@@ -56,10 +56,11 @@ def candidate(root, subscribers, event="SessionStart", version="v0.5.0", search_
     config.parent.mkdir(parents=True)
     config.write_bytes(data)
     command, script = TABLE.runtimes[version].argv(Path.home())
+    harness = TABLE.homes[home_key].harness
     settings = {"hooks": {event: [{"hooks": [{"type": "command", "timeout": 60,
-        "command": f"'{command}' '{script}' hook --harness claude-code --outer-ms 60000 "
+        "command": f"'{command}' '{script}' hook --harness {harness} --outer-ms 60000 "
                    f"--subscribers '{Path.home() / '.config/relay' / address}' {event}"}]}]}}
-    name = TABLE.homes["claude"].path
+    name = TABLE.homes[home_key].path
     (root / name).parent.mkdir(parents=True)
     (root / name).write_text(json.dumps(settings))
     (root / "manifest.json").write_text(json.dumps({"kind": "candidate", "files": {
@@ -67,15 +68,15 @@ def candidate(root, subscribers, event="SessionStart", version="v0.5.0", search_
     return root
 
 
-def notice(argv, name="lore-profile"):
-    return {"name": name, "role": "notice", "argv": argv, "harnesses": ["claude-code"],
+def notice(argv, name="lore-profile", harnesses=("claude-code",)):
+    return {"name": name, "role": "notice", "argv": argv, "harnesses": list(harnesses),
             "kinds": ["session-start"], "timeoutMs": 6000}
 
 
-def cases(tmp, names, event="SessionStart"):
+def cases(tmp, names, event="SessionStart", harness="claude-code", version="2.1.325", mode="interactive"):
     dest = tmp / "cases.json"
-    dest.write_text(json.dumps([{"case": name, "harness": "claude-code", "event": event,
-        "version": "2.1.325", "sessionMode": "interactive", "source": "unit-fixture"} for name in names]))
+    dest.write_text(json.dumps([{"case": name, "harness": harness, "event": event,
+        "version": version, "sessionMode": mode, "source": "unit-fixture"} for name in names]))
     return dest
 
 
@@ -592,3 +593,43 @@ def test_cli_replays_against_the_candidate_slice_runtimes(tmp_path, monkeypatch)
     assert cli.main([*args, str(tmp_path / "plain.txt")]) == 0
     assert cli.main([*args, str(tmp_path / "slice.txt"), "--candidate", str(slice_file)]) == 0
     assert ["v9.9.9" in table.runtimes for table in seen] == [False, True]
+
+
+def test_mapped_policy_without_case_is_refused(portable_replay, tmp_path):
+    claim = {"name": "tasks-claim-guard", "role": "guard", "argv": ["tasks", "hook", "claim-guard"],
+             "harnesses": ["claude-code"], "kinds": ["turn-end"], "timeoutMs": 6000}
+    refresh = {"name": "harness-state-refresh", "role": "observer", "registry": "occurrence",
+               "argv": ["harness-state-refresh"], "harnesses": ["claude-code"],
+               "kinds": ["turn-end"], "timeoutMs": 6000}
+    review = candidate(tmp_path / "stop", [claim, refresh], event="Stop")
+    with pytest.raises(ValueError, match=r"missing fixture coverage.*\['claim'\]"):
+        equivalence.run(TABLE, review, cases(tmp_path, ["harness-state-refresh"], event="Stop"),
+                        scratch=tmp_path / "scratch-stop", path_env=os.environ["PATH"])
+    halt_review = candidate(tmp_path / "halt", [notice(["tasks", "hook", "halt-notice"], "tasks-halt-notice")])
+    with pytest.raises(ValueError, match=r"missing fixture coverage.*\['halt'\]"):
+        equivalence.run(TABLE, halt_review, cases(tmp_path, ["profile-unresolved"]),
+                        scratch=tmp_path / "scratch-halt", path_env=os.environ["PATH"])
+
+
+def test_default_cases_cover_halt_for_every_session_start_target():
+    events = json.loads((CASES / "events.json").read_bytes())
+    default_rows = json.loads((CASES / "cases.json").read_bytes())
+    targets = {(e["harness"], e["version"], e["sessionMode"]) for e in events if e["event"] == "SessionStart"}
+    for harness, version, mode in sorted(targets):
+        found = {r["case"] for r in default_rows
+                 if (r["harness"], r["version"], r["sessionMode"], r["event"]) == (harness, version, mode, "SessionStart")}
+        assert {"clean-checkout", "project-halted"} <= found, (harness, version, mode, found)
+
+
+def test_real_halt_replay_passes_for_clean_and_halted_project(schema_3_runtime, tmp_path):
+    if not shutil.which("tasks"):
+        pytest.skip("tasks command is absent")
+    sub = notice(["tasks", "hook", "halt-notice"], "tasks-halt-notice", harnesses=("codex",))
+    review = candidate(tmp_path / "candidate", [sub], version="v0.13.0",
+                       search_path=TABLE.search_directories(Path.home()), home_key="codex")
+    selected = cases(tmp_path, ["clean-checkout", "project-halted"],
+                     harness="codex", version="0.177.4", mode="interactive")
+    rows = equivalence.run(TABLE, review, selected, scratch=tmp_path / "scratch", path_env=os.environ["PATH"])
+    assert [(r.policy, r.status) for r in rows] == [("halt", "passed"), ("halt", "passed")], rows
+    assert any("case=clean-checkout " in r.line for r in rows)
+    assert any("case=project-halted " in r.line for r in rows)
