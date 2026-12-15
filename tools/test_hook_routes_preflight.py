@@ -381,7 +381,7 @@ def deployed_host(tmp_path, runtime):
     # The standalone launcher uses the checkout pin independently of the hook's runtime.
     installs = tmp_path / ".local/share/relay"
     installs.mkdir(parents=True)
-    for version in ("v0.5.0", "v0.6.0", "v0.7.0", "v0.13.0"):
+    for version in ("v0.5.0", "v0.6.0", "v0.7.0", "v0.14.0"):
         source = runtime.parents[2] / version
         assert source.is_dir(), f"missing relay installation for preflight: {source}"
         (installs / version).symlink_to(source, target_is_directory=True)
@@ -391,7 +391,7 @@ def deployed_host(tmp_path, runtime):
     guard = Subscriber("fixture-guard", "guard", ("env", "/usr/bin/python3", f"~/{guard_path}"), 500)
     state = RouteState("existing", owner="owner-123abc", grant="fixture")
     # The standalone relay reads schema 3 only.
-    reconcile = replace(table.subscriber_files["reconcile-v0.13.0"], subscribers=(entry, *source.subscribers))
+    reconcile = replace(table.subscriber_files["reconcile-v0.14.0"], subscribers=(entry, *source.subscribers))
     files = dict(table.subscriber_files, reconcile=reconcile)
     table = replace(table, reconciliation_file="reconcile", subscriber_files=files,
                     subscribers={**table.subscribers, entry.name: guard},
