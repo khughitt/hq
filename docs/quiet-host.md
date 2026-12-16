@@ -84,6 +84,17 @@ verification showed `discharged: true`. The later command ran once, but the
 empty Codex result left continuation unconfirmed. A wake acknowledges the
 release. It does not establish that the original work resumed.
 
+**Cancelling a wait leaves the hold active.** In both personal and work
+configurations of those same versions, sending SIGINT to the attached
+Relay CLI waiter made `hq quiesce wait` return `cancelled` (exit 4).
+The original session attached a second waiter to the same hold. Extending
+the hold from revision 1 to 2 kept that waiter attached past the original
+expiry, just as it did after a normal slice timeout. The service closed the
+hold at the extended expiry. The second wait reported revision 3 and exited
+0 before the scripted retry ran once. Claude recorded prior work. Codex
+still showed `no action seen yet`. These probes interrupted only a private
+waiter. Terminal interrupts and cancellation of admitted work remain untested.
+
 ## The guard
 
 `tools/quiet-host-guard --harness claude-code|codex EVENT` reads the native hook payload
