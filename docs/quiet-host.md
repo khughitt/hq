@@ -237,6 +237,19 @@ approval left a recorded call in flight through the last observation. That
 entry alone cannot establish execution either. These probes establish neither
 real-model behavior nor coverage for any harness or later version.
 
+**File tools.** In an isolated Claude Code 2.1.348 personal session, the
+guard refused Read while the hold was active. The trace showed no open of
+the test file until the retry after release. That retry returned the same
+kind of text response as the unheld control, including the file path and
+contents. The guard accepts only the Bash result described above, so Relay
+reported `wait released, then turn ended` even though the read succeeded.
+
+An unheld Write reached a permission prompt and left a call in flight.
+The file was never created. This version warned that it ignores
+`Write(./proof.txt)` in the fixture's allow list and checks
+`Edit(./proof.txt)` for every tool that changes that file. The pending
+Write says nothing about whether a quiet-host hold would block it.
+
 **Independent denials.** In a separate test, each of the four shell
 configurations had one extra PreToolUse hook. With that hook silent, the
 retry ran once. With the denial enabled before release, both harnesses
