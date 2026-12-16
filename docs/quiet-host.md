@@ -216,6 +216,16 @@ approval left a recorded call in flight through the last observation. That
 entry alone cannot establish execution either. These probes establish neither
 real-model behavior nor coverage for any harness or later version.
 
+**Overlapping holds.** Releasing one hold discharges only that request. In
+the same four shell configurations, a second hold opened while the session
+waited on the first. After the first release the guard refused the next
+attempt under the second hold. Relay showed the first hold as `released with
+continuation withheld` and identified the second hold in `withheld`. The
+command ran once after the second release. Both Claude rows then showed
+prior work. Both Codex rows still showed `no action seen yet` despite the
+successful execution. Check the remaining hold before interpreting a release
+as permission to continue.
+
 **Recipient refresh.** Post and stop events with outstanding work also look up
 obligations. A failed lookup skips delivery. Otherwise, after writing the event
 and releasing the lock, the guard reads plain recipient status then sends
