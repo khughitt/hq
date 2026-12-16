@@ -17,6 +17,20 @@ TABLE = load(ROOT / "tools/fixtures/hook-routes/harnesses/hook-routes.toml")
 CASES = ROOT / "tools/fixtures/hook-equivalence"
 # The tracked table, launched from this checkout (hook-routes defaults to local/).
 TRACKED_CLI = ["--table", str(ROOT / "tools/fixtures/hook-routes/harnesses/hook-routes.toml"), "--launch", str(ROOT)]
+OPS_DONOR_FILES = ("hooks/claude-sessionstart", "bin/git-index-health", "bin/linked.py")
+LORE_DONOR_FILES = ("bin/lore", "hooks/claude-profile")
+LORE_DONOR_DIRS = ("src/lore", "profiles")
+
+
+def _has_ops_donor(home=None):
+    ops = (Path.home() if home is None else home) / "d/ops"
+    return all((ops / relative).is_file() for relative in OPS_DONOR_FILES)
+
+
+def _has_lore_donor(home=None):
+    lore = (Path.home() if home is None else home) / "d/lore"
+    return (all((lore / relative).is_file() for relative in LORE_DONOR_FILES)
+            and all((lore / relative).is_dir() for relative in LORE_DONOR_DIRS))
 
 
 @pytest.fixture(autouse=True)
@@ -94,7 +108,7 @@ def portable_replay(tmp_path, monkeypatch):
     executable(lore / "hooks/claude-profile", "print('profile: fixture')")
     executable(lore / "bin/lore", "raise SystemExit('deployed owner was not selected')")
     ops = home / "d/ops"
-    for relative in ("hooks/claude-sessionstart", "bin/git-index-health", "bin/linked.py"):
+    for relative in OPS_DONOR_FILES:
         executable(ops / relative, "pass")
     binaries = tmp_path / "commands"
     for name in ("tasks", "lore"):
@@ -188,8 +202,9 @@ def test_unknown_fixture_and_unknown_candidate_are_refused(tmp_path):
 
 def test_real_replay_leaves_host_untouched(tmp_path, monkeypatch):
     if not (Path(TABLE.runtimes["v0.5.0"].argv(Path.home())[1]).is_file()
-            and shutil.which("git-index-health") and shutil.which("harness-state-refresh")):
-        pytest.skip("relay or an owner command is absent")
+            and shutil.which("git-index-health") and shutil.which("harness-state-refresh")
+            and shutil.which("tasks") and _has_ops_donor() and _has_lore_donor()):
+        pytest.skip("relay, an owner command, or a donor source is absent")
     repo = ROOT
     # Include the main checkout when pytest runs in the task worktree.
     admin = repo / ".git"
@@ -372,8 +387,8 @@ def test_owner_expects_the_files_list_as_a_subscribers_path(tmp_path, search_pat
 
 @pytest.mark.parametrize("start", ["hq", "system"])
 def test_schema_3_file_replays_a_notice_through_its_search_path(schema_3_runtime, tmp_path, start):
-    if not shutil.which("git-index-health"):
-        pytest.skip("an owner command is absent")
+    if not (shutil.which("git-index-health") and shutil.which("tasks") and _has_ops_donor()):
+        pytest.skip("an owner command or ops donor source is absent")
     search_path = TABLE.search_directories(Path.home()) if start == "hq" else ["/usr/bin", "/bin"]
     review = candidate(tmp_path / "candidate", [notice(["git-index-health", "--session-start"], "git-index-repair")],
                        version="v0.14.0", search_path=search_path)
@@ -622,8 +637,8 @@ def test_default_cases_cover_halt_for_every_session_start_target():
 
 
 def test_real_halt_replay_passes_for_clean_and_halted_project(schema_3_runtime, tmp_path):
-    if not shutil.which("tasks"):
-        pytest.skip("tasks command is absent")
+    if not (shutil.which("tasks") and _has_ops_donor()):
+        pytest.skip("tasks or ops donor source is absent")
     sub = notice(["tasks", "hook", "halt-notice"], "tasks-halt-notice", harnesses=("codex",))
     review = candidate(tmp_path / "candidate", [sub], version="v0.14.0",
                        search_path=TABLE.search_directories(Path.home()), home_key="codex")
@@ -633,3 +648,55 @@ def test_real_halt_replay_passes_for_clean_and_halted_project(schema_3_runtime, 
     assert [(r.policy, r.status) for r in rows] == [("halt", "passed"), ("halt", "passed")], rows
     assert any("case=clean-checkout " in r.line for r in rows)
     assert any("case=project-halted " in r.line for r in rows)
+
+
+@pytest.mark.parametrize("missing", [
+    None,
+    "hooks/claude-sessionstart",
+    "bin/git-index-health",
+    "bin/linked.py",
+    "tasks",
+    "dir:hooks/claude-sessionstart",
+])
+def test_real_halt_replay_skips_when_ops_donor_or_tasks_is_absent(tmp_path, monkeypatch, missing):
+    home = tmp_path / "home"
+    home.mkdir()
+    bins = tmp_path / "bin"
+    bins.mkdir()
+    if missing != "tasks":
+        executable(bins / "tasks", "pass")
+    if missing is not None:
+        ops = home / "d/ops"
+        for relative in OPS_DONOR_FILES:
+            if relative == missing:
+                continue
+            if missing == f"dir:{relative}":
+                (ops / relative).mkdir(parents=True)
+                continue
+            executable(ops / relative, "pass")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", str(bins))
+    with pytest.raises(pytest.skip.Exception):
+        test_real_halt_replay_passes_for_clean_and_halted_project(None, tmp_path / "run")
+
+
+def test_real_halt_replay_runs_when_tasks_and_ops_donor_are_present(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    bins = tmp_path / "bin"
+    executable(bins / "tasks", "pass")
+    for relative in OPS_DONOR_FILES:
+        executable(home / "d/ops" / relative, "pass")
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("PATH", str(bins))
+    seen = []
+
+    def stub_run(table, review, selected, *, scratch, path_env):
+        seen.append((review, selected, path_env))
+        return [
+            equivalence.EvidenceLine("codex/SessionStart", "halt", "passed", "case=clean-checkout "),
+            equivalence.EvidenceLine("codex/SessionStart", "halt", "passed", "case=project-halted "),
+        ]
+
+    monkeypatch.setattr(equivalence, "run", stub_run)
+    test_real_halt_replay_passes_for_clean_and_halted_project(None, tmp_path / "run")
+    assert len(seen) == 1 and seen[0][2] == str(bins)

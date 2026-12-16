@@ -132,14 +132,20 @@ setup or partial run retains available evidence and remains unverified.
 The accepted hosted omissions are these exact local integration checks:
 
 - tools/test_harness_links.py::test_registered_owner_targets_match_portable_fixture_shapes
-- tools/test_hook_routes_equivalence.py::test_real_replay_leaves_host_untouched, when a required owner command is absent
+- tools/test_hook_routes_equivalence.py::test_real_replay_leaves_host_untouched, when a required owner command or donor source is absent
+- tools/test_hook_routes_equivalence.py::test_schema_3_file_replays_a_notice_through_its_search_path (`[hq]`, `[system]`), when a required owner command or ops donor source is absent
+- tools/test_hook_routes_equivalence.py::test_real_halt_replay_passes_for_clean_and_halted_project, when `tasks` or an ops donor source is absent
 
-The equivalence test runs the installed index-repair owner and the copied hq refresh
-against independent disposable checkouts. It also checks one real mixed-notice
-dispatch, the private PID namespace and absence of host process handles in the
-fixture registry and supervisor. The remaining equivalence tests call the pinned
-hosted relay for budget admission, then use fixture transport observations for
-command output and evidence checks. They require no namespace privileges.
+These equivalence tests run real owners and private donor scripts inside a private PID
+namespace: `test_real_replay_leaves_host_untouched` runs the installed index-repair
+owner, the copied hq refresh and one real mixed-notice dispatch while checking the
+private PID namespace and absence of host process handles in the fixture registry and
+supervisor; `test_schema_3_file_replays_a_notice_through_its_search_path` and
+`test_real_halt_replay_passes_for_clean_and_halted_project` replay schema-3 index and
+halt notices through the pinned v0.14.0 relay against the local ops donor. The
+remaining equivalence tests call the pinned hosted relay for budget admission, then use
+fixture transport observations for command output and evidence checks. They require no
+namespace privileges.
 
 Portable owner fixtures exercise link behavior without private checkouts. The local
 integration check uses the local project registry to copy real owner targets and
