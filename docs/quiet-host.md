@@ -237,27 +237,33 @@ approval left a recorded call in flight through the last observation. That
 entry alone cannot establish execution either. These probes establish neither
 real-model behavior nor coverage for any harness or later version.
 
-**File tools.** In an isolated Claude Code 2.1.348 personal session, the
-guard refused Read while the hold was active. The trace showed no open of
-the test file until the retry after release. That retry returned the same
-kind of text response as the unheld control, including the file path and
-contents. The guard accepts only the Bash result described above, so Relay
-reported `wait released, then turn ended` even though the read succeeded.
+**File tools.** In isolated Claude Code 2.1.348 sessions with both personal
+and work hooks, the guard refused Read and Write during a hold. The traces
+showed no open of the target for either tool until the retry after release.
+Read returned the same type of text response as the unheld control, including
+the path and contents. Write created a temporary file with the expected
+bytes and renamed it into place.
 
-An initial unheld Write reached a permission prompt and left a call in
-flight without creating a file. This version warned that it ignores
+An initial personal Write control reached a permission prompt and left a
+call in flight without creating a file. This version warned that it ignores
 `Write(./proof.txt)` in the fixture's allow list and checks
-`Edit(./proof.txt)` for every tool that changes that file. With that rule,
-the unheld Write created the file. A hold blocked the first Write attempt.
-The retry after release wrote the expected bytes to a temporary file and
-renamed it into place. As with Read, Relay missed the continuation.
+`Edit(./proof.txt)` for every tool that changes that file. The completed
+Write and Edit pairs used that single-file rule.
 
-**Edit has an earlier read.** In the unheld personal control, a separate
-Read supplied the original text before a shell command. After that command
-finished, the trace showed a second open of the target and a 42-byte read
-about 31 ms before the Edit guard started. The file changed only after
-the guard ran. This leaves a gap in what the hook can establish about
-file access. Whether the same read occurs during a hold remains untested.
+**Edit can read the file before refusal.** Each Edit test started with
+a separate Read followed by a shell command. After the command ended,
+both profiles opened the target again and read 42 bytes before the Edit
+guard started. This happened in both unheld controls and during both
+holds, about 29 ms before the guard in the personal held case and 27 ms
+in the work held case. The guard refused both attempts. Only the retries
+after release changed the file. The traces establish when the reads
+occurred, but do not identify what requested them. The guard cannot
+guarantee that the target stays unread during a hold.
+
+All six held file cases had a successful retry in the original session.
+Relay reported `wait released, then turn ended` in each one. The guard
+accepts only the Bash result described above as proof of continuation.
+Both profiles remain uncovered.
 
 **Independent denials.** In a separate test, each of the four shell
 configurations had one extra PreToolUse hook. With that hook silent, the
