@@ -226,6 +226,15 @@ approval left a recorded call in flight through the last observation. That
 entry alone cannot establish execution either. These probes establish neither
 real-model behavior nor coverage for any harness or later version.
 
+**Independent denials.** In a separate test, each of the four shell
+configurations had one extra PreToolUse hook. With that hook silent, the
+retry ran once. With the denial enabled before release, both harnesses
+displayed its reason and the retry never executed. Neither delivered a
+post for that retry. Claude reported `wait released, then turn ended`.
+Codex showed `no action seen yet` in both the allowed and denied cases.
+Use the native refusal and execution evidence to distinguish those outcomes.
+These results apply only to the configurations with the extra test hook.
+
 **Overlapping holds.** Releasing one hold discharges only that request. In
 the same four shell configurations, a second hold opened while the session
 waited on the first. After the first release the guard refused the next
