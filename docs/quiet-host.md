@@ -199,6 +199,23 @@ non-zero exits can prove execution if distinguishable from refusal. Unsupported
 results, including Codex strings and missing posts for yielded calls, can leave
 real progress unreported. Native qualification is still required.
 
+**What the shell hooks can show.** Isolated interactive probes used scripted
+models and both personal and work hook compositions. Each retry stayed in
+the original session. A marker written after release and the process exit
+established execution independently of the guard.
+
+| Harness and retry | Observed hook input for the retry | Continuation |
+| --- | --- | --- |
+| Claude Code 2.1.348, silent exit 0 | Matching Bash PostToolUse with the five fields above and empty output | Prior work |
+| Claude Code 2.1.348, exit 7 | PostToolUseFailure with `error` set to `Exit code 7`, `is_interrupt` false and no response | Missed real work |
+| Claude Code 2.1.348, approval declined | PreToolUse only through teardown, no execution | Unconfirmed |
+| Codex 0.178.0, code mode, silent exit 0 or 7 | Matching Bash PostToolUse with the same empty string for either exit | Missed real work |
+
+A failure message alone cannot establish that a command ran. A declined
+approval left a recorded call in flight through the last observation. That
+entry alone cannot establish execution either. These probes establish neither
+real-model behavior nor coverage for any harness or later version.
+
 **Recipient refresh.** Post and stop events with outstanding work also look up
 obligations. A failed lookup skips delivery. Otherwise, after writing the event
 and releasing the lock, the guard reads plain recipient status then sends
