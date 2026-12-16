@@ -244,11 +244,20 @@ kind of text response as the unheld control, including the file path and
 contents. The guard accepts only the Bash result described above, so Relay
 reported `wait released, then turn ended` even though the read succeeded.
 
-An unheld Write reached a permission prompt and left a call in flight.
-The file was never created. This version warned that it ignores
+An initial unheld Write reached a permission prompt and left a call in
+flight without creating a file. This version warned that it ignores
 `Write(./proof.txt)` in the fixture's allow list and checks
-`Edit(./proof.txt)` for every tool that changes that file. The pending
-Write says nothing about whether a quiet-host hold would block it.
+`Edit(./proof.txt)` for every tool that changes that file. With that rule,
+the unheld Write created the file. A hold blocked the first Write attempt.
+The retry after release wrote the expected bytes to a temporary file and
+renamed it into place. As with Read, Relay missed the continuation.
+
+**Edit has an earlier read.** In the unheld personal control, a separate
+Read supplied the original text before a shell command. After that command
+finished, the trace showed a second open of the target and a 42-byte read
+about 31 ms before the Edit guard started. The file changed only after
+the guard ran. This leaves a gap in what the hook can establish about
+file access. Whether the same read occurs during a hold remains untested.
 
 **Independent denials.** In a separate test, each of the four shell
 configurations had one extra PreToolUse hook. With that hook silent, the
