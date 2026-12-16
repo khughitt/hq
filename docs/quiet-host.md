@@ -117,8 +117,19 @@ The refusal tells the session four things:
 - after release, check the next action is still wanted and authorized.
 
 Claude Code is told to run `hq quiesce wait ID` with the Bash tool's
-`run_in_background` set and a 600000 ms timeout. Codex is told to run the wait in the
-foreground. UserPromptSubmit and SessionStart add a notice as context and never block.
+`run_in_background` set and a 600000 ms timeout. UserPromptSubmit and SessionStart add a
+notice as context and never block.
+
+Codex is told to poll twice with an empty `write_stdin`: first each command it left
+running that will finish by itself, then the wait. Servers and watchers are left running,
+and the session goes on to the wait. Such a session keeps reading busy.
+
+Codex 0.178.0 hands back a session id after 10 s by default. In the one observed run, a job
+that had exited stayed in flight, and the session read busy, for 3.4 s until the model
+polled it and PostToolUse fired. Whether the hook fires without a poll is unknown. A root
+Stop also clears the entry, but a session waiting in its turn does not reach one.
+`write_stdin` fires no hook, so the guard never refuses a poll and never sees other input
+sent that way. Whether a model follows this copy is not yet qualified.
 
 ### Stop backstop
 

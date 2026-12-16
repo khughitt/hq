@@ -119,10 +119,20 @@ GOLDEN_TAIL = ("\nWhen the wait reports released, check whether your next action
                "(turn or spend pauses, task halts, approvals) still apply after release.")
 
 
+# Codex hands back a session id after 10 s by default, and reports a command's end to hooks only
+# when that session is polled (relay-b65f84, codex 0.178.0).
+CODEX_WAIT = ("first poll each command session you left running that will finish by itself, until it exits: the "
+              "hold counts it as busy until you do. Leave servers, watchers and other commands that do not finish "
+              f"running, and do not wait for them. Then run `hq quiesce wait {U}`. Codex hands back a session id "
+              "while the wait is still running: poll that session until the wait reports released or still held, "
+              "within ten minutes. To poll, call `write_stdin` with the session id, no input and a long "
+              "`yield_time_ms` (up to 300000), in an exec cell whose own `yield_time_ms` is a little longer.")
+
+
 @pytest.mark.parametrize("harness,instruction", [
     ("claude-code", f"run `hq quiesce wait {U}` with the Bash tool's run_in_background set and a 600000 ms "
                     "timeout; you may end your turn while it runs, and its completion resumes you."),
-    ("codex", f"run `hq quiesce wait {U}` in the foreground; it returns within ten minutes."),
+    ("codex", CODEX_WAIT),
     ("pi", f"run `hq quiesce wait {U}`."),
 ])
 def test_refusal_text_exact(utc, harness, instruction):
@@ -134,6 +144,11 @@ def test_notice_names_requests_and_wait(utc):
     assert U in notice and V in notice and "2027-01-15T08:00:00Z" in notice
     assert f"hq quiesce wait {U}" in notice
     assert "will be refused" in notice
+
+
+def test_every_codex_copy_asks_for_both_polls(utc):
+    assert text.notice("codex", [U, V], EXPIRY).endswith(CODEX_WAIT)
+    assert text.stop_reason("codex", U, EXPIRY).endswith(CODEX_WAIT)
 
 
 BROADCAST_FORMS = [
