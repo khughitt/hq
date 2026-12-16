@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from test_pre_commit import ROUTES_OK  # the stub that accepts only the hook's exact call
+
 HOOK = Path(__file__).with_name("pre-commit")
 CHECKOUT = HOOK.parent.parent
 
@@ -21,12 +23,6 @@ def load_hook():
     module = importlib.util.module_from_spec(spec)
     loader.exec_module(module)
     return module
-
-
-# The staged example-route check: a stub that accepts only the hook's exact call.
-ROUTES_OK = ("#!/usr/bin/env python3\nimport os, sys\nargs = sys.argv[1:]\n"
-             "assert args[:3] == ['--table', 'examples/harnesses/hook-routes.toml', '--launch']"
-             " and os.path.isabs(args[3]), args\nassert args[4:] == ['validate'], args\n")
 
 
 @pytest.fixture
