@@ -114,8 +114,7 @@ def _hook_launcher(argv: list[str]) -> bool:
     return False
 
 
-def _table(proc: str, limit: int):
-    started = time.monotonic()
+def _table(proc: str, limit: int, deadline: float):
     try:
         names = os.listdir(proc)
     except OSError:
@@ -125,7 +124,7 @@ def _table(proc: str, limit: int):
         raise ScanBound(f'process scan over its bound ({len(pids)} > {limit} entries)')
     table = {}
     for pid in pids:
-        if time.monotonic() - started > SCAN_TIME_S:
+        if time.monotonic() >= deadline:
             raise ScanBound(f'process scan over its bound ({SCAN_TIME_S:.1f} s)')
         stat = _stat(proc, pid)
         if stat is not None:
@@ -151,16 +150,22 @@ def _subtree(children, root: int) -> list[int]:
 
 
 def _refs(table, children, candidates, root: int, waits: list[dict], resident: tuple[str, ...],
-          proc: str) -> list[str]:
+          proc: str, deadline: float) -> list[str] | None:
     """Up to four refs naming the competing processes among `candidates`: wait processes, hold
     commands, hook launchers, resident matches, their subtrees and launcher-only parents are
     not competing."""
     parent = {pid: table[pid][0] for pid in candidates if pid in table}
     wait_ids = {(w['pid'], w['start']) for w in waits if isinstance(w, dict) and 'pid' in w}
     patterns = [re.compile(p) for p in resident]
-    argvs = {pid: _argv(proc, pid) for pid in candidates}
+    argvs = {}
+    for pid in candidates:
+        if time.monotonic() >= deadline:
+            return None
+        argvs[pid] = _argv(proc, pid)
     excluded: set[int] = set()
     for pid in candidates:
+        if time.monotonic() >= deadline:
+            return None
         argv = argvs[pid]
         command = ' '.join(argv)
         launcher_side = ((pid, table[pid][1]) in wait_ids or hold_argv(argv) is not None or _hook_launcher(argv))
@@ -182,20 +187,21 @@ def _refs(table, children, candidates, root: int, waits: list[dict], resident: t
         refs.append(f'pid {pid}: {text}'.encode()[:200].decode('utf-8', 'ignore'))
         if len(refs) == REF_LIMIT:
             break
-    return refs
+    return refs if time.monotonic() < deadline else None
 
 
 def competing(member: dict, waits: list[dict], resident: tuple[str, ...], proc: str = '/proc',
               limit: int = SCAN_LIMIT) -> list[str] | None:
     """Up to four refs naming the member's competing live descendants; [] when drained;
     None when the scan cannot finish inside its bound."""
+    deadline = time.monotonic() + SCAN_TIME_S
     try:
-        table = _table(proc, limit)
+        table = _table(proc, limit, deadline)
     except ScanBound:
         return None
     root = member['pid']
     children = _descendants(table, root)
-    return _refs(table, children, _subtree(children, root), root, waits, resident, proc)
+    return _refs(table, children, _subtree(children, root), root, waits, resident, proc, deadline)
 
 
 def _cgroup(proc: str, pid: int) -> str | None:
@@ -251,15 +257,16 @@ def accounted(member: dict, resident: tuple[str, ...], proc: str = '/proc', cgro
     listed = _cgroup_pids(os.path.join(cgroup_root, path.lstrip('/')), limit)
     if listed is None:
         return None
+    deadline = time.monotonic() + SCAN_TIME_S
     try:
-        table = _table(proc, limit)
+        table = _table(proc, limit, deadline)
     except ScanBound:
         return None
     children = _descendants(table, root)
     grouped = {int(p) for p in listed if p.isdigit()}
     candidates = (set(_subtree(children, root)) | grouped) - {root} - _ancestors(table, root)
     candidates = sorted(pid for pid in candidates if pid in table and table[pid][2] not in ('Z', 'X', 'x'))
-    return _refs(table, children, candidates, root, [], resident, proc)
+    return _refs(table, children, candidates, root, [], resident, proc, deadline)
 
 
 def within(pid: int, member: dict, proc: str = '/proc', cgroup_root: str = '/sys/fs/cgroup') -> bool | None:
@@ -291,8 +298,9 @@ def within(pid: int, member: dict, proc: str = '/proc', cgroup_root: str = '/sys
 
 def has_wait(member: dict, request_id: str, proc: str = '/proc', limit: int = SCAN_LIMIT) -> bool:
     """Whether a hold wait for request_id runs under the member process."""
+    deadline = time.monotonic() + SCAN_TIME_S
     try:
-        table = _table(proc, limit)
+        table = _table(proc, limit, deadline)
     except ScanBound:
         return False
     for pid in _subtree(_descendants(table, member['pid']), member['pid']):

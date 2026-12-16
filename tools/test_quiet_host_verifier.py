@@ -553,3 +553,23 @@ def test_accounted_reads_child_cgroups(tmp_path):
     cgroups.set(SCOPE + '/delegated', [6000])
     found = process.accounted(member, (), proc.root, cgroups.root)
     assert found is not None and any('pid 6000' in ref for ref in found)
+
+
+@pytest.mark.parametrize('strong', [False, True])
+def test_scan_deadline_includes_last_cmdline(scoped, monkeypatch, strong):
+    proc, cgroups, member = scoped
+    proc.add(101, 100, ['mcp-server'], cgroup=SCOPE)
+    cgroups.set(SCOPE, [100, 101])
+    clock = [10.0]
+    original = process._argv
+
+    def slow_read(root, pid):
+        clock[0] += 1
+        return original(root, pid)
+
+    monkeypatch.setattr(process.time, 'monotonic', lambda: clock[0])
+    monkeypatch.setattr(process, '_argv', slow_read)
+    if strong:
+        assert process.accounted(member, ('mcp-server',), proc.root, cgroups.root) is None
+    else:
+        assert process.competing(member, [], ('mcp-server',), proc.root) is None

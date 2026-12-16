@@ -41,6 +41,41 @@ def _args(argv: list[str]) -> tuple[str, str]:
     return argv[1], argv[2]
 
 
+def _large_start(raw: bytes) -> dict:
+    """Recover complete top-level identity fields before a large tool_input.
+
+    Never search inside the tool input for a session id or classify a truncated
+    command as a control operation. Missing identity takes the usual error path.
+    """
+    import json  # Keep the ordinary hook path free of the standard decoder.
+
+    prefix = raw.decode('utf-8', errors='surrogateescape')
+    decoder = json.JSONDecoder()
+    fields = {}
+    pos = 0
+
+    def consume(token):
+        nonlocal pos
+        while pos < len(prefix) and prefix[pos] in ' \r\t\n':
+            pos += 1
+        if not prefix.startswith(token, pos):
+            raise ValueError('invalid oversized hook header')
+        pos += len(token)
+
+    consume('{')
+    while True:
+        consume('')
+        name, pos = decoder.raw_decode(prefix, pos)
+        consume(':')
+        if name == 'tool_input':
+            return fields
+        consume('')
+        value, pos = decoder.raw_decode(prefix, pos)
+        if name in ('session_id', 'agent_id', 'tool_use_id', 'tool_name'):
+            fields[name] = value
+        consume(',')
+
+
 def main(argv: list[str], stdin=None, stdout=None, stderr=None, env=os.environ) -> int:
     """Always exits 0. Prints a refusal or a notice, or nothing (the call proceeds)."""
     stdin = stdin or sys.stdin.buffer
@@ -50,8 +85,11 @@ def main(argv: list[str], stdin=None, stdout=None, stderr=None, env=os.environ) 
         harness, event = _args(argv)
         raw = stdin.read(PAYLOAD_LIMIT + 1)
         if len(raw) > PAYLOAD_LIMIT:
-            raise ValueError(f'hook payload over {PAYLOAD_LIMIT} bytes')
-        payload = jloads(raw.decode('utf-8'))
+            if event != 'PreToolUse' or _fence_present(env):
+                raise ValueError(f'hook payload over {PAYLOAD_LIMIT} bytes')
+            payload = _large_start(raw)
+        else:
+            payload = jloads(raw.decode('utf-8'))
         if not isinstance(payload, dict):
             raise ValueError('hook payload is not a JSON object')
         output = handle(harness, event, payload, env, now_ms())

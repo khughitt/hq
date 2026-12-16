@@ -228,7 +228,16 @@ def update(env, key: str, fn, now_ms: int) -> Binding | None:
     directory = _private_dir(os.path.join(_private_dir(quiesce_dir(env)), 'bindings'))
     fd = os.open(os.path.join(directory, '.lock'), os.O_RDWR | os.O_CREAT, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        deadline = time.monotonic() + 0.1
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError('binding lock busy') from None
+                time.sleep(min(remaining, 0.005))
         path = binding_path(env, key)
         names = [n for n in os.listdir(directory) if n.endswith('.json')]
         _prune(directory, names, path)

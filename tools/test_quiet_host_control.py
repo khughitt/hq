@@ -119,7 +119,7 @@ GOLDEN_TAIL = ("\nWhen the wait reports released, check whether your next action
                "(turn or spend pauses, task halts, approvals) still apply after release.")
 
 
-# Codex hands back a session id after 10 s by default, and reports a command's end to hooks only
+# Codex was observed to report a yielded command's end to hooks only
 # when that session is polled (relay-b65f84, codex 0.178.0).
 CODEX_WAIT = ("first poll each command session you left running that will finish by itself, until it exits: the "
               "hold counts it as busy until you do. Leave servers, watchers and other commands that do not finish "

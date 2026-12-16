@@ -487,3 +487,35 @@ def test_stop_backstop_missing_coverage_allows(backstop, tmp_path, monkeypatch):
     monkeypatch.setattr(guard, 'COVERAGE_PATH', str(tmp_path / 'absent.toml'))
     out, err = fire(guard.main, backstop.env, 'claude-code', 'Stop', {'session_id': 's1', 'stop_hook_active': False})
     assert out is None and 'absent.toml' in err
+
+
+def test_contended_store_fails_open_without_waiting_for_release(world):
+    import fcntl
+    import threading
+
+    hold(world, (U, FAR))
+    store.update(world.env, ROOT, lambda b: None, world.clock.t)
+    lock = Path(store.binding_path(world.env, ROOT)).with_name('.lock')
+    with lock.open() as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        rescue = threading.Timer(1, fcntl.flock, (handle, fcntl.LOCK_UN))
+        rescue.start()
+        try:
+            start = time.monotonic()
+            assert bash(world, 'pytest') is None
+            assert time.monotonic() - start < 0.5
+        finally:
+            rescue.cancel()
+            rescue.join()
+    assert denied(bash(world, 'pytest'))
+
+
+def test_large_write_checks_known_binding_without_parsing_tool_input(world):
+    hold(world, (U, FAR))
+    data = {'tool_name': 'Write', 'tool_use_id': 'big', 'tool_input': {'content': 'x' * guard.PAYLOAD_LIMIT}}
+    assert denied(call(world, 'PreToolUse', **data))
+    assert record(world).requests[U]['refused'] is not None
+    hold(world)
+    assert call(world, 'PreToolUse', **data) is None
+    hold(world, (U, FAR))
+    assert call(world, 'PreToolUse', session_id='', **data) is None

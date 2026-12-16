@@ -91,6 +91,11 @@ PostToolUseFailure, UserPromptSubmit, SessionStart, Stop and SubagentStop.
 - **Fail open.** Anything but a positive answer allows the call: an absent socket, a
   refused connection, a timeout, a Relay without the producer (`UNKNOWN_OP`), a bad
   reply, a crash, or a launcher that cannot load. No positive answer is reused.
+  The guard waits at most 100 ms for each binding lock acquisition. For a PreToolUse
+  larger than 1 MiB it reads complete top-level identity fields preceding
+  `tool_input` in the bounded prefix and checks the binding without interpreting
+  the command. An unreadable identity fails open. With a pending or active strong
+  fence, an oversized start or lock failure still denies.
 - **Bindings.** Claude Code sessions are bound as `claude-code:<session_id>`; their
   subagents share the root's binding. Codex sessions are bound as `codex:<agent_id>`,
   or `codex:<session_id>` for the root.
@@ -221,7 +226,8 @@ null, with `missing` set to `no guard evidence for this binding`.
 - `load` is `busy` when the in-flight ledger is non-empty, or when a live descendant
   of the member process is competing.
 - `load` is `drained` when there are neither. It is null with `missing` when the member
-  handle is not alive or the `/proc` scan exceeds its bound (4096 entries or 0.3 s).
+  handle is not alive or the `/proc` scan exceeds its bound (4096 entries or 0.3 s,
+  including command-line reads and resident checks in both scans).
 - The scan excludes zombies and resident processes (the qualification file's
   `resident` regular expressions, with their descendants).
 - It also excludes Relay's wait processes, hold-command processes and HQ's hook

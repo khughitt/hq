@@ -16,7 +16,7 @@ def _wait_instruction(harness: str, request_id: str) -> str:
         return (f"run {command} with the Bash tool's run_in_background set and a 600000 ms timeout; "
                 "you may end your turn while it runs, and its completion resumes you.")
     if harness == 'codex':
-        # Codex yields a session id after 10 s, and fires a command's PostToolUse only once that session is polled.
+        # Codex 0.178.0 was observed to fire PostToolUse for a yielded command only after a poll.
         return ('first poll each command session you left running that will finish by itself, until it exits: the '
                 'hold counts it as busy until you do. Leave servers, watchers and other commands that do not finish '
                 f'running, and do not wait for them. Then run {command}. Codex hands back a session id while the '
