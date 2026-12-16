@@ -112,6 +112,37 @@ lines = [{ policies = ["claim-guard"], command = "claim-stop" }]
 The candidate render checks the route structure and writes `manifest.json` with
 `kind = "candidate"` and each output file's full SHA-256.
 
+## Inactive quiet-host candidate
+
+Work with a private snapshot of the operator tree, including its `render.toml`,
+route table, settings, hooks and subscriber templates. Use absolute paths, an
+empty destination outside the snapshot, and the home and stable launch path
+recorded in that snapshot. Keep all outputs private.
+
+```sh
+python3 scripts/quiet_host_candidate.py --donor "$DONOR" --out "$OUT" --launch "$TARGET" --home "$HOME_PATH"
+tools/hook-routes --table "$OUT/staged/harnesses/hook-routes.toml" --launch "$TARGET" render candidate "$OUT/moves.toml" --home "$HOME_PATH" --out "$CHECK"
+diff -qr "$OUT/candidate" "$CHECK"
+```
+
+Use a fresh directory for the independent render. Empty bindings in the staged
+table leave the original hooks intact. The moves append one separate group per
+event to both personal and work homes. Each invokes
+`~/.local/bin/quiet-host-guard --harness HARNESS EVENT` with a five-second
+timeout. PreToolUse and PostToolUse match `"*"`, as does PostToolUseFailure
+on Claude Code only. SessionStart, UserPromptSubmit, SubagentStop and Stop omit
+the matcher. Existing groups retain their order. agy and subscriber files stay
+unchanged.
+
+`candidate/manifest.json` pins the rendered files. The generator checks that
+`promoted/harnesses/hook-routes.toml` gives the same render. Other files under
+`promoted/` supply **inputs** to that check. Use only the manifest-listed
+outputs as candidate settings. The separate `quiet-host-coverage.toml` leaves
+coverage and the Stop backstop off. Rendering neither installs links nor grants
+hook trust. Qualification needs the declared executable link inside the private
+home. Rollout and rollback require separate authorization and the native trust
+procedure in [the Relay runbook](runbooks/relay-runtime.md).
+
 ## Status
 
 - `tools/hook-routes status` prints one JSON row per policy path, with its current
