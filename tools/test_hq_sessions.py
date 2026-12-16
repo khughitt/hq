@@ -678,6 +678,41 @@ def test_archived_flag_shows_archived_codex_threads(env):
     assert "codex-archived" in labels(env.run("sessions", "--archived"))
 
 
+def test_archived_listing_survives_out_of_range_recency_and_resumes_row(env):
+    project = env.project("alpha")
+    codex_db(env.home / ".codex", [
+        thread(env.home / ".codex", TID, project, age_s=120, name="ordinary-row"),
+        thread(env.home / ".codex", TID2, project, archived=1, recency_at_ms=-62167219200000, name="bad-stamp"),
+    ])
+    plain = env.run("sessions", "--archived", "--color", "never")
+    assert plain.returncode == 0, plain.stderr
+    assert "Traceback" not in plain.stderr
+    first, second = rows(plain)
+    assert first.split()[:4] == ["codex", "personal", TID[-8:], "2m"]
+    assert first.endswith("ordinary-row")
+    assert second.split()[:4] == ["codex", "personal", TID2[-8:], "unknown"]
+    assert second.endswith("bad-stamp")
+    assert footer(plain).startswith("2 of 2 shown")
+    painted = env.run("sessions", "--archived", "--color", "always", COLORTERM="truecolor")
+    assert painted.returncode == 0, painted.stderr
+    assert strip(painted.stdout) == plain.stdout
+    resumed = launched(env.run("sessions", "--archived", "-i", input="2\n"))
+    assert resumed["tool"] == "codex" and TID2 in resumed["argv"] and resumed["cwd"] == str(project)
+
+
+def test_age_formats_valid_and_out_of_range_timestamps():
+    from hq_cli import cli
+
+    now_ms = 1_760_000_000_000
+    assert cli.age(now_ms - 5_000, now_ms) == "now"
+    assert cli.age(now_ms - 5 * 60_000, now_ms) == "5m"
+    assert cli.age(now_ms - 2 * 3_600_000, now_ms) == "2h"
+    assert cli.age(now_ms - 3 * 86_400_000, now_ms) == "3d"
+    assert cli.age(0, now_ms) == datetime.fromtimestamp(0).strftime("%Y-%m-%d")
+    assert cli.age(-62167219200000, now_ms) == "unknown"
+    assert cli.age(-10**20, now_ms) == "unknown"
+
+
 def test_empty_preview_codex_rows_stay_hidden_and_uncounted(env):
     project = env.project("alpha")
     codex_db(env.home / ".codex", [

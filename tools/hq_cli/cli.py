@@ -137,7 +137,10 @@ def age(recency_ms: int, now_ms: int) -> str:
         return f"{seconds // 3600}h"
     if seconds < 30 * 86_400:
         return f"{seconds // 86_400}d"
-    return datetime.fromtimestamp(recency_ms / 1000).strftime("%Y-%m-%d")
+    try:
+        return datetime.fromtimestamp(recency_ms / 1000).strftime("%Y-%m-%d")
+    except (OverflowError, OSError, ValueError):
+        return "unknown"
 
 
 def tilde(path: str, user_home: Path) -> str:
