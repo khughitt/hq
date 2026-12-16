@@ -74,6 +74,16 @@ pauses, task halts, approval gates or another hold.
 `wait --slice` defaults to 590 s, below the 600000 ms Bash timeout the refusal names.
 Both `hq` and `relay` wait commands count as control calls, never as work.
 
+A wait that exits 3 leaves the hold active. In the [isolated shell probes](#the-guard),
+Claude Code 2.1.348 and Codex 0.178.0 both attached a second wait after a
+six-second slice. It returned the recorded close at expiry. When the operator
+released between the two Codex waits, the second wait returned that saved
+close without another poll. Both Codex configurations showed `no action seen
+yet` in the gap. The first plain read still showed `discharged: false` and
+verification showed `discharged: true`. The later command ran once, but the
+empty Codex result left continuation unconfirmed. A wake acknowledges the
+release. It does not establish that the original work resumed.
+
 ## The guard
 
 `tools/quiet-host-guard --harness claude-code|codex EVENT` reads the native hook payload
