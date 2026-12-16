@@ -155,13 +155,23 @@ def test_delegate_timeout_yields_diagnostic(notice_home, runtime):
     install_owner(notice_home, DELEGATES[1], """print('{"context":"captures: 3"}')""")
     failure, capture = message(invoke(notice_home, runtime)).splitlines()
     assert failure.startswith("profile: unresolved") and "timed out" in failure
+    assert "ops-profile" not in failure and "lore profile session" in failure
     assert capture == "captures: 3"
+
+
+def test_lore_delegate_failure_uses_lore_recovery_command(notice_home, runtime):
+    install_owner(notice_home, DELEGATES[0], "sys.exit(2)")
+    install_owner(notice_home, DELEGATES[1], "print('{}')")
+    line = message(invoke(notice_home, runtime))
+    assert line.startswith("profile: unresolved") and len(line.splitlines()) == 1
+    assert "ops-profile" not in line and "lore profile session" in line
 
 
 @pytest.mark.parametrize("raw", [b'{}', b'not-json', b'\xff'])
 def test_profile_unresolved_line_kept_on_projection_failure(notice_home, runtime, raw):
     line = message(invoke(notice_home, runtime, raw=raw))
     assert line.startswith("profile: unresolved") and len(line.splitlines()) == 1
+    assert "ops-profile" not in line and "lore profile session" in line
     assert not (notice_home[0] / "calls").exists()
 
 
