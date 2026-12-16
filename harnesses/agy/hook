@@ -31,7 +31,7 @@ NON_BLOCKING_REASONS = frozenset({
 
 
 def _profile_failure_line(detail):
-    return f"profile: unresolved — {detail}; run ops-profile session"
+    return f"profile: unresolved — {detail}; run lore profile session"
 
 
 def refresh_detached_settings(env):
