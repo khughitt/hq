@@ -528,3 +528,17 @@ def test_unreadable_fence_or_qualification_exits_1(world):
     with open(fence.fence_path(world.env, FID), 'w') as f:
         f.write('{')
     assert run(world.paths) == (1, '')
+
+
+def test_resident_cannot_hide_work_from_sealed_resources(world):
+    world.qualify(sustained=True)
+    with open(world.paths.quiet) as f:
+        quiet = f.read()
+    with open(world.paths.quiet, 'w') as f:
+        f.write(quiet.replace('resident = []', 'resident = ["mcp-server"]'))
+    world.install()
+    world.bind(sealed=True, park=parked())
+    world.fake.add(4300, 4242, ['mcp-server'], cgroup=CGROUP)
+    assert world.observe()['resources'] is True
+    world.fake.add(4301, 4300, ['pytest'], cgroup=CGROUP)
+    assert world.observe()['resources'] is False

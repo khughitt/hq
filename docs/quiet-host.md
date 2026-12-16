@@ -164,7 +164,7 @@ Request reasons live in `quiesce/requests/`.
 | Stored request reasons | 64; a new request drops the oldest |
 
 **Incarnation.** The incarnation is the binding's Relay registry `process` handle,
-read from `agents.json` when the record has none and on every SessionStart. A changed
+read from `agents.json` on each event. A changed
 handle resets the record. Evidence from an earlier process never counts.
 
 **Per-record fields:**
@@ -173,20 +173,48 @@ handle resets the record. Evidence from an earlier process never counts.
   the agent's Stop or SubagentStop, or the root's next prompt;
 - `lastLookup`: `known` or `unknown`;
 - `requests`: per request, `seen`, `refused`, `discharged`, `promptAfter`,
-  `unknownPrompt` and `continued`;
+  `unknownPrompt`, `continued` and the refresh fields below;
 - `lastActivityAt`: any PreToolUse;
 - `lastPromptAt`: a genuine prompt;
 - `lastStopAt` and `stopWithWait`: whether the turn that ended launched a hold wait.
 
 **Discharge and continuation.** A refused request is *discharged* at the first `known`
-lookup that no longer names it. The binding's first admitted competing start after
-discharge latches `continued` once:
+lookup that no longer names it. On an unobstructed competing start with a known
+lookup the guard associates the discharged request IDs and their first-seen times
+with the in-flight call in `resumeFor`. A pending approval leaves continuation
+unconfirmed. Only a matching PostToolUse for the same incarnation, agent, tool
+and unambiguous ID with evidence of execution can latch `continued`. The first
+such result uses the prompt flags at completion:
 
 - `unknown` when a prompt after the refusal had an unknown lookup;
 - otherwise `after-prompt` when a genuine prompt came at or after discharge;
 - otherwise `prior-work`.
 
-Later prompts never change the latch.
+Later prompts never change the latch. A root prompt retires root calls but
+preserves Claude child calls. The offline candidate accepts only the foreground
+Claude Bash response with string stdout and stderr, false interrupted, and boolean
+isImage and noOutputExpected. Error, synthetic, cancellation or denial indicators,
+extra response fields, failure events and absent responses never count. Actual
+non-zero exits can prove execution if distinguishable from refusal. Unsupported
+results, including Codex strings and missing posts for yielded calls, can leave
+real progress unreported. Native qualification is still required.
+
+**Recipient refresh.** Post and stop events with outstanding work also look up
+obligations. A failed lookup skips delivery. Otherwise, after writing the event
+and releasing the lock, the guard reads plain recipient status then sends
+`quiet-host.check` for each due request, with one shared 1.25 s deadline. It sends
+no receipt. It requires the same recipient and lifecycle, a newer available
+observation than both the baseline and the last confirmation, and the expected
+facts. A concurrent verifier can supply the advance.
+
+Schema 1 adds optional `pendingRevision` and `syncedRevision` for local changes,
+`observationRevision` for confirmed Relay evidence, `closedSeen` for first absence
+from a known lookup and `terminalReason` for a permanent failure. Old records
+default to no pending or terminal state and zero watermarks. Old latches remain
+historical. Stale completions cannot clear newer pending work. Retry transient
+failures on later events, including registry outages. A pruned request or absent
+recipient row ends retries. Settled closed history stays silent. A new obligation
+after absence or a different process can start fresh.
 
 ## The verifier
 
@@ -228,8 +256,9 @@ null, with `missing` set to `no guard evidence for this binding`.
 - `load` is `drained` when there are neither. It is null with `missing` when the member
   handle is not alive or the `/proc` scan exceeds its bound (4096 entries or 0.3 s,
   including command-line reads and resident checks in both scans).
-- The scan excludes zombies and resident processes (the qualification file's
-  `resident` regular expressions, with their descendants).
+- The scan excludes zombies and individual PIDs matching the qualification file's
+  `resident` expressions. It still scans children. A persistent launcher or helper
+  needs its own match, even for an idle server.
 - It also excludes Relay's wait processes, hold-command processes and HQ's hook
   launchers, with their descendants. A plain launcher ancestor (a shell or interpreter
   whose only live child is the excluded process) is excluded too.
@@ -289,8 +318,7 @@ These are the plan's rulings (hq-5e94d4), as current behaviour.
 7. The Stop backstop is coded but off.
 8. `request` requires `--id`.
 9. The incarnation is the registry's process handle.
-10. HQ sends no `quiet-host.check` on hook events; hq-50b5f3 owns that. Until then,
-    observations reach Relay only through a verified read or a watch.
+10. Hook refresh supplements verified reads and watches. A refresh failure never changes the guard decision.
 
 ## Checking against Relay
 
@@ -313,7 +341,9 @@ exemption, through Relay's `holdFields`, `validObservation`, `validCoverage` and
 - **Refusals after the pre-release read.** Relay keeps only a `stopped` it recorded
   while the request was active, so `release` takes a verified read before it closes. A
   session first refused between that read and the close reads `nothing owed`.
-  `hq quiesce verify ID` after release is required for discharge and continuation.
+  A missing pre-close refusal without a wait is a permanent evidence gap
+  (`missed-refusal`). A later verified read can refresh discharge but cannot restore
+  the lost refusal.
 - **Codex.** Codex `exec`, `write_stdin` and `wait` run without hooks, so Codex stays
   uncovered.
 - **Codex workers.** Codex worker rows carry `root: null`, so an exempt Codex session's
@@ -325,7 +355,9 @@ exemption, through Relay's `holdFields`, `validObservation`, `validCoverage` and
 - **State directories.** The verifier and the guard must see the same `XDG_STATE_HOME`.
   Relay spawns the verifier with the service's environment.
 - **Other hooks.** Short-lived hook processes other than HQ's own launchers read busy
-  while they run.
+  while they run. Synchronous checks can record a concurrent Relay, claim or
+  timing hook as busy. Plain status can retain that reading until another event,
+  active watch or verified read. Relay retains the last active load after close.
 - **Status is current, not a certificate.** The exempt runner's own host-load checks
   judge the measurement.
 
@@ -426,7 +458,9 @@ malformed or warning-carrying read stores nothing and exits 1.
 For each row it verifies, `verify` first takes a drain reading (guard event count, the
 in-flight ledger, and `process.accounted`: the member's descendants and the pids in its
 cgroup v2, less the member, its ancestors, zombies, resident patterns, hold commands and
-hook launchers). Then, for a binding whose record matches the row's process, it stores:
+hook launchers). The same per-PID resident rule applies to park verification,
+seal checks and resource evidence. An unmatched child counts as work and can block
+sealing or handoff. Then, for a binding whose record matches the row's process, it stores:
 
 - `claims`: every claim on this host HQ has seen the binding hold under this fence (only
   grows). A claim is the binding's when its session is one of the binding's forms

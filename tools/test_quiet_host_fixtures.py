@@ -12,7 +12,7 @@ import pytest
 
 from quiet_host import guard, store, verifier
 from quiet_host.strong.coverage import Paths
-from quiet_host.testing import HANDLE, U, V, FakeProc, World, denied, fire
+from quiet_host.testing import BASH_RESPONSE, HANDLE, U, V, FakeProc, World, denied, fire
 
 TOOLS = Path(__file__).resolve().parent
 CASES = TOOLS / 'fixtures' / 'quiet-host' / 'cases.json'
@@ -86,8 +86,8 @@ class Scene:
         return self.event('PreToolUse', tool_name='Bash', tool_input={'command': command},
                           tool_use_id=f'c{self.calls}', **payload)
 
-    def done(self, call_id):
-        self.event('PostToolUse', tool_name='Bash', tool_use_id=call_id)
+    def done(self, call_id, response=None):
+        self.event('PostToolUse', tool_name='Bash', tool_use_id=call_id, tool_response=response)
 
     def observe(self, slots=ACTIVE, agent=ROOT, waits=(), evidence=0, pid=HANDLE['pid']):
         member = {'platform': 'linux', 'host': 'test-host', 'bootId': 'boot-1', 'pid': pid, 'start': HANDLE['start']}
@@ -202,6 +202,8 @@ def run_case(scene, case):
         assert scene.bash(f'hq quiesce wait {U}') is None
         scene.hold()
         guard_says(scene, column)
+        assert scene.observe(slots=CLOSED)['continued'] is None
+        scene.done('c3', BASH_RESPONSE)
         obs = scene.observe(slots=CLOSED)
         assert obs['discharged'] is True and obs['continued'] == 'prior-work'
     elif name == 'Q09':
@@ -330,6 +332,8 @@ def test_full_store_still_refuses_and_discharges(scene):
     assert denied(scene.bash('pytest'))
     scene.hold()
     assert scene.bash('pytest') is None
+    assert store.read_binding(scene.env, ROOT).requests[U]['continued'] is None
+    scene.done('c3', BASH_RESPONSE)
     entry = store.read_binding(scene.env, ROOT).requests[U]
     assert entry['discharged'] is not None and entry['continued'] == 'prior-work'
 
@@ -349,7 +353,7 @@ def test_spawn_races_drain(scene):
     scene.hold((U, FAR))
     scene.event('SessionStart', source='startup')
     seen = []
-    scene.world.relay.on_answer = lambda request: seen.append(scene.observe()['load'])
+    scene.world.relay.on_answer = lambda request: seen.append((request['op'], scene.observe()['load']))
     scene.hold()
     assert scene.bash('pytest') is None
-    assert seen == ['busy']
+    assert seen == [('quiet-host.lookup', 'busy'), ('quiet-host.status', 'busy'), ('quiet-host.check', 'busy')]

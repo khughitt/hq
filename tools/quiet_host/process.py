@@ -152,8 +152,8 @@ def _subtree(children, root: int) -> list[int]:
 def _refs(table, children, candidates, root: int, waits: list[dict], resident: tuple[str, ...],
           proc: str, deadline: float) -> list[str] | None:
     """Up to four refs naming the competing processes among `candidates`: wait processes, hold
-    commands, hook launchers, resident matches, their subtrees and launcher-only parents are
-    not competing."""
+    commands and hook launchers exclude subtrees and launcher-only parents. A resident
+    match excludes that PID alone."""
     parent = {pid: table[pid][0] for pid in candidates if pid in table}
     wait_ids = {(w['pid'], w['start']) for w in waits if isinstance(w, dict) and 'pid' in w}
     patterns = [re.compile(p) for p in resident]
@@ -169,10 +169,11 @@ def _refs(table, children, candidates, root: int, waits: list[dict], resident: t
         argv = argvs[pid]
         command = ' '.join(argv)
         launcher_side = ((pid, table[pid][1]) in wait_ids or hold_argv(argv) is not None or _hook_launcher(argv))
-        if launcher_side or any(p.search(command) for p in patterns):
+        if not launcher_side and any(p.search(command) for p in patterns):
+            excluded.add(pid)
+        if launcher_side:
             excluded.add(pid)
             excluded.update(_subtree(children, pid))
-        if launcher_side:
             current = pid
             while parent.get(current) not in (None, root):
                 up = parent[current]

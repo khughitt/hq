@@ -7,7 +7,7 @@ import time
 
 from turn_pause.record import Frozen, jdumps, jloads
 
-__all__ = ['ENTER_TIMEOUT_S', 'LOOKUP_TIMEOUT_S', 'Lookup', 'enter', 'lookup', 'registry_process',
+__all__ = ['CheckResult', 'check', 'ENTER_TIMEOUT_S', 'LOOKUP_TIMEOUT_S', 'Lookup', 'enter', 'lookup', 'registry_process',
            'state_dir']
 
 LOOKUP_TIMEOUT_S = 0.25
@@ -50,12 +50,20 @@ def _exchange(frame: dict, env, timeout_s: float) -> tuple[dict | None, str | No
     """Send one frame on Relay's socket and return (its reply, None), or (None, why not).
     Pushes (messages without reqId) are skipped."""
     deadline = time.monotonic() + timeout_s
+
+    def remaining_time():
+        left = deadline - time.monotonic()
+        if left <= 0:
+            raise TimeoutError('Relay timeout')
+        return left
+
     req_id = int.from_bytes(os.urandom(4), 'big') | 1
     path = os.path.join(state_dir(env), 'serve.sock')
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
-            conn.settimeout(timeout_s)
+            conn.settimeout(remaining_time())
             conn.connect(path)
+            conn.settimeout(remaining_time())
             conn.sendall((jdumps({'reqId': req_id, **frame}) + '\n').encode())
             buffer = b''
             while True:
@@ -122,3 +130,79 @@ def registry_process(agent_id: str, env) -> dict | None:
     row = snapshot['agents'].get(agent_id)
     process = row.get('process') if isinstance(row, dict) else None
     return process if isinstance(process, dict) else None
+
+
+class CheckResult(Frozen):
+    """Outcome of one recipient refresh. Only observed carries row evidence."""
+    __slots__ = _fields = ('state', 'reason', 'row')
+
+
+def _failure(reply):
+    error = reply.get('error')
+    if reply.get('ok') is False and isinstance(error, dict):
+        if error.get('code') == 'NOT_FOUND':
+            return CheckResult('terminal', 'pruned', None)
+        if (error.get('code') == 'FORBIDDEN'
+                and error.get('message') == 'no quiet-host row for this incarnation'):
+            return CheckResult('terminal', 'missing-row', None)
+    return CheckResult('retry', 'unconfirmed binding or request', None)
+
+
+def _valid_observation(obs):
+    return (isinstance(obs, dict) and type(obs.get('revision')) is int and obs['revision'] > 0
+            and all(type(obs.get(k)) is bool for k in ('stopped', 'ended', 'discharged'))
+            and obs.get('continued', '') in (None, 'prior-work', 'after-prompt')
+            and 'withheld' in obs and (obs['withheld'] is None or isinstance(obs['withheld'], str))
+            and (not obs['continued'] or (obs['discharged'] and obs['withheld'] is None))
+            and isinstance(obs.get('configuration'), str) and isinstance(obs.get('refs'), list)
+            and obs.get('load', '') in ('busy', 'drained', None)
+            and 'fenced' in obs and (obs['fenced'] is None or type(obs['fenced']) is bool))
+
+
+def _valid_view(view, request_id, actor):
+    row, revision = view.get('row'), view.get('revision')
+    close = view.get('close')
+    return (view.get('id') == request_id and type(revision) is int and revision > 0
+            and 'close' in view and (close is None or
+                (isinstance(close, dict) and revision > 1 and close.get('revision') == revision
+                 and type(close.get('at')) is int and close.get('reason') in ('explicit', 'expiry')))
+            and isinstance(row, dict) and row.get('live') == 'alive'
+            and all(row.get(k) == value for k, value in actor.items())
+            and type(row.get('unavailable')) is bool and type(row.get('waited')) is bool
+            and isinstance(row.get('waits'), list) and 'observation' in row
+            and (row['observation'] is None or _valid_observation(row['observation'])))
+
+
+def check(agent_id: str, process: dict, request_id: str, env, timeout_s: float) -> CheckResult:
+    """Measure an advance relative to plain status, including concurrent verification.
+    A closed baseline without debt cannot acquire a stopped observation retroactively.
+    """
+    deadline = time.monotonic() + timeout_s
+    actor = {'agentId': agent_id, 'process': process}
+    frame = {'actor': actor, 'id': request_id}
+    baseline = None
+    reason = ''
+    for op in ('quiet-host.status', 'quiet-host.check'):
+        query = dict(frame, op=op)
+        if baseline is None:
+            query['verified'] = False
+        reply, error = _exchange(query, env, deadline - time.monotonic())
+        if reply is None:
+            return CheckResult('retry', reason or (error or 'no reply')[:120], None)
+        if reply.get('ok') is not True:
+            failure = _failure(reply)
+            return CheckResult('retry', reason, None) if reason else failure
+        if not _valid_view(reply, request_id, actor):
+            return CheckResult('retry', reason or 'invalid recipient view', None)
+        row = reply['row']
+        if baseline is None:
+            baseline = reply
+            prior = row['observation']
+            if reply['close'] and not row['waited'] and not (prior and prior['stopped']):
+                reason = 'no-debt'
+            continue
+        obs = row['observation']
+        if (row['unavailable'] or obs is None or reply['revision'] != baseline['revision']
+                or reply['close'] != baseline['close'] or obs['revision'] <= (prior['revision'] if prior else 0)):
+            return CheckResult('retry', reason or 'no fresh observation', None)
+        return CheckResult('observed', reason, dict(row, closed=reply['close'] is not None))

@@ -264,6 +264,9 @@ def run(smoke: Smoke) -> None:
     refusal = smoke.guard('PreToolUse', tool_name='Bash', tool_input={'command': 'pytest'}, tool_use_id='s1')
     smoke.check('guard refuses a competing start under the hold',
                 bool(refusal) and refusal['hookSpecificOutput']['permissionDecision'] == 'deny', str(refusal))
+    _, plain = row(False)
+    smoke.check('plain status records stopped before verify', plain and plain['observation']['stopped']
+                and plain['observation']['revision'] > second['observation']['revision'], str(plain))
     smoke.check('guard admits the hold wait form', smoke.guard(
         'PreToolUse', tool_name='Bash', tool_input={'command': f'hq quiesce wait {u1}'}, tool_use_id='s2') is None)
     _, third = row()
@@ -290,17 +293,52 @@ def run(smoke: Smoke) -> None:
                 rc == 0 and 'not yet verified' in out and 'pre-release verified read failed' not in err, out + err)
     smoke.check('guard admits the first start after release', smoke.guard(
         'PreToolUse', tool_name='Bash', tool_input={'command': 'pytest'}, tool_use_id='s3') is None)
-    view, closed = row()
+    pending, debtor = row(False)
+    smoke.check('pending approval cannot count as continuation', debtor and debtor['observation']['discharged']
+                and debtor['observation']['continued'] is None and pending['release']['allContinued'] is False,
+                str(debtor))
+    smoke.guard('PostToolUse', tool_name='Bash', tool_use_id='s3',
+                tool_response=dict(stdout='', stderr='', interrupted=False, isImage=False, noOutputExpected=False))
+    view, closed = row(False)
     smoke.check('after release: discharged and continued (prior-work)',
                 closed is not None and closed['observation']['discharged'] is True and
                 closed['observation']['continued'] == 'prior-work' and closed.get('release') == 'continued',
                 str(closed))
     smoke.check('release progress: all discharged and all continued', view is not None and view.get('release') ==
                 {'requested': True, 'allDischarged': True, 'allContinued': True}, str(view and view.get('release')))
+    _, verified = row()
+    smoke.check('verified read agrees after release', verified and verified['release'] == 'continued', str(verified))
+    close_before_check(smoke)
     rc, out, err = smoke.hq('wait', u1, '--slice', '5')
     smoke.check('a late local-user wait reports its bound-member refusal', rc == 1 and 'bound member' in err,
                 f'rc {rc}: {out} {err}')
     print(json.dumps({'relayTree': smoke.tree, 'lookupMs': {'noHold': idle, 'fourHolds': loaded}}), flush=True)
+
+
+def close_before_check(smoke):
+    """Close after the local refusal but before delivery, without HQ's pre-close verify."""
+    from unittest.mock import patch
+    from quiet_host import guard, store
+    request_id = str(uuid.uuid4())
+    rc, out, err = smoke.hq('request', '--id', request_id, '--purpose', 'quiet-host', '--scope', 'host',
+                            '--reason', 'close race', '--deadline', '10m', '--expires', '30m')
+    if not smoke.check('race request opens', rc == 0, out + err):
+        return
+    check = relay_socket.check
+
+    def close_first(agent, process, rid, env, timeout):
+        if rid == request_id:
+            rc, out, err = smoke.outside([env['HQ_RELAY'], 'quiet-host', 'close', rid,
+                                          '--operation-id', str(uuid.uuid4())])
+            smoke.check('close precedes check', rc == 0, out + err)
+        return check(agent, process, rid, env, timeout)
+
+    with patch.object(relay_socket, 'check', close_first):
+        denial = guard.handle('claude-code', 'PreToolUse', dict(session_id='smoke-session', tool_name='Bash',
+                              tool_use_id='race', tool_input={'command': 'pytest'}), smoke.env, guard.now_ms())
+    entry = store.read_binding(smoke.env, MEMBER).requests[request_id]
+    smoke.check('lost refusal remains an explicit gap', denial and entry.get('terminalReason') == 'missed-refusal',
+                str(entry))
 
 
 def validate(smoke: Smoke, replies: str) -> None:

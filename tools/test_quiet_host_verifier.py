@@ -270,7 +270,10 @@ def test_observe_wait_ancestor_with_other_child_busy(world):
 def test_observe_resident_excluded(world):
     evidence(world)
     world.proc.add(130, 100, ['node', '/usr/lib/mcp-server', '--stdio'])
+    assert observe(world)['load'] == 'drained'
     world.proc.add(131, 130, ['helper'])
+    assert observe(world)['load'] == 'busy'
+    world.cov.write_text(COVERED.replace('["mcp-server"]', '["mcp-server", "^helper$"]'))
     assert observe(world)['load'] == 'drained'
 
 
@@ -286,6 +289,15 @@ def test_observe_hook_launcher_excluded(world):
     world.proc.add(150, 100, ['/bin/sh', '-c', f'{TOOLS}/quiet-host-guard --harness claude-code PreToolUse'])
     world.proc.add(151, 150, ['python3', '-S', str(TOOLS / 'quiet-host-guard'), '--harness', 'claude-code',
                               'PreToolUse'])
+    assert observe(world)['load'] == 'drained'
+
+
+def test_hook_sibling_temporarily_busy(world):
+    evidence(world)
+    world.proc.add(150, 100, ['python3', str(TOOLS / 'quiet-host-guard')])
+    world.proc.add(151, 100, ['relay', 'hook'])
+    assert observe(world)['load'] == 'busy'
+    world.proc.remove(151)
     assert observe(world)['load'] == 'drained'
 
 
@@ -504,6 +516,14 @@ def test_accounted_resident_and_orphan(scoped):
     proc.add(105, 100, ['zombie'], state='Z', cgroup=SCOPE)
     cgroups.set(SCOPE, [100, 101, 102, 103, 105])
     assert process.accounted(member, ('mcp-server',), proc.root, cgroups.root) == ['pid 103: pytest']
+    proc.add(106, 101, ['helper'], cgroup=SCOPE)
+    assert process.accounted(member, ('mcp-server',), proc.root, cgroups.root) == ['pid 103: pytest', 'pid 106: helper']
+    proc.remove(106)
+    proc.add(107, 100, ['sh'], cgroup=SCOPE)
+    proc.add(108, 107, ['mcp-server'], cgroup=SCOPE)
+    assert 'pid 107: sh' in process.accounted(member, ('mcp-server',), proc.root, cgroups.root)
+    proc.remove(107)
+    proc.remove(108)
     proc.remove(103)
     cgroups.set(SCOPE, [100, 101, 102, 105])
     assert process.accounted(member, ('mcp-server',), proc.root, cgroups.root) == []

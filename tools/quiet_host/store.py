@@ -106,6 +106,9 @@ _FIELDS = {
 }
 
 
+_SYNC = dict(pendingRevision=None, syncedRevision=0, observationRevision=0, terminalReason=None, closedSeen=False)
+
+
 class Binding:
     """One binding incarnation's guard evidence (schema 1). `requests` maps a quiet-host
     request id to {seen, refused, discharged, promptAfter, unknownPrompt, continued};
@@ -125,7 +128,15 @@ class Binding:
     def from_json(cls, data) -> 'Binding':
         if not isinstance(data, dict) or data.get('schema') != SCHEMA:
             raise ValueError('not a schema-1 binding record')
-        return cls(**{name: data[name] for name in _FIELDS if name in data})
+        record = cls(**{name: data[name] for name in _FIELDS if name in data})
+        for entry in record.requests.values():
+            if 'closedSeen' not in entry and entry.get('continued') is not None:
+                entry['closedSeen'] = True
+            for key, value in _SYNC.items():
+                entry.setdefault(key, value)
+        for call in record.inFlight.values():
+            call.setdefault('resumeFor', {})
+        return record
 
     def reset(self, process) -> None:
         """A new incarnation: keep the agent id, drop every other field."""
@@ -146,10 +157,28 @@ class Binding:
             return
         named = {request_id for request_id, _ in result.obligations}
         for request_id in sorted(named):
-            self.request(request_id, now_ms)
+            entry = self.request(request_id, now_ms)
+            if entry['closedSeen']:
+                entry.update(closedSeen=False, terminalReason=None, discharged=None)
+                for call in self.inFlight.values():
+                    call['resumeFor'].pop(request_id, None)
+            self.due(entry)
         for request_id, entry in self.requests.items():
-            if entry['refused'] is not None and entry['discharged'] is None and request_id not in named:
+            if request_id in named:
+                continue
+            if not entry['closedSeen']:
+                entry['closedSeen'] = True
+                self.due(entry)
+            if entry['refused'] is not None and entry['discharged'] is None:
                 entry['discharged'] = now_ms
+
+    def turn_ended(self, refused):
+        latest = max(self.lastActivityAt or 0, refused or 0, self.lastPromptAt or 0)
+        return self.lastStopAt is not None and not self.stopWithWait and self.lastStopAt > latest
+
+    def due(self, entry):
+        if not entry['terminalReason']:
+            entry['pendingRevision'] = self.revision + 1
 
     def strong_entry(self, request_id: str, now_ms: int) -> dict:
         """This incarnation's evidence under one strong hold, created as seen now; the
@@ -170,7 +199,7 @@ class Binding:
             if len(self.requests) >= REQUEST_LIMIT:
                 del self.requests[min(self.requests, key=lambda k: self.requests[k]['seen'])]
             entry = {'seen': now_ms, 'refused': None, 'discharged': None, 'promptAfter': False,
-                     'unknownPrompt': False, 'continued': None}
+                     'unknownPrompt': False, 'continued': None, **_SYNC}
             self.requests[request_id] = entry
         return entry
 
@@ -178,7 +207,10 @@ class Binding:
         if call_id not in self.inFlight and len(self.inFlight) >= IN_FLIGHT_LIMIT:
             del self.inFlight[min(self.inFlight, key=lambda k: self.inFlight[k]['at'])]
             self.overflow = True
-        self.inFlight[call_id] = {'tool': tool, 'agent': agent, 'at': now_ms}
+        if call_id in self.inFlight:
+            self.inFlight[call_id].update(ambiguous=True, resumeFor={})
+            return
+        self.inFlight[call_id] = {'tool': tool, 'agent': agent, 'at': now_ms, 'resumeFor': {}}
 
     def drop_in_flight(self, keep) -> None:
         self.inFlight = {k: v for k, v in self.inFlight.items() if keep(k, v)}
@@ -222,7 +254,7 @@ def agent_ids(env) -> tuple[str, ...]:
     return tuple(sorted(found))
 
 
-def update(env, key: str, fn, now_ms: int) -> Binding | None:
+def update(env, key: str, fn, now_ms: int, *, existing_only=False) -> Binding | None:
     """Apply fn to the key's record under the directory lock and save it when it changed
     (bumping `revision`). None when BINDING_LIMIT other records exist (store full)."""
     directory = _private_dir(os.path.join(_private_dir(quiesce_dir(env)), 'bindings'))
@@ -243,16 +275,17 @@ def update(env, key: str, fn, now_ms: int) -> Binding | None:
         _prune(directory, names, path)
         record = read_binding(env, key)
         if record is None:
+            if existing_only:
+                return None
             if len([n for n in os.listdir(directory) if n.endswith('.json')]) >= BINDING_LIMIT:
                 return None
-            record = Binding(agentId=key)
+            record = Binding(agentId=key, revision=0)
             before = None
         else:
             before = jdumps(record.to_json())
         fn(record)
         if jdumps(record.to_json()) != before:
-            if before is not None:
-                record.revision += 1
+            record.revision += 1
             _write(path, jdumps(record.to_json()))
         return record
     finally:

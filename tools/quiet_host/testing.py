@@ -15,6 +15,9 @@ V = '11111111-2222-4333-8444-555555555555'
 HANDLE = {'platform': 'linux', 'host': 'test-host', 'bootId': 'boot-1', 'pid': 4242, 'start': '123456'}
 
 
+BASH_RESPONSE = {'stdout': '', 'stderr': '', 'interrupted': False, 'isImage': False, 'noOutputExpected': False}
+
+
 class FakeRelay:
     """A Unix-socket server answering `quiet-host.lookup` per `mode`.
 
@@ -27,6 +30,10 @@ class FakeRelay:
         self.path = os.path.join(state_dir, 'serve.sock')
         self.mode = 'answer'
         self.obligations: list[tuple[str, int]] = []
+        self.observations = {}
+        self.status_mode = self.check_mode = 'ok'
+        self.continued = None
+        self.ended = False
         self.enter_mode = 'ok'
         self.requests: list[dict] = []
         self.on_answer = None
@@ -65,6 +72,29 @@ class FakeRelay:
                 continue
             threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
 
+    def _refresh(self, request):
+        check = request['op'] == 'quiet-host.check'
+        mode = self.check_mode if check else self.status_mode
+        if mode in ('missing', 'pruned', 'registry'):
+            message = ('no quiet-host row for this incarnation' if mode == 'missing'
+                       else 'quiet-host binding cannot be confirmed')
+            return {'ok': False, 'error': {'code': 'NOT_FOUND' if mode == 'pruned' else 'FORBIDDEN',
+                                          'message': message}}
+        uid = request['id']
+        closed = uid not in dict(self.obligations)
+        previous = self.observations.get(uid)
+        if check and mode not in ('unavailable', 'stale'):
+            self.observations[uid] = dict(revision=(previous or {}).get('revision', 0) + 1,
+                                          stopped=True, ended=self.ended, discharged=closed,
+                                          continued=self.continued, withheld=None, refs=['fixture'],
+                                          configuration='fixture', load='busy', fenced=True, missing=None, root=None)
+        row = dict(request['actor'], live='alive', unavailable=mode == 'unavailable', waited=False,
+                   observation=self.observations.get(uid), waits=[])
+        if mode == 'wrong':
+            row['agentId'] = 'other'
+        return dict(ok=True, id=uid, revision=2 if closed or mode == 'race' else 1, row=row,
+                    close=dict(revision=2, at=100, reason='explicit') if closed else None)
+
     def _handle(self, conn):
         with conn:
             data = b''
@@ -78,6 +108,10 @@ class FakeRelay:
             if self.on_answer:
                 self.on_answer(request)
             rid = request.get('reqId')
+            if request.get('op') in ('quiet-host.check', 'quiet-host.status'):
+                reply = self._refresh(request)
+                conn.sendall(json.dumps(dict(reply, reqId=rid)).encode() + b'\n')
+                return
             if request.get('op') == 'broadcast.enter':
                 if self.enter_mode == 'silent':
                     time.sleep(0.5)

@@ -119,11 +119,10 @@ def observe(request: dict, entries: dict, env, now_ms: int, proc: str) -> dict:
     if refused is not None:
         obs['stopped'] = True
         refs.append('guard refused a start under this request')
-    if counted and record.lastStopAt is not None and not record.stopWithWait:
+    if counted and record.turn_ended(refused):
         waits_alive = any(process.alive(w.get('process') or {}, proc) is not False
                           for w in request.get('waits') or [])
-        latest = max(record.lastActivityAt or 0, refused or 0, record.lastPromptAt or 0)
-        if record.lastStopAt > latest and not waits_alive:
+        if not waits_alive:
             obs['ended'] = True
             refs.append('turn ended after the last activity')
     if closed:
@@ -136,7 +135,7 @@ def observe(request: dict, entries: dict, env, now_ms: int, proc: str) -> dict:
             refs.append(withheld)
         elif continued in ('prior-work', 'after-prompt'):
             obs['continued'] = continued
-            refs.append(f'first start after release: {continued}')
+            refs.append(f'first confirmed execution after release: {continued}')
         elif continued == 'unknown':
             missing.append('continuation order unknown: a prompt came while lookups failed')
     revision = max(record.revision if record else 0, request.get('evidenceRevision') or 0) + 1

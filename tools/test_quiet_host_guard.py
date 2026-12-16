@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from quiet_host import guard, relay_socket, store
-from quiet_host.testing import HANDLE, U, V, World, denied, fire
+from quiet_host.testing import BASH_RESPONSE, HANDLE, U, V, World, denied, fire
 
 TOOLS = Path(__file__).resolve().parent
 FAR = 4_000_000_000_000
@@ -148,7 +148,7 @@ def test_claude_subagent_call_refused_under_root(world):
     assert record(world).inFlight['sub-1']['agent'] == 'a1'
     hold(world, (U, FAR))
     assert denied(bash(world, 'pytest', tool_use_id='sub-2', agent_id='a1'))
-    assert world.relay.requests[-1]['agentId'] == ROOT
+    assert [r['agentId'] for r in world.relay.requests if r['op'] == 'quiet-host.lookup'] == [ROOT, ROOT]
     assert set(record(world).inFlight) == {'sub-1'}
 
 
@@ -158,7 +158,7 @@ def test_codex_worker_keyed_by_agent_id(world):
     out = call(world, 'PreToolUse', harness='codex', session_id='r1', agent_id='w1', tool_name='Bash',
                tool_input={'command': 'pytest'}, tool_use_id='c1')
     assert denied(out)
-    assert world.relay.requests[-1]['agentId'] == 'codex:w1'
+    assert world.relay.requests[0]['agentId'] == 'codex:w1'
     assert record(world, 'codex:w1').process == HANDLE
 
 
@@ -167,7 +167,7 @@ def test_guard_never_caches_positive(world):
     assert denied(bash(world, 'pytest'))
     hold(world)
     assert bash(world, 'pytest', tool_use_id='t2') is None
-    assert len(world.relay.requests) == 2
+    assert len([r for r in world.relay.requests if r['op'] == 'quiet-host.lookup']) == 2
 
 
 def refuse_then_close(w):
@@ -176,9 +176,14 @@ def refuse_then_close(w):
     hold(w)
 
 
+def completed(world, uid='t2', **extra):
+    return call(world, 'PostToolUse', tool_name='Bash', tool_use_id=uid, tool_response=BASH_RESPONSE, **extra)
+
+
 def test_discharge_then_prior_work_continuation(world):
     refuse_then_close(world)
     assert bash(world, 'pytest', tool_use_id='t2') is None
+    completed(world)
     req = record(world).requests[U]
     assert req['discharged'] is not None and req['continued'] == 'prior-work'
 
@@ -187,12 +192,14 @@ def test_prompt_between_close_and_start(world):
     refuse_then_close(world)
     call(world, 'UserPromptSubmit', prompt='carry on')
     assert bash(world, 'pytest', tool_use_id='t2') is None
+    completed(world)
     assert record(world).requests[U]['continued'] == 'after-prompt'
 
 
-def test_continuation_latched_at_first_start(world):
+def test_continuation_latched_at_first_proof(world):
     refuse_then_close(world)
     bash(world, 'pytest', tool_use_id='t2')
+    completed(world)
     for i in range(5):
         call(world, 'UserPromptSubmit', prompt=f'next {i}')
         bash(world, 'ls', tool_use_id=f'x{i}')
@@ -207,6 +214,7 @@ def test_unknown_prompt_latches_unknown(world):
     world.relay.start()
     hold(world)
     bash(world, 'pytest', tool_use_id='t2')
+    completed(world)
     assert record(world).requests[U]['continued'] == 'unknown'
 
 
@@ -519,3 +527,208 @@ def test_large_write_checks_known_binding_without_parsing_tool_input(world):
     assert call(world, 'PreToolUse', **data) is None
     hold(world, (U, FAR))
     assert call(world, 'PreToolUse', session_id='', **data) is None
+
+
+def test_pending_approval_is_not_continuation(world):
+    refuse_then_close(world)
+    assert bash(world, 'make', 'retry') is None
+    assert record(world).requests[U]['continued'] is None
+    world.relay.continued = 'prior-work'
+    completed(world, 'retry')
+    entry = record(world).requests[U]
+    assert entry['continued'] == 'prior-work' and entry['pendingRevision'] is None
+    world.relay.requests.clear()
+    bash(world, 'next', 'next')
+    assert [r['op'] for r in world.relay.requests] == ['quiet-host.lookup']
+
+
+@pytest.mark.parametrize('mode,expected', [('answer', 'after-prompt'), ('unknown-op', 'unknown')])
+def test_prompt_during_child_call(world, mode, expected):
+    refuse_then_close(world)
+    bash(world, 'make', 'child', agent_id='a')
+    completed(world, 'child', agent_id='b')
+    assert 'child' in record(world).inFlight
+    world.relay.mode = mode
+    call(world, 'UserPromptSubmit', prompt='continue')
+    world.relay.mode = 'answer'
+    completed(world, 'child', agent_id='a')
+    assert record(world).requests[U]['continued'] == expected
+
+
+@pytest.mark.parametrize('bad', [
+    {}, {'tool_response': None}, {'tool_response': ''}, {'tool_response': dict(BASH_RESPONSE, interrupted=True)},
+    {'tool_response': dict(BASH_RESPONSE, stdout=1)}, {'tool_response': dict(BASH_RESPONSE, backgroundTaskId='b')},
+    *[{'tool_response': BASH_RESPONSE, key: True} for key in
+      ('error', 'denial_reason', 'permission_denial', 'permissionDecision', 'is_error', 'isError',
+       'denied', 'synthetic', 'interrupted', 'cancelled', 'canceled')]])
+def test_ambiguous_completion_not_proof(world, bad):
+    refuse_then_close(world)
+    bash(world, 'make', 'a')
+    call(world, 'PostToolUse', tool_name='Bash', tool_use_id='a', **bad)
+    assert record(world).requests[U]['continued'] is None
+
+
+@pytest.mark.parametrize('case', ['failure', 'rebind', 'duplicate', 'wrong-tool', 'unknown', 'intervening-prompt'])
+def test_unmatched_proof(world, case):
+    refuse_then_close(world)
+    if case == 'unknown':
+        world.relay.mode = 'unknown-op'
+    bash(world, 'make', 'a')
+    world.relay.mode = 'answer'
+    if case == 'duplicate':
+        bash(world, 'make', 'a')
+    if case == 'rebind':
+        world.register(ROOT, dict(HANDLE, start='33'))
+    if case == 'intervening-prompt':
+        call(world, 'UserPromptSubmit', prompt='next')
+    call(world, 'PostToolUseFailure' if case == 'failure' else 'PostToolUse',
+         tool_name='Read' if case == 'wrong-tool' else 'Bash', tool_use_id='a', tool_response=BASH_RESPONSE)
+    assert record(world).requests.get(U, {}).get('continued') is None
+
+
+def test_codex_string_shape_is_not_enabled(world):
+    assert guard._response_shape('codex', 'Bash', '') == 'codex-string'
+    world.register('codex:s1')
+    hold(world, (U, FAR))
+    assert denied(bash(world, 'make', 'a', harness='codex'))
+    hold(world)
+    bash(world, 'make', 'b', harness='codex')
+    call(world, 'PostToolUse', harness='codex', tool_name='Bash', tool_use_id='b', tool_response='')
+    assert record(world, 'codex:s1').requests[U]['continued'] is None
+
+
+def test_no_check_after_hung_lookup(world):
+    refuse_then_close(world)
+    world.relay.mode = 'silent'
+    world.relay.requests.clear()
+    bash(world, 'make')
+    assert [r['op'] for r in world.relay.requests] == ['quiet-host.lookup']
+
+
+@pytest.mark.parametrize('mode', ['unavailable', 'stale', 'wrong', 'race', 'registry', 'missing', 'pruned'])
+@pytest.mark.parametrize('phase', ['status', 'check'])
+def test_refresh_outcomes(world, phase, mode):
+    hold(world, (U, FAR))
+    call(world, 'SessionStart')
+    first = record(world).requests[U]['observationRevision']
+    assert first > 0
+    setattr(world.relay, phase + '_mode', mode)
+    assert denied(bash(world, 'make'))
+    entry = record(world).requests[U]
+    if phase == 'status' and mode in ('stale', 'unavailable'):
+        assert entry['observationRevision'] > first and entry['pendingRevision'] is None
+        return
+    terminal = mode in ('missing', 'pruned')
+    assert bool(entry['terminalReason']) == terminal
+    assert (entry['pendingRevision'] is None) == terminal
+    assert entry['observationRevision'] == first
+    setattr(world.relay, phase + '_mode', 'ok')
+    world.relay.requests.clear()
+    assert denied(bash(world, 'again'))
+    assert len(world.relay.requests) == (1 if terminal else 3)
+    assert record(world).requests[U]['pendingRevision'] is None
+
+
+@pytest.mark.parametrize('event', ['Stop', 'PostToolUse'])
+def test_first_close_refresh_without_refusal(world, event):
+    hold(world, (U, FAR), (V, FAR))
+    call(world, 'SessionStart')
+    hold(world)
+    world.relay.ended = event == 'Stop'
+    call(world, event)
+    assert all(world.relay.observations[i]['discharged'] for i in (U, V))
+    world.relay.requests.clear()
+    call(world, 'Stop')
+    assert not [r for r in world.relay.requests if r['op'] == 'quiet-host.check']
+
+
+def test_legacy_binding_defaults(world):
+    old = {'seen': 1, 'refused': 2, 'discharged': None, 'continued': None,
+           'unknownPrompt': False, 'promptAfter': False}
+    binding = store.Binding.from_json({'schema': 1, 'requests': {U: old}, 'inFlight': {'a': {'tool': 'Bash'}}})
+    assert binding.requests[U]['pendingRevision'] is None and binding.inFlight['a']['resumeFor'] == {}
+    assert store.Binding.from_json(binding.to_json()).to_json() == binding.to_json()
+
+
+@pytest.mark.parametrize('action', ['newer', 'evict', 'rebind'])
+def test_ack_does_not_overwrite_concurrent_changes(world, action):
+    hold(world, (U, FAR))
+
+    def change(request):
+        if request['op'] != 'quiet-host.check':
+            return
+
+        def modify(binding):
+            if action == 'newer':
+                binding.requests[U]['pendingRevision'] = 900
+            elif action == 'rebind':
+                binding.rebind(dict(HANDLE, start='77'))
+            else:
+                del binding.requests[U]
+        store.update(world.env, ROOT, modify, world.clock.t)
+
+    world.relay.on_answer = change
+    assert denied(bash(world, 'make'))
+    if action == 'newer':
+        assert record(world).requests[U]['pendingRevision'] == 900
+    else:
+        assert U not in record(world).requests
+
+
+def test_shared_budget_leaves_overlap_due(world, monkeypatch):
+    hold(world, (U, FAR), (V, FAR))
+    monkeypatch.setattr(guard, 'REFRESH_TIMEOUT_S', 0)
+    assert denied(bash(world, 'make'))
+    assert len(world.relay.requests) == 1
+    assert all(record(world).requests[i]['pendingRevision'] for i in (U, V))
+
+
+def test_prompt_after_stop_refreshes_changed_end_evidence(world):
+    refuse_then_close(world)
+    world.relay.ended = True
+    call(world, 'Stop')
+    assert world.relay.observations[U]['ended']
+    world.relay.ended = False
+    call(world, 'UserPromptSubmit', prompt='next')
+    assert not world.relay.observations[U]['ended']
+
+
+def test_old_waiting_row_is_updated_once(world):
+    hold(world, (U, FAR))
+    call(world, 'SessionStart')
+    world.relay.status_mode = 'missing'
+    call(world, 'SessionStart')
+    hold(world)
+    call(world, 'SessionStart')
+    hold(world, (U, FAR))
+    world.relay.status_mode = 'ok'
+    assert denied(bash(world, 'again'))
+    assert record(world).requests[U]['terminalReason'] is None
+    assert record(world).requests[U]['pendingRevision'] is None
+
+
+def test_refresh_error_preserves_denial(world, monkeypatch):
+    def broken(*args):
+        raise OSError('unexpected error')
+
+    monkeypatch.setattr(relay_socket, 'check', broken)
+    hold(world, (U, FAR))
+    assert denied(bash(world, 'make'))
+    assert record(world).requests[U]['pendingRevision'] is not None
+
+
+def test_unconfirmed_overlap_gets_next_turn(world, monkeypatch):
+    hold(world, (U, FAR), (V, FAR))
+    clock = [1.0]
+    check = relay_socket.check
+
+    def expensive(*args):
+        reply = check(*args)
+        clock[0] += 2
+        return reply
+
+    monkeypatch.setattr(relay_socket, 'check', expensive)
+    monkeypatch.setattr(guard.time, 'monotonic', lambda: clock[0])
+    call(world, 'SessionStart')
+    call(world, 'SessionStart')
+    assert set(world.relay.observations) == {U, V}

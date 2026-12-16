@@ -125,12 +125,110 @@ def _deny(reason: str) -> dict:
                                    'permissionDecisionReason': reason}}
 
 
-def _latch(record: store.Binding, now: int) -> None:
-    """Ruling 5: the first admitted competing start after discharge fixes `continued`."""
-    for entry in record.requests.values():
-        if entry['discharged'] is not None and entry['continued'] is None and now >= entry['discharged']:
+REFRESH_TIMEOUT_S = 1.25
+
+
+def _response_shape(harness, tool, response):
+    if tool != 'Bash':
+        return None
+    if harness == 'codex' and isinstance(response, str):
+        return 'codex-string'
+    if (harness == 'claude-code' and isinstance(response, dict)
+            and response.keys() == {'stdout', 'stderr', 'interrupted', 'isImage', 'noOutputExpected'}
+            and isinstance(response['stdout'], str) and isinstance(response['stderr'], str)
+            and response['interrupted'] is False and type(response['isImage']) is bool
+            and type(response['noOutputExpected']) is bool):
+        return 'claude-foreground'
+    return None
+
+
+def _completed(record, harness, event, payload, agent, process):
+    uid = payload.get('tool_use_id')
+    flight = record.inFlight.get(uid) if isinstance(uid, str) else None
+    if (not flight or flight['agent'] != agent or flight['tool'] != payload.get('tool_name')
+            or payload.get('hook_event_name') != event or not process or record.process != process):
+        return
+    record.drop_in_flight(lambda k, v: k != uid)
+    if event != 'PostToolUse' or not flight['resumeFor']:
+        return
+    if any(k in payload for k in ('error', 'denial_reason', 'permission_denial', 'permissionDecision')):
+        return
+    if any(payload.get(k, False) is not False for k in
+           ('is_error', 'isError', 'denied', 'synthetic', 'interrupted', 'cancelled', 'canceled')):
+        return
+    # The exact foreground shape also excludes error and denial fields on the result.
+    if _response_shape(harness, flight['tool'], payload.get('tool_response')) != 'claude-foreground':
+        return
+    for rid, seen in flight['resumeFor'].items():
+        entry = record.requests.get(rid)
+        if entry and entry['seen'] == seen and entry['discharged'] is not None and entry['continued'] is None:
             entry['continued'] = ('unknown' if entry['unknownPrompt'] else
                                   'after-prompt' if entry['promptAfter'] else 'prior-work')
+            record.due(entry)
+
+
+def _invalidate_end(record):
+    for entry in record.requests.values():
+        if entry['refused'] and not entry['continued'] and record.turn_ended(entry['refused']):
+            record.due(entry)
+
+
+def _confirmed(record, entry, row):
+    obs = row['observation']
+    if row['closed'] != entry['closedSeen'] or obs['revision'] <= entry['observationRevision']:
+        return False
+    if not row['closed'] and entry['refused'] is not None and not obs['stopped']:
+        return False
+    if row['closed']:
+        if not obs['discharged']:
+            return False
+        if entry['continued'] in ('prior-work', 'after-prompt') and obs['continued'] != entry['continued']:
+            return False
+    ended = record.turn_ended(entry['refused'])
+    if ended and row['waits']:
+        from . import process
+        ended = all(process.alive(wait['process'], PROC) is False for wait in row['waits'])
+    return obs['ended'] == ended
+
+
+def _refresh(env, key, process, now):
+    record = store.read_binding(env, key)
+    if not record or record.overflow or record.process != process or record.lastLookup != 'known':
+        return
+    deadline = time.monotonic() + REFRESH_TIMEOUT_S
+    due = [(rid, e) for rid, e in record.requests.items() if e['pendingRevision'] is not None]
+    due.sort(key=lambda pair: (pair[1]['refused'] != now, pair[1]['pendingRevision'], pair[1]['syncedRevision'], pair[1]['seen']))
+    for rid, entry in due:
+        if relay_socket.registry_process(key, env) != process:
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            print('quiet-host-guard: refresh budget exhausted', file=sys.stderr)
+            return
+        reply = relay_socket.check(key, process, rid, env, remaining)
+        terminal = reply.reason if reply.state == 'terminal' else None
+        if reply.reason == 'no-debt' and entry['refused'] is not None:
+            terminal = 'missed-refusal'
+            if not reply.row or not reply.row['observation']['discharged']:
+                terminal += ': discharge unconfirmed'
+        if terminal:
+            print(f'quiet-host-guard: {terminal}', file=sys.stderr)
+        elif reply.state != 'observed' or not _confirmed(record, entry, reply.row):
+            print(f'quiet-host-guard: refresh pending: {reply.reason or "facts not confirmed"}', file=sys.stderr)
+            continue
+
+        def settle(current):
+            target = current.requests.get(rid)
+            if (current.process != process or not target or target['seen'] != entry['seen']
+                    or target['pendingRevision'] != entry['pendingRevision']):
+                return
+            if terminal:
+                target['terminalReason'] = terminal
+            else:
+                target['syncedRevision'] = entry['pendingRevision']
+                target['observationRevision'] = reply.row['observation']['revision']
+            target['pendingRevision'] = None
+        store.update(env, key, settle, now, existing_only=True)
 
 
 def _earliest(obligations) -> tuple[str, int]:
@@ -156,9 +254,22 @@ def handle(harness: str, event: str, payload: dict, env, now: int) -> dict | Non
     # a SessionStart can run before Relay's own hook rewrites the row.
     process = relay_socket.registry_process(key, env)
     strong = strong_guard.applicable(env, key, process)
-    output = _event(harness, event, payload, env, now, key, agent, process, strong)
+    result = None
+
+    def lookup():
+        nonlocal result
+        result = relay_socket.lookup(key, env, now)
+        return result
+
+    output = _event(harness, event, payload, env, now, key, agent, process, strong, lookup)
     if strong is not None:
         _register(env, key, strong, now)
+    if process and result and result.state == 'known':
+        try:
+            _refresh(env, key, process, now)
+        except Exception as error:
+            # An advisory refresh must never undo a native refusal.
+            print(f'quiet-host-guard: refresh failed: {type(error).__name__}', file=sys.stderr)
     return output
 
 
@@ -185,13 +296,22 @@ def _register(env, key: str, strong, now: int) -> None:
 
 
 def _event(harness: str, event: str, payload: dict, env, now: int, key: str, agent, process,
-           strong) -> dict | None:
+           strong, lookup) -> dict | None:
     if event == 'PreToolUse':
-        return _pre_tool_use(harness, payload, env, now, key, agent, process, strong)
+        return _pre_tool_use(harness, payload, env, now, key, agent, process, strong, lookup)
+    result = None
+    if event in ('PostToolUse', 'PostToolUseFailure', 'Stop', 'SubagentStop'):
+        old = store.read_binding(env, key)
+        if old and old.process == process and any(
+                e['pendingRevision'] or not e['closedSeen'] or (e['refused'] and not e['continued'])
+                for e in old.requests.values() if not e['terminalReason'] or not e['closedSeen']):
+            result = lookup()
     if event in ('PostToolUse', 'PostToolUseFailure'):
-        call_id = payload.get('tool_use_id')
-        store.update(env, key, _bound(process, strong, now,
-                                      lambda record: record.drop_in_flight(lambda k, v: k != call_id)), now)
+        def complete(record):
+            if result:
+                record.note_lookup(result, now)
+            _completed(record, harness, event, payload, agent, process)
+        store.update(env, key, _bound(process, strong, now, complete), now)
         return None
     if event in ('Stop', 'SubagentStop'):
         if event == 'SubagentStop' and agent is None:
@@ -200,11 +320,16 @@ def _event(harness: str, event: str, payload: dict, env, now: int, key: str, age
             return None   # no agent id closes nothing (turn-pause's fallback)
 
         def stopped(record):
+            if result:
+                record.note_lookup(result, now)
             record.drop_in_flight(lambda k, v: v.get('agent') != agent)
             if event == 'Stop':
                 record.lastStopAt = now
                 record.stopWithWait = record.waitInTurn
                 record.waitInTurn = False
+                for entry in record.requests.values():
+                    if entry['refused'] and not entry['continued']:
+                        record.due(entry)
         record = store.update(env, key, _bound(process, strong, now, stopped), now)
         if event != 'Stop' or record is None or payload.get('stop_hook_active') is not False:
             return None
@@ -212,8 +337,8 @@ def _event(harness: str, event: str, payload: dict, env, now: int, key: str, age
             blocked = strong_guard.backstop(harness, record, strong, COVERAGE_PATH)
             if blocked is not None:
                 return blocked
-        return _backstop(harness, key, record, env, now)
-    result = relay_socket.lookup(key, env, now)
+        return _backstop(harness, record, result)
+    result = lookup()
     if event == 'UserPromptSubmit':
         prompt = payload.get('prompt')
         genuine = isinstance(prompt, str) and is_genuine(prompt, harness)
@@ -222,6 +347,7 @@ def _event(harness: str, event: str, payload: dict, env, now: int, key: str, age
             record.drop_in_flight(lambda k, v: v.get('agent') is not None)
             record.note_lookup(result, now)
             if genuine:
+                _invalidate_end(record)
                 record.lastPromptAt = now
                 for entry in record.requests.values():
                     if entry['refused'] is None or entry['continued'] is not None:
@@ -236,7 +362,7 @@ def _event(harness: str, event: str, payload: dict, env, now: int, key: str, age
     return _notice(harness, event, result.obligations, strong)
 
 
-def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent, process, strong) -> dict | None:
+def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent, process, strong, lookup) -> dict | None:
     tool = payload.get('tool_name')
     tool = tool if isinstance(tool, str) else ''
     tool_input = payload.get('tool_input')
@@ -247,13 +373,14 @@ def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent, p
         call_id = f'anonymous-{now}'
 
     def attempt(record):   # written before the lookup, so a drain read in between sees it
+        _invalidate_end(record)
         record.lastActivityAt = now
         if call.kind == 'hold' and call.verb == 'wait':
             record.waitInTurn = True
         if call.kind == 'competing':
             record.add_in_flight(call_id, tool or '?', agent, now)
     record = store.update(env, key, _bound(process, strong, now, attempt), now)
-    result = relay_socket.lookup(key, env, now)
+    result = lookup()
     named = frozenset(request_id for request_id, _ in result.obligations)
     quiet_admits = not result.obligations or control.admitted_under_hold(call, named)
 
@@ -284,8 +411,13 @@ def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent, p
 
         def admitted(record):
             record.note_lookup(result, now)
-            if call.kind == 'competing' and not result.obligations:
-                _latch(record, now)
+            flight = record.inFlight.get(call_id)
+            if (call.kind == 'competing' and result.state == 'known' and not result.obligations
+                    and flight and not flight.get('ambiguous') and payload.get('tool_use_id') == call_id
+                    and process and record.process == process and flight['at'] == now):
+                flight['resumeFor'] = {rid: e['seen'] for rid, e in record.requests.items()
+                                       if e['discharged'] is not None and e['discharged'] <= now
+                                       and e['continued'] is None}
         store.update(env, key, admitted, now)
         return None
     verdict = strong_guard.judge(harness, tool, tool_input, record, strong, now)
@@ -308,18 +440,18 @@ def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent, p
     return None
 
 
-def _backstop(harness: str, key: str, record: store.Binding, env, now: int) -> dict | None:
+def _backstop(harness: str, record: store.Binding, result) -> dict | None:
     """Ruling 7: block one natural Stop of a session refused under a still-active hold that
     is not waiting for it, only where qualification enables it (off in the seed)."""
     pending = {rid for rid, entry in record.requests.items()
                if entry['refused'] is not None and entry['discharged'] is None}
-    if not pending or record.process is None:
+    if not pending or not result or record.process is None:
         return None
     from . import coverage, process
     entry = coverage.load(COVERAGE_PATH).get(harness)
     if entry is None or not entry.stop_backstop:
         return None
-    held = sorted((pair for pair in relay_socket.lookup(key, env, now).obligations if pair[0] in pending),
+    held = sorted((pair for pair in result.obligations if pair[0] in pending),
                   key=lambda pair: (pair[1], pair[0]))
     if not held or any(process.has_wait(record.process, rid, PROC) for rid, _ in held):
         return None
