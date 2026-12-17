@@ -265,6 +265,38 @@ Relay reported `wait released, then turn ended` in each one. The guard
 accepts only the Bash result described above as proof of continuation.
 Both profiles remain uncovered.
 
+In a separate isolated diagnostic on Claude Code 2.1.348, a `user`-tier
+function-hook mod on `tool.call` returning `{ deny }` before `next()`
+prevented the pre-Edit target read completely (zero target opens during the
+hold), but short-circuited classic `PreToolUse` hooks on the denied call.
+Adopting a mod would therefore require its own design to record refusal
+evidence and preserve mandatory hook precedence.
+
+**Resident helpers, faults and workers.** Isolated probes on Claude Code
+2.1.348 and Codex 0.178.0 with the candidate personal hook tables verified:
+
+- *Resident helper topology:* On Claude Code with a stdio MCP server
+  (launcher → idle helper → finite worker child), matching only the
+  launcher still read `busy` (seeing the unmatched helper) in both quiet
+  and strong scans; matching both independently read `drained` while idle
+  and immediately read `busy` when the helper spawned the unmatched finite
+  child. On Codex, matching `codex-code-mode-host` read `drained` when idle
+  (zero helper descendants) while still reading `busy` during a competing
+  Bash job; JS running inside `codex-code-mode-host` stays unhooked and
+  unobserved.
+- *Hook timeout and kill faults:* After a positive refusal control under an
+  active hold, both Claude Code 2.1.348 and Codex 0.178.0 **failed open**
+  (ran the held command) on a 5 s native hook timeout and on `SIGTERM` to
+  the hook process. In both harnesses, timeout reaped the hook and its child,
+  whereas `SIGTERM` left the hook's child alive until teardown.
+- *Workers:* On Claude Code 2.1.348, `PreToolUse:Agent` refused spawning
+  under a hold, an active subagent's Bash read `busy` and was refused on
+  the root's shared binding, and `SubagentStop` cleared cleanly. On Codex
+  0.178.0, `collaborationspawn_agent` refused spawning under a hold, and a
+  spawned worker registered its own distinct row whose held refusal stayed
+  isolated to the worker's row (Relay linked `row.root` to the root while
+  HQ's `observation.root` stayed null).
+
 **Independent denials.** In a separate test, each of the four shell
 configurations had one extra PreToolUse hook. With that hook silent, the
 retry ran once. With the denial enabled before release, both harnesses
