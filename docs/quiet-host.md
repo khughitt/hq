@@ -297,6 +297,49 @@ evidence and preserve mandatory hook precedence.
   isolated to the worker's row (Relay linked `row.root` to the root while
   HQ's `observation.root` stayed null).
 
+**Two recipients, measurement invalidation, remaining tools and 2.1.351.**
+Additional isolated probes on the exact rendered personal/work candidate
+hook tables established:
+
+- *Two recipients plus exempt runner:* Running a busy Claude Code 2.1.348
+  recipient, a busy Codex 0.178.0 recipient and an exempt Claude Code
+  runner together under one hold confirmed that actual inactive coverage
+  keeps the aggregate verdict at `quiet except unverifiable` so the runner
+  refuses to measure (`exit 4`). With separate synthetic control coverage
+  only, the cohort drained to `all quiet`, ran a clean measurement, refused
+  on outside CPU load (`host-load`, `exit 5`) and early cancel (`exit 3`),
+  and both recipients automatically resumed in their original sessions
+  after a single explicit release without an intervening human prompt
+  (Claude confirmed `prior-work`; Codex discharged with unconfirmed
+  continuation under the Bash predicate).
+- *Fault detection and measurement invalidation:* Injecting a `SIGTERM`
+  hook fault on Claude during an active measurement caused the guard to
+  fail open. A sustained competing command (4 s) was caught by mid-run
+  verified polls (`not quiet`, Claude `busy`), invalidating the
+  measurement. A brief competing command (~54 ms) that completed strictly
+  between polls went undetected by both mid-run polls and the runner's
+  end-of-run `stillQuiet` check (`all quiet`), demonstrating the limit of
+  stateless `/proc` polling without a lapse latch.
+- *Remaining tools and `SessionStart` lifecycle:* On Claude Code 2.1.348,
+  `PreToolUse` blocked `AskUserQuestion` under an active hold (HQ `deny`
+  selected when `relay ask --handback` passed through) and blocked
+  `ToolSearch` during the hold while permitting it before and after. On
+  Codex 0.178.0, nested `tools.apply_patch` inside `exec` fired
+  `PreToolUse` and was blocked by HQ's guard during the hold (leaving the
+  target file untouched), while outer `exec` JS compute, `write_stdin` and
+  top-level `wait` remain unhooked. On Claude `SessionStart`, HQ's
+  omitted-matcher guard ran on `startup`, `compact`, `clear` and `resume`;
+  however, the donor Relay `SessionStart` hook's `startup|resume` matcher
+  skipped `clear`, leaving a newly `/clear`ed session unregistered in Relay
+  (HQ binding `process: null`) until a subsequent `UserPromptSubmit` or
+  `PreToolUse` event.
+- *Claude Code 2.1.351 requalification:* On both personal and work
+  compositions, Claude Code 2.1.351 matched 2.1.348 on held shell refusal,
+  waiting and automatic resumption (`prior-work`), and still performed the
+  same pre-Edit read of `proof.txt` (~24 ms before `PreToolUse:Edit`
+  spawned) while blocking file mutation until release. Both harnesses
+  remain uncovered.
+
 **Independent denials.** In a separate test, each of the four shell
 configurations had one extra PreToolUse hook. With that hook silent, the
 retry ran once. With the denial enabled before release, both harnesses
