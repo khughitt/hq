@@ -19,7 +19,6 @@
 "~/.local/bin/agy" = "harnesses/agy/bin/agy"
 "~/.local/bin/agy-hook" = "harnesses/agy/hook"
 "~/.local/bin/pi" = "harnesses/pi/bin/pi"
-"~/.local/bin/quiet-host-guard" = "tools/quiet-host-guard"
 "~/.local/bin/relay" = "relay/bin/relay"
 "~/.local/bin/session-archive" = "tools/session-archive"
 "~/.local/bin/turn-pause" = "tools/turn-pause"

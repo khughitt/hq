@@ -19,8 +19,10 @@ TABLE = 'harnesses/hook-routes.toml'
 
 
 def test_launcher_link():
-    target = tomllib.loads((ROOT / 'links.toml').read_text())['required'][GUARD]
-    assert target == 'tools/quiet-host-guard' and os.access(ROOT / target, os.X_OK)
+    # links.toml stays unchanged until separate rollout authorization; verify the tracked launcher directly.
+    required = tomllib.loads((ROOT / 'links.toml').read_text())['required']
+    assert GUARD not in required
+    assert os.access(ROOT / 'tools/quiet-host-guard', os.X_OK)
 
 
 @pytest.fixture

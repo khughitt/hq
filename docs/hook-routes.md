@@ -139,8 +139,9 @@ unchanged.
 `promoted/` supply **inputs** to that check. Use only the manifest-listed
 outputs as candidate settings. The separate `quiet-host-coverage.toml` leaves
 coverage and the Stop backstop off. Rendering neither installs links nor grants
-hook trust. Qualification needs the declared executable link inside the private
-home. Rollout and rollback require separate authorization and the native trust
+hook trust. Qualification needs the launcher symlink `~/.local/bin/quiet-host-guard -> tools/quiet-host-guard`
+inside the private home; `links.toml` stays unchanged until separate rollout authorization.
+Rollout and rollback require separate authorization and the native trust
 procedure in [the Relay runbook](runbooks/relay-runtime.md).
 
 ## Status
