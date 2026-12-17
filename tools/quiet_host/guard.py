@@ -66,8 +66,11 @@ def _large_start(raw: bytes) -> dict:
     while True:
         consume('')
         name, pos = decoder.raw_decode(prefix, pos)
+        if not isinstance(name, str):
+            raise ValueError('invalid oversized hook header')
         consume(':')
         if name == 'tool_input':
+            fields['_oversized'] = True
             return fields
         consume('')
         value, pos = decoder.raw_decode(prefix, pos)
@@ -182,7 +185,8 @@ def _confirmed(record, entry, row):
     if row['closed']:
         if not obs['discharged']:
             return False
-        if entry['continued'] in ('prior-work', 'after-prompt') and obs['continued'] != entry['continued']:
+        if (entry['continued'] in ('prior-work', 'after-prompt')
+                and obs['withheld'] is None and obs['continued'] != entry['continued']):
             return False
     ended = record.turn_ended(entry['refused'])
     if ended and row['waits']:
@@ -368,6 +372,7 @@ def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent, p
     tool_input = payload.get('tool_input')
     tool_input = tool_input if isinstance(tool_input, dict) else {}
     call = control.classify(harness, tool, tool_input)
+    oversized = bool(payload.get('_oversized'))
     call_id = payload.get('tool_use_id')
     if not isinstance(call_id, str) or not call_id:
         call_id = f'anonymous-{now}'
@@ -411,6 +416,9 @@ def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent, p
 
         def admitted(record):
             record.note_lookup(result, now)
+            if oversized:
+                record.drop_in_flight(lambda k, v: k != call_id)
+                return
             flight = record.inFlight.get(call_id)
             if (call.kind == 'competing' and result.state == 'known' and not result.obligations
                     and flight and not flight.get('ambiguous') and payload.get('tool_use_id') == call_id
@@ -434,6 +442,8 @@ def _pre_tool_use(harness: str, payload: dict, env, now: int, key: str, agent, p
 
     def admitted_strong(record):   # no quiet continuation is latched while a strong fence applies
         record.note_lookup(result, now)
+        if oversized:
+            record.drop_in_flight(lambda k, v: k != call_id)
         if strong_own and call.verb == 'verify':
             record.strong_entry(call.request_id, now)['verifyAt'] = now
     store.update(env, key, admitted_strong, now)

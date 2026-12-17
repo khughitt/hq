@@ -529,6 +529,32 @@ def test_large_write_checks_known_binding_without_parsing_tool_input(world):
     assert call(world, 'PreToolUse', session_id='', **data) is None
 
 
+def test_large_write_real_key_order_does_not_leave_stale_in_flight(world):
+    # Real Claude Code / Codex payloads put tool_use_id after tool_input.
+    payload = {'session_id': 's1', 'tool_name': 'Write',
+               'tool_input': {'content': 'x' * guard.PAYLOAD_LIMIT}, 'tool_use_id': 'big-after'}
+    out, err = fire(guard.main, world.env, 'claude-code', 'PreToolUse', payload)
+    assert out is None and err == ''
+    out, err = fire(guard.main, world.env, 'claude-code', 'PostToolUse',
+                    dict(payload, hook_event_name='PostToolUse', tool_response={'type': 'create'}))
+    assert out is None
+    assert record(world).inFlight == {}
+
+
+def test_refresh_settles_when_turn_pause_withholds_continued(world):
+    refuse_then_close(world)
+    assert bash(world, 'make', 'retry') is None
+    world.relay.continued = None
+    world.relay.withheld = 'turn-pause pause (limit) on the session root'
+    completed(world, 'retry')
+    entry = record(world).requests[U]
+    assert entry['continued'] == 'prior-work'
+    assert entry['pendingRevision'] is None
+    world.relay.requests.clear()
+    bash(world, 'next', 'next')
+    assert [r['op'] for r in world.relay.requests] == ['quiet-host.lookup']
+
+
 def test_pending_approval_is_not_continuation(world):
     refuse_then_close(world)
     assert bash(world, 'make', 'retry') is None

@@ -33,6 +33,7 @@ class FakeRelay:
         self.observations = {}
         self.status_mode = self.check_mode = 'ok'
         self.continued = None
+        self.withheld = None
         self.ended = False
         self.enter_mode = 'ok'
         self.requests: list[dict] = []
@@ -86,7 +87,7 @@ class FakeRelay:
         if check and mode not in ('unavailable', 'stale'):
             self.observations[uid] = dict(revision=(previous or {}).get('revision', 0) + 1,
                                           stopped=True, ended=self.ended, discharged=closed,
-                                          continued=self.continued, withheld=None, refs=['fixture'],
+                                          continued=self.continued, withheld=self.withheld, refs=['fixture'],
                                           configuration='fixture', load='busy', fenced=True, missing=None, root=None)
         row = dict(request['actor'], live='alive', unavailable=mode == 'unavailable', waited=False,
                    observation=self.observations.get(uid), waits=[])
