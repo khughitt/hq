@@ -11,6 +11,7 @@ import pytest
 
 from hook_routes import equivalence
 from hook_routes.table import load
+from test_hook_routes_relay import PIN, installed_relay_package
 
 ROOT = Path(__file__).resolve().parents[1]
 TABLE = load(ROOT / "tools/fixtures/hook-routes/harnesses/hook-routes.toml")
@@ -52,12 +53,8 @@ def executable(path, source):
 @pytest.fixture
 def schema_3_runtime(monkeypatch):
     """The installed relay that reads schema 3."""
-    install = os.environ.get("HQ_TEST_RELAY_ROOT")
-    script = (Path(install) if install else Path.home() / ".local/share/relay") / "v0.14.0/node_modules/relay/bin/relay.js"
-    if not script.is_file():
-        assert not install, "missing CI relay installation"
-        pytest.skip("relay v0.14.0 is not installed")
-    monkeypatch.setitem(TABLE.runtimes, "v0.14.0", replace(TABLE.runtimes["v0.14.0"], script=str(script)))
+    package = installed_relay_package(PIN)
+    monkeypatch.setitem(TABLE.runtimes, PIN, replace(TABLE.runtimes[PIN], script=str(package / "bin/relay.js")))
 
 
 def candidate(root, subscribers, event="SessionStart", version="v0.5.0", search_path=None, home_key="claude"):
@@ -391,7 +388,7 @@ def test_schema_3_file_replays_a_notice_through_its_search_path(schema_3_runtime
         pytest.skip("an owner command or ops donor source is absent")
     search_path = TABLE.search_directories(Path.home()) if start == "hq" else ["/usr/bin", "/bin"]
     review = candidate(tmp_path / "candidate", [notice(["git-index-health", "--session-start"], "git-index-repair")],
-                       version="v0.14.0", search_path=search_path)
+                       version=PIN, search_path=search_path)
     row, = equivalence.run(TABLE, review, cases(tmp_path, ["index-needing-repair"]), scratch=tmp_path / "scratch",
                            path_env=os.environ["PATH"])
     assert row.status == "passed", row.line
@@ -640,7 +637,7 @@ def test_real_halt_replay_passes_for_clean_and_halted_project(schema_3_runtime, 
     if not (shutil.which("tasks") and _has_ops_donor()):
         pytest.skip("tasks or ops donor source is absent")
     sub = notice(["tasks", "hook", "halt-notice"], "tasks-halt-notice", harnesses=("codex",))
-    review = candidate(tmp_path / "candidate", [sub], version="v0.14.0",
+    review = candidate(tmp_path / "candidate", [sub], version=PIN,
                        search_path=TABLE.search_directories(Path.home()), home_key="codex")
     selected = cases(tmp_path, ["clean-checkout", "project-halted"],
                      harness="codex", version="0.177.4", mode="interactive")

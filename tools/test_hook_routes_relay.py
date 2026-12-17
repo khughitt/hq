@@ -26,19 +26,25 @@ def shared_table():
     return replace(load(TABLE), reconciliation_file=SHARED)
 
 
-@pytest.fixture
-def runtime(tmp_path, monkeypatch):
+def installed_relay_package(version=PIN, *, installs=None):
+    """Return the installed relay package directory for `version`, failing in CI or skipping locally."""
     root = os.environ.get("HQ_TEST_RELAY_ROOT")
-    installs = Path(root) if root else Path.home() / ".local/share/relay"
-    package = installs / "v0.5.0/node_modules/relay"
-    if not (package / "package.json").is_file():
+    base = Path(installs) if installs is not None else (Path(root) if root else Path.home() / ".local/share/relay")
+    package = base / version / "node_modules/relay"
+    if not (package / "package.json").is_file() or not (package / "bin/relay.js").is_file():
         if root:
             pytest.fail(f"missing required pinned relay test installation: {package}")
-        pytest.skip("relay v0.5.0 is not installed")
+        pytest.skip(f"relay {version} is not installed")
+    return package
+
+
+@pytest.fixture
+def runtime(tmp_path, monkeypatch):
+    package = installed_relay_package("v0.5.0")
     monkeypatch.setenv("HOME", str(tmp_path))
     # Admission runs on the standalone pin installed beside the hook runtimes, and reads a
     # contract store of the test's own, never the host's.
-    monkeypatch.setenv("RELAY_INSTALL_ROOT", str(installs))
+    monkeypatch.setenv("RELAY_INSTALL_ROOT", str(package.parents[2]))
     monkeypatch.setenv("RELAY_STATE_DIR", str(tmp_path / "relay-state"))
     return package
 
@@ -118,20 +124,16 @@ def qualified_table(tmp_path, runtime):
 @pytest.fixture
 def schema_3_relay(tmp_path, runtime):
     """The live table and the installed relay that reads schema 3."""
-    package = runtime.parents[2] / "v0.14.0/node_modules/relay"
-    if not (package / "package.json").is_file():
-        if os.environ.get("HQ_TEST_RELAY_ROOT"):
-            pytest.fail(f"missing required pinned relay test installation: {package}")
-        pytest.skip("relay v0.14.0 is not installed")
+    package = installed_relay_package(PIN, installs=runtime.parents[2])
     table = load(TABLE)
-    table.runtimes["v0.14.0"] = replace(table.runtimes["v0.14.0"], script=str(package / "bin/relay.js"))
+    table.runtimes[PIN] = replace(table.runtimes[PIN], script=str(package / "bin/relay.js"))
     return table, package
 
 
 def test_schema_3_package_passes_the_pin_checks(schema_3_relay, tmp_path):
     from hook_routes.relay_runtime import package_for
     table, package = schema_3_relay
-    assert package_for(table, "v0.14.0", tmp_path) == package
+    assert package_for(table, PIN, tmp_path) == package
 
 
 def test_schema_3_relay_loads_the_rendered_file(schema_3_relay, tmp_path):
@@ -139,7 +141,7 @@ def test_schema_3_relay_loads_the_rendered_file(schema_3_relay, tmp_path):
     from hook_routes.render import subscriber_bytes
     table, package = schema_3_relay
     for name, source in table.subscriber_files.items():
-        data = subscriber_bytes(table, replace(source, runtime="v0.14.0"), tmp_path)
+        data = subscriber_bytes(table, replace(source, runtime=PIN), tmp_path)
         config = json.loads(data)
         assert config["schema"] == 3 and config["searchPath"][0] == f"{tmp_path}/.local/bin"
         path = tmp_path / name / "relay/subscribers.json"
@@ -157,13 +159,13 @@ def test_schema_3_relay_admits_todays_bindings(schema_3_relay, tmp_path):
     from hook_routes.qualification import admit_binding
     from hook_routes.render import subscriber_bytes
     table, package = schema_3_relay
-    files = {name: replace(source, runtime="v0.14.0") for name, source in table.subscriber_files.items()}
+    files = {name: replace(source, runtime=PIN) for name, source in table.subscriber_files.items()}
     bindings = set()
     for _, home, _, binding in table.bindings():
         for line in binding.lines:
             if line.kind == "relay":
                 data = subscriber_bytes(table, files[line.subscriber_file], tmp_path)
-                admit_binding(table, home, binding, replace(line, runtime="v0.14.0"), files, data, package)
+                admit_binding(table, home, binding, replace(line, runtime=PIN), files, data, package)
                 bindings.add((home.harness, line.relay_event or binding.event, line.outer_ms))
     assert len(bindings) >= 15
 

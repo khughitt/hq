@@ -12,6 +12,7 @@ import pytest
 from test_test_execution import miniature_suite, world
 
 ROOT = Path(__file__).resolve().parents[1]
+RELAY_PIN = json.loads((ROOT / "relay/package.json").read_text())["dependencies"]["relay"].rpartition("#")[2]
 TASKS_PIN = "7838de53af433fd367c15c0891d6c8a7e780f330"
 DOTFILES_PIN = "2a686c0c4915ba0daae9f6455cfe45233780fc33"
 WORK_LINK_SHA256 = "6400d9a8431d3af3777d5038716d4322d283ebd127c574c06d7516dd1a784ff4"
@@ -266,4 +267,4 @@ launcher.write_text(f"console.log('fixture {prefix.name}')")
                             capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
     assert (artifact / "setup-report.txt").read_text().splitlines() == [
-        "fixture v0.5.0", "fixture v0.6.0", "fixture v0.7.0", "fixture v0.14.0"]
+        "fixture v0.5.0", "fixture v0.6.0", "fixture v0.7.0", f"fixture {RELAY_PIN}"]
