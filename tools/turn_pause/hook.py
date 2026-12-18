@@ -53,7 +53,6 @@ __all__ = (
     'BUDGET_TEXT',
     'MALFORMED_TEXT',
     'WAKE_TEXT',
-    'PROTECTED_TEXT',
     'ENDED_TEXT',
     'NODES_TEXT',
     'GRACE_TEXT',
@@ -156,12 +155,6 @@ MALFORMED_TEXT = ('turn-pause: the first line looks like a budget but does not p
                   'the default limits apply. Mention it in your next report; do not stop for it.')
 WAKE_TEXT = ('turn-pause: this prompt matches a pending scheduled prompt and was read as a scheduled '
              'wake, not a new turn; if the user typed it, ask them to rephrase.')
-PROTECTED_TEXT = ('turn-pause: this call names a protected path (the pause state, the turn limits or '
-                  'the hook wiring) without a validated read, so it is refused. Mutations remain '
-                  'prohibited. Inspect with native Read/Grep/Glob or a single cat/head/tail/wc/ls '
-                  'or readlink -f command using concrete expanded absolute or checkout-relative '
-                  'paths, without tilde, globs, composition or extra execution fields. Paused reads '
-                  'spend read grace; hq pause status and hq pause limits remain available.')
 ENDED_TEXT = ('turn-pause: root session ended; a genuine root prompt is required to resume. '
               'Another process on the same session may have ended it. Until that prompt only '
               'single-line tasks feedback, tasks note, tasks park and hq pause status or limits run: '
@@ -247,13 +240,21 @@ def warning(rs: RootState, name: str) -> str:
     return WARNING_TEXT.format(limit=label, n=int(used * 100 // limit) if limit > 0 else 100, used=shown(used), value=shown(limit))
 
 
-def protected_paths(store_dir, limits_path, env: Mapping[str, str]) -> list[str]:
-    paths = [os.fspath(store_dir), os.fspath(limits_path), DEFAULTS_FILE, adapters.SNAPSHOT]
-    paths += [os.path.join(CHECKOUT, w) for w in WIRING]
+def protected_paths(store_dir, limits_path, env: Mapping[str, str]) -> dict[str, str]:
+    """Every protected path, each with the category a refusal names it by."""
+    paths = {os.fspath(store_dir): 'pause-state', os.fspath(limits_path): 'turn-limits',
+             DEFAULTS_FILE: 'turn-limits', adapters.SNAPSHOT: 'facts-snapshot'}
+    wiring = [os.path.join(CHECKOUT, w) for w in WIRING]
     if env.get('HOME'):
-        paths += [os.path.join(env['HOME'], h) for h in HOME_LINKS]
-    paths += spend.protected_paths(env)
+        wiring += [os.path.join(env['HOME'], h) for h in HOME_LINKS]
+    paths.update(dict.fromkeys(wiring, 'hook-wiring'))
+    paths.update(dict.fromkeys(spend.protected_paths(env), 'spend-state'))
     return paths
+
+
+def _deny_protected(harness: str, tool: str, tool_input, protected: dict[str, str]) -> dict:
+    from .diagnosis import explain  # with the allowlist: only a refused call needs it
+    return _deny(explain(harness, tool, tool_input, protected))
 
 
 def _spend_path(env: Mapping[str, str]) -> str:
@@ -357,7 +358,7 @@ def _leave(rs: RootState, ending: int | None) -> bool:
     return bool(left)
 
 
-def _ended(harness: str, payload: dict, protected: list[str], child: bool = False) -> dict | None:
+def _ended(harness: str, payload: dict, protected: dict[str, str], child: bool = False) -> dict | None:
     """The answer to a tool call on an ended root, from the root or (child) a session
     linked to it: bookkeeping passes, so a wrong block can be reported; every other call
     is refused."""
@@ -367,13 +368,15 @@ def _ended(harness: str, payload: dict, protected: list[str], child: bool = Fals
     verdict = allowlist.classify(harness, payload.get('tool_name'), tool_input, owned)
     if verdict.klass != 'bookkeeping':
         return _deny(f'{CHILD_ENDED_TEXT if child else ENDED_TEXT} This call: {verdict.reason}.')
-    return _deny(PROTECTED_TEXT) if touches_protected(tool_input, protected) else None
+    if touches_protected(tool_input, protected):
+        return _deny_protected(harness, payload.get('tool_name'), tool_input, protected)
+    return None
 
 
 class Judge:
     """The real decision for one PreToolUse's tool_start."""
 
-    def __init__(self, harness: str, payload: dict, limits_sha: str, protected: list[str],
+    def __init__(self, harness: str, payload: dict, limits_sha: str, protected: dict[str, str],
                  record=None, entry: Entry | None = None, child: link.Link | None = None,
                  own: Entry | None = None):
         """harness: the calling session's, which shapes its tool input. child: the link of
@@ -409,7 +412,7 @@ class Judge:
             if touches_protected(tool_input, self.protected):
                 from .allowlist import protected_read  # parse only a protected-path match
                 if not protected_read(self.harness, ev.tool, tool_input):
-                    return Decision(False, _deny(PROTECTED_TEXT), None)
+                    return Decision(False, _deny_protected(self.harness, ev.tool, tool_input, self.protected), None)
         except TooManyNodes:
             return Decision(False, _deny(NODES_TEXT), None)
         if rs.paused is not None or self.own is not None:

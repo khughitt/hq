@@ -290,6 +290,41 @@ never authorizes writes or clears a pause. Allowed readers use concrete paths an
 restricted options; wrappers, redirection, glob expansion and compound actions
 are not equivalent to a validated single read.
 
+A call that names a protected path without being a validated read is refused, paused
+or not. The refusal names, never repeating a path or host:
+
+| Part | Values |
+| --- | --- |
+| Category | `pause-state`, `turn-limits`, `facts-snapshot`, `hook-wiring` or `spend-state`; every one that matched. |
+| Input key | The tool and its top-level input key, such as `Bash.command` or `Write.content`, with the line of the first match in a multi-line command. |
+| Rule | What kept it from being a validated read: compound shell syntax, a tilde path, an unsupported program, a disallowed option, extra Bash metadata, remote ssh, a non-reader tool and the like. Where it can see past an operator or a tilde it names the program too. |
+| Advice | The route for that kind of call, below. |
+
+Supported routes:
+
+- **Batches.** Give the protected read its own call. One `cat` or `readlink -f` takes
+  several paths, and Codex can run several `exec_command` calls in parallel. Claude Code
+  also has native Read, Grep and Glob.
+- **Host-pointer audits.** Split the audit instead of dropping the protected files from
+  it: run `rg` or `find` over the unprotected directories (launchers, user units, the
+  Codex `config.toml`), then `readlink -f` and `cat` the concrete harness hook and
+  settings files in calls of their own. Claude Code can search those with native Grep.
+- **Text that mentions a path.** The guard matches every string of every tool's input,
+  paused or not: an agent prompt, a message, file content, an edit's old or new text, a
+  Bash description, a heredoc, the text of a `tasks` note. Reword it without the literal
+  path. Only the protected files are closed to mutation, not the record or document the
+  call was writing.
+- **Digests and pins.** No validated read gives the digest of a deployed protected file
+  (`sha256sum`, `relay pairs --target`). Cite the source revision it comes from, which
+  shows what was committed and not the deployed bytes, or hand the command to the
+  operator.
+- **Other hosts.** Validated reads are local-only; `ssh` is refused when its command
+  names a protected path. Hand the check to the operator of that host or report the
+  host as unresolved.
+
+A handoff sent through a tool is scanned like any other input, so it cannot carry the
+exact path: describe the file there, or put the command in the reply text.
+
 Single-line tasks note, tasks park and tasks feedback commands remain bookkeeping
 after read grace is exhausted. Their command text is limited to 16,384 characters;
 split longer pause reports across note calls. Workspace file writes and structured

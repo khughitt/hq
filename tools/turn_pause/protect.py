@@ -6,7 +6,7 @@ The bound is on JSON nodes, not bytes: a payload just under the byte cap made of
 elements (`[0,0,...]`, `[[],[],...]`) has some sixteen million nodes, and parsing and
 walking them took the entry over five seconds, past the hook timeout, which lets the call
 through. No real tool input has millions of nodes, so past MAX_NODES the call is refused,
-paused or not. `too_many_nodes` bounds the raw bytes before json.loads; `_strings` bounds
+paused or not. `too_many_nodes` bounds the raw bytes before json.loads; `strings` bounds
 a parsed value (the hook's decide is also called with dicts).
 """
 from __future__ import annotations
@@ -40,27 +40,33 @@ def too_many_nodes(raw: bytes) -> bool:
     return 2 * tokens + 1 > MAX_NODES
 
 
-def touches_protected(tool_input: dict, paths: Sequence[Path]) -> bool:
+def touches_protected(tool_input: dict, paths: Collection[Path]) -> bool:
     """Whether any string in the input names a protected path, in full or with ~.
     A string match: it raises the bar, it is not a sandbox. Raises TooManyNodes past
     MAX_NODES."""
     # One search per needle over all strings joined by NUL, which no path contains, so a
     # match never spans two strings: linear, and fast on multi-megabyte inputs.
-    text = '\0'.join(_strings(tool_input))
+    text = '\0'.join(strings(tool_input))
     if not text or (os.sep not in text and '~' not in text and all(os.sep in str(p) for p in paths)):
         return False
+    return any(needle in text for needle in needles(paths))
+
+
+def needles(paths: Iterable[Path]) -> set[str]:
+    """Every spelling of the paths the string match looks for: in full, resolved, and
+    each of those with ~."""
     home = os.path.expanduser('~')
-    needles = set()
+    found = set()
     for path in paths:
         full = os.path.expanduser(str(path))
         for form in {full, os.path.realpath(full)}:
-            needles.add(form)
+            found.add(form)
             if form.startswith(home + os.sep):
-                needles.add('~' + form[len(home):])
-    return any(needle in text for needle in needles)
+                found.add('~' + form[len(home):])
+    return found
 
 
-def _strings(value) -> Iterator[str]:
+def strings(value) -> Iterator[str]:
     """Every string in a JSON value, keys included; iterative, so no depth escapes.
     Raises TooManyNodes once more than MAX_NODES nodes have been visited."""
     stack = [value]

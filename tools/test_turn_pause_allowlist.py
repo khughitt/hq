@@ -133,6 +133,40 @@ def test_protected_bash_metadata_rejects_unknown_or_wrong_types(extra):
     assert not allowlist.protected_read('codex', 'Bash', {'command': 'cat /srv/config', **extra})
 
 
+@pytest.mark.parametrize('command, expected', [
+    ('cat /srv/config', None),
+    ('cat /srv/a; touch /srv/b', (allowlist.COMPOUND, None)),
+    ('cat /srv/a\ncat /srv/b', (allowlist.COMPOUND, None)),
+    ('cat ~/a | wc', (allowlist.COMPOUND, None)),
+    ('cat =ls', (allowlist.COMPOUND, None)),
+    ('cat ~/a ~/b', (allowlist.TILDE, None)),
+    ("cat '~/a'", (allowlist.TILDE, None)),
+    ('A=1 cat /srv/a', (allowlist.ASSIGNMENT, None)),
+    ('/bin/cat /srv/a', (allowlist.PROGRAM_PATH, None)),
+    ('grep x /srv/a', (allowlist.PROGRAM, 'grep')),
+    ('tail -f /srv/a', (allowlist.OPTION, 'tail')),
+    ('tail +1f /srv/a', (allowlist.OPTION, 'tail')),
+    ('head -n x /srv/a', (allowlist.OPTION, 'head')),
+    ('readlink /srv/a', (allowlist.OPTION, 'readlink')),
+    ('cat ' + 'x' * allowlist.MAX_TEXT, (allowlist.LONG_COMMAND, None)),
+])
+def test_a_rejected_protected_read_names_its_rule(command, expected):
+    expected = None if expected is None else allowlist.Rejection(*expected)
+    for harness in ('claude-code', 'codex'):
+        assert allowlist.rejection(harness, 'Bash', {'command': command}) == expected
+        assert allowlist.protected_read(harness, 'Bash', {'command': command}) is (expected is None)
+
+
+def test_a_rejected_protected_read_names_its_tool_or_key():
+    cat = {'command': 'cat /srv/a'}
+    for tool_input, expected in ((cat | {'workdir': '/srv'}, (allowlist.METADATA, 'workdir')),
+                                 (cat | {'timeout': True}, (allowlist.METADATA, 'timeout')),
+                                 ({'command': ['cat']}, (allowlist.MALFORMED, 'command'))):
+        assert allowlist.rejection('codex', 'Bash', tool_input) == allowlist.Rejection(*expected)
+    assert allowlist.rejection('claude-code', 'Read', {}) == allowlist.Rejection(allowlist.MALFORMED, 'file_path')
+    assert allowlist.rejection('codex', 'Read', {'file_path': '/a'}) == allowlist.Rejection(allowlist.NON_READER, 'Read')
+
+
 @pytest.mark.parametrize('tool,operand', [('Read', 'file_path'), ('Grep', 'pattern'), ('Glob', 'pattern')])
 def test_protected_native_reader_requires_known_tool_and_operand(tool, operand):
     assert allowlist.protected_read('claude-code', tool, {operand: '/srv/config'})

@@ -777,6 +777,187 @@ def test_protected_side_effects_stay_denied(tmp_path, command):
     assert denied(d.bash(command.format(path=shlex.quote(str(d.limits)))))
 
 
+# --- protected-path refusals: what the text says ----------------------------------------
+
+READ_ADVICE = ('cat/head/tail', 'Read/Grep/Glob', 'readlink')
+
+
+class Refused:
+    """One protected-path refusal by a Driver whose home is the process's own, checked
+    for private values: no directory of the fixture, the checkout or the call's other
+    text may reach the message."""
+
+    def __init__(self, tmp_path, monkeypatch, harness):
+        self.d = Driver(tmp_path, harness)
+        monkeypatch.setenv('HOME', self.d.env['HOME'])
+        self.home_link = str(Path(self.d.env['HOME']) / hook.HOME_LINKS[0])
+        self.tilde_link = '~/' + hook.HOME_LINKS[0]
+        self.private = (str(tmp_path), str(CHECKOUT), os.path.realpath(CHECKOUT), hook.HOME_LINKS[0], 'privatehost')
+        self.d.prompt('work')
+
+    def __call__(self, tool, tool_input):
+        out, _ = self.d.pre(tool, tool_input)
+        assert denied(out), tool_input
+        text = reason(out).removesuffix(f'\n{OWNER_LINE}')
+        assert 'this call names a protected path' in text
+        for value in self.private:
+            assert value not in text, value
+        assert '/home' not in text and '~' not in text
+        return text
+
+    def bash(self, command, **extra):
+        return self('Bash', {'command': command, **extra})
+
+
+@pytest.fixture(params=['claude-code', 'codex'])
+def refused(tmp_path, monkeypatch, request):
+    return Refused(tmp_path, monkeypatch, request.param)
+
+
+def test_protected_refusal_names_every_category_without_its_path(refused):
+    d = refused.d
+    paths = hook.protected_paths(d.store.dir, d.limits, d.env)
+    assert set(paths.values()) == {'pause-state', 'turn-limits', 'facts-snapshot', 'hook-wiring', 'spend-state'}
+    for path, category in paths.items():
+        text = refused('Edit', {'file_path': path, 'old_string': 'a', 'new_string': 'b'})
+        assert f'Matched {category} in Edit.file_path.' in text, path
+        assert path not in text
+    both = refused.bash(f'diff {d.limits} {refused.home_link}')
+    assert 'Matched turn-limits, hook-wiring in Bash.command.' in both
+
+
+def test_protected_refusal_locates_the_line_and_rule_of_a_batch(refused):
+    text = refused.bash(f'git status\n\nfor f in a b; do echo $f; done\nrg hook {refused.tilde_link} /srv\nls')
+    assert 'in Bash.command (first at line 4 of 5)' in text
+    assert "compound shell syntax, unsupported program 'rg'" in text
+    assert 'line' not in refused.bash(f'cat {refused.home_link}; ls').split('Mutations')[0]
+
+
+@pytest.mark.parametrize('command, rule', [
+    ('cat {path} | wc -l', 'compound shell syntax'),
+    ('cat {tilde}', 'tilde path'),
+    ("cat '{tilde}'", 'tilde path'),
+    ('grep x {tilde}', "tilde path, unsupported program 'grep'"),
+    ('python3 {path}', "unsupported program 'python3'"),
+    ("'privatehost tool' {path}", 'unsupported program'),
+    ('tail -f {path}', "disallowed option 'tail'"),
+    ('A=1 cat {path}', 'environment assignment'),
+    ('/bin/cat {path}', 'program given as a path'),
+    ('cat {path} ' + 'x' * 16384, 'command over the length limit'),
+])
+def test_protected_shell_refusal_names_its_rule_and_the_read_route(refused, command, rule):
+    text = refused.bash(command.format(path=refused.home_link, tilde=refused.tilde_link))
+    assert f'Not a validated read: {rule}. Mutations remain prohibited.' in text
+    assert 'a single cat/head/tail/wc/ls or readlink -f command' in text
+    assert ('Read/Grep/Glob' in text) is (refused.d.harness == 'claude-code')
+    assert ('exec_command' in text) is (refused.d.harness == 'codex')
+
+
+def test_protected_refusal_names_extra_bash_metadata(refused):
+    text = refused.bash(f'cat {refused.home_link}', run_in_background=True)
+    assert "extra Bash metadata 'run_in_background'" in text
+    text = refused.bash(f'cat {refused.home_link}', **{'/srv/privatehost': 1})
+    assert 'Not a validated read: extra Bash metadata. ' in text
+
+
+@pytest.mark.parametrize('tool, key, other', [
+    ('Agent', 'prompt', {'description': 'look', 'subagent_type': 'general-purpose'}),
+    ('Agent', 'description', {'prompt': 'look'}),
+    ('Write', 'content', {'file_path': '/srv/doc.md'}),
+    ('Edit', 'old_string', {'file_path': '/srv/doc.md', 'new_string': 'b'}),
+    ('Edit', 'new_string', {'file_path': '/srv/doc.md', 'old_string': 'a'}),
+    ('SendMessage', 'message', {'to': 'lead'}),
+    ('send_message_to_user_async', 'message', {}),
+    ('Bash', 'description', {'command': 'git status'}),
+    ('apply_patch', 'command', {}),
+])
+def test_protected_prose_refusal_advises_rewording_not_reading(refused, tool, key, other):
+    text = refused(tool, {key: f'*** Begin Patch\n+see {refused.tilde_link} there', **other})
+    assert f'Matched hook-wiring in {tool}.{key}.' in text
+    assert 'Every string in a tool input is scanned, paused or not' in text and 'Reword it' in text
+    assert "not a ban on this call's own write" in text
+    assert not any(advice in text for advice in READ_ADVICE)
+    if tool != 'Bash':
+        assert f"non-reader tool '{tool}'" in text
+
+
+@pytest.mark.parametrize('command', [
+    "tasks note hq-000001 'see {path}'",
+    "tasks -C /srv/x note hq-000001 'see {path}'",
+    "tasks feedback --project hq 'guard refused {path}' --category friction",
+    'tasks note hq-000001 "see {path} at $(date)"',
+    "tasks start hq-000001 && tasks note hq-000001 --stdin <<'EOF'\nssh privatehost cat {path}\nEOF",
+])
+def test_protected_path_in_a_tasks_record_text_advises_rewording(refused, command):
+    text = refused.bash(command.format(path=refused.home_link))
+    assert 'Reword it' in text and "not a ban on this call's own write" in text
+    assert not any(advice in text for advice in READ_ADVICE) and 'ssh' not in text
+
+
+def test_protected_path_named_to_tasks_attach_is_no_prose(refused):
+    text = refused.bash(f'tasks attach hq-000001 {refused.home_link}')
+    assert 'Every string' not in text and "unsupported program 'tasks'" in text
+
+
+@pytest.mark.parametrize('tool, tool_input', [
+    ('Write', {'file_path': '{path}', 'content': 'see {path}'}),
+    ('Edit', {'file_path': '{path}', 'old_string': 'a', 'new_string': 'b'}),
+    ('NotebookEdit', {'notebook_path': '{path}', 'new_source': 'b'}),
+    ('view_image', {'path': '{path}'}),
+    ('apply_patch', {'command': '*** Begin Patch\n*** Update File: {path}\n@@\n-a\n+b\n*** End Patch'}),
+])
+def test_protected_target_refusal_says_the_file_itself_is_protected(refused, tool, tool_input):
+    text = refused(tool, {k: v.format(path=refused.home_link) for k, v in tool_input.items()})
+    assert 'The file this tool acts on is protected. Mutations remain prohibited.' in text
+    assert 'Reword' not in text
+
+
+@pytest.mark.parametrize('command', [
+    'ssh privatehost cat {path}',
+    "ssh -o BatchMode=yes privatehost 'readlink -f {tilde}'",
+    'timeout 10 ssh privatehost cat {path}',
+    'timeout -k 5 10s ssh privatehost "cat {path}" | head',
+    "cd /srv && ssh privatehost 'ls; cat {tilde}'",
+    "ssh privatehost bash <<'EOF'\ncat {path}\nEOF",
+])
+def test_protected_remote_read_is_handed_to_the_operator(refused, command):
+    text = refused.bash(command.format(path=refused.home_link, tilde=refused.tilde_link))
+    assert 'remote ssh' in text and 'local-only' in text
+    assert 'operator' in text and 'report the host as unresolved' in text
+    assert 'cannot carry the exact path' in text
+    assert not any(advice in text for advice in READ_ADVICE)
+
+
+@pytest.mark.parametrize('program', ['grep -n hook', 'rg hook', 'sha256sum', 'relay pairs --harness codex --target'])
+def test_protected_search_and_digest_refusals_name_the_supported_route(refused, program):
+    text = refused.bash(f'{program} {refused.home_link}')
+    assert f"unsupported program '{program.split()[0]}'" in text
+    if program.split()[0] in ('grep', 'rg'):
+        assert ('native Grep' if refused.d.harness == 'claude-code' else 'run rg over unprotected paths only') in text
+    else:
+        assert 'source revision' in text and 'operator' in text and 'cannot carry the exact path' in text
+
+
+def test_protected_refusal_never_repeats_an_unusual_key_or_tool_name(refused):
+    text = refused('mcp:privatehost/tool', {refused.home_link: 'x', 'edits': [{'a': [refused.home_link]}]})
+    assert 'in this tool.edits.' in text
+    assert 'in an input key of this tool.' in refused('/privatehost', {refused.home_link: 'x'})
+    many = {f'k{i}': '' for i in range(100)} | {'late': refused.home_link}
+    assert 'in an input key of Other.' in refused('Other', many)
+
+
+def test_protected_refusal_of_a_large_input_stays_quick(refused):
+    mb = 2 ** 20
+    for tool, tool_input in (('Write', {'file_path': '/srv/x', 'content': 'z' * 30 * mb + refused.home_link}),
+                             ('Bash', {'command': 'a\n' * 15 * mb + refused.home_link}),
+                             ('Bash', {'command': '<<A\n' * 4000 + refused.home_link}),
+                             ('Bash', {'command': 'timeout ' + '-a ' * 5000 + refused.home_link + ';'}),
+                             ('Bash', {'command': '; ' * 8000 + refused.home_link})):
+        started = time.monotonic()
+        refused(tool, tool_input)
+        assert time.monotonic() - started < 3
+
+
 def test_state_error_is_a_deny_naming_the_state_file(tmp_path):
     d = Driver(tmp_path, 'claude-code')
     d.prompt('work')
@@ -1592,7 +1773,7 @@ def test_entry_oversized_post_tool_use_still_closes_its_call(tmp_path):
 
 
 HEAVY = ('dataclasses', 'typing', 'tempfile', 'pathlib', 'hashlib', 'shlex', 'string', 'json', 're',
-         'turn_pause.allowlist')
+         'turn_pause.allowlist', 'turn_pause.diagnosis')
 
 
 def test_entry_hot_path_imports_none_of_the_heavy_modules(tmp_path):

@@ -25,7 +25,29 @@ from .record import Frozen
 
 
 class Verdict(Frozen):
-    __slots__ = _fields = ('klass', 'reason')
+    """rule: for a refusal the protected-read validator can meet, which rule refused it."""
+    __slots__ = _fields = ('klass', 'reason', 'rule')
+    _defaults = {'rule': None}
+
+
+class Rejection(Frozen):
+    """Why a protected read is not a validated one: a rule, and the program, tool or
+    input key it refused (untrusted text, None when the rule names nothing)."""
+    __slots__ = _fields = ('rule', 'subject')
+    _defaults = {'subject': None}
+
+
+# The rules of a Rejection, worded for a refusal message.
+LONG_COMMAND = 'command over the length limit'
+COMPOUND = 'compound shell syntax'
+TILDE = 'tilde path'
+ASSIGNMENT = 'environment assignment'
+PROGRAM_PATH = 'program given as a path'
+PROGRAM = 'unsupported program'
+OPTION = 'disallowed option'
+METADATA = 'extra Bash metadata'
+MALFORMED = 'malformed reader input'
+NON_READER = 'non-reader tool'
 
 
 class Owned(Frozen):
@@ -92,8 +114,8 @@ OUTSIDE = frozenset(string.ascii_letters + string.digits + ' _./:@%+,=-')
 IN_DOUBLE_FORBIDDEN = frozenset('$`\\!\n')
 
 
-def _refuse(reason: str) -> Verdict:
-    return Verdict('refuse', reason)
+def _refuse(reason: str, rule: str | None = None) -> Verdict:
+    return Verdict('refuse', reason, rule)
 
 
 def _show(value) -> str:
@@ -133,58 +155,78 @@ def _scan(cmd: str) -> str | None:
     return None
 
 
-def _argv(cmd: str) -> list[str] | Verdict:
+def parse_argv(cmd: str) -> list[str] | Verdict:
     """Literal argv after the common shell expansion and program-name checks."""
     if len(cmd) > MAX_TEXT:
         return _refuse(
             f'shell command is {len(cmd)} characters; the limit while paused is {MAX_TEXT} '
-            '(split a longer pause report across multiple single-line tasks note calls)'
+            '(split a longer pause report across multiple single-line tasks note calls)',
+            LONG_COMMAND,
         )
     bad = _scan(cmd)
     if bad:
-        return _refuse(f'shell command refused while paused: {bad}')
+        return _refuse(f'shell command refused while paused: {bad}', COMPOUND)
     try:
         argv = shlex.split(cmd)
     except ValueError as e:
-        return _refuse(f'shell command does not parse: {e}')
+        return _refuse(f'shell command does not parse: {e}', COMPOUND)
     if not argv:
-        return _refuse('empty shell command')
+        return _refuse('empty shell command', COMPOUND)
     for word in argv:
         if word[:1] in ('=', '~'):
-            return _refuse(f'word {_show(word)} starts with {word[0]!r}, which zsh expands')
+            return _refuse(f'word {_show(word)} starts with {word[0]!r}, which zsh expands',
+                           TILDE if word[0] == '~' else COMPOUND)
     prog = argv[0]
     if '=' in prog:
-        return _refuse(f'{_show(prog)}: no environment assignment is allowed while paused')
+        return _refuse(f'{_show(prog)}: no environment assignment is allowed while paused', ASSIGNMENT)
     if '/' in prog:
-        return _refuse(f'{_show(prog)}: the program must be a bare name, not a path')
+        return _refuse(f'{_show(prog)}: the program must be a bare name, not a path', PROGRAM_PATH)
     return argv
 
 
 def protected_read(harness: str, tool: str, tool_input: dict) -> bool:
     """Only known filesystem readers can exempt a protected-path match."""
+    return rejection(harness, tool, tool_input) is None
+
+
+def rejection(harness: str, tool: str, tool_input: dict) -> Rejection | None:
+    """The first rule that keeps a call from being a validated protected read, or None
+    for a validated one."""
     if not isinstance(tool_input, dict):
-        return False
+        return Rejection(NON_READER, tool)
     if harness == 'claude-code' and tool in CLAUDE_READERS:
         operand = 'file_path' if tool == 'Read' else 'pattern'
-        return isinstance(tool_input.get(operand), str)
+        return None if isinstance(tool_input.get(operand), str) else Rejection(MALFORMED, operand)
     if harness not in CONTROLS or tool != 'Bash':
-        return False
-    if not set(tool_input) <= {'command', 'description', 'timeout'}:
-        return False
+        return Rejection(NON_READER, tool)
+    for key in tool_input:
+        if key not in ('command', 'description', 'timeout'):
+            return Rejection(METADATA, key)
     if not isinstance(tool_input.get('command'), str):
-        return False
+        return Rejection(MALFORMED, 'command')
     if 'description' in tool_input and not isinstance(tool_input['description'], str):
-        return False
+        return Rejection(METADATA, 'description')
     if 'timeout' in tool_input and type(tool_input['timeout']) is not int:
-        return False
-    argv = _argv(tool_input['command'])
-    return (isinstance(argv, list) and argv[0] in READERS
-            and _reader(argv[0], argv[1:]).klass == 'read')
+        return Rejection(METADATA, 'timeout')
+    return command_rejection(tool_input['command'])
+
+
+def command_rejection(cmd: str) -> Rejection | None:
+    """rejection for the command text of a Bash call."""
+    argv = parse_argv(cmd)
+    if isinstance(argv, Verdict):
+        if argv.rule == COMPOUND and _scan(cmd) and not _scan(cmd.replace('~', '.')):
+            return Rejection(TILDE)  # an unquoted ~ is all the scan objects to
+        return Rejection(argv.rule)
+    if argv[0] not in READERS:
+        return Rejection(PROGRAM, argv[0])
+    verdict = _reader(argv[0], argv[1:])
+    return None if verdict.klass == 'read' else Rejection(verdict.rule, argv[0])
 
 
 def shell(cmd: str, owned: Owned) -> Verdict:
     """The shell validator: one simple command of an allowlisted program and options."""
-    argv = _argv(cmd)
+    argv = parse_argv(cmd)
     if isinstance(argv, Verdict):
         return argv
     prog = argv[0]
@@ -202,22 +244,24 @@ def shell(cmd: str, owned: Owned) -> Verdict:
 def _reader(prog: str, words: list[str]) -> Verdict:
     if prog == 'readlink':
         if len(words) < 2 or words[0] != '-f' or any(not w or w.startswith('-') for w in words[1:]):
-            return _refuse('readlink requires -f followed by literal non-option path operands')
+            return _refuse('readlink requires -f followed by literal non-option path operands', OPTION)
         return Verdict('read', 'readlink resolves literal paths')
     i = 0
     while i < len(words):
         word = words[i]
         if word.startswith('-'):
             if word not in READERS[prog]:
-                return _refuse(f'{prog} option {_show(word)} is not allowed while paused (allowed: {sorted(READERS[prog])})')
+                return _refuse(f'{prog} option {_show(word)} is not allowed while paused (allowed: {sorted(READERS[prog])})',
+                               OPTION)
             if prog in COUNTED and word in COUNT_OPTIONS:
                 if i + 1 == len(words) or not COUNT.fullmatch(words[i + 1]):
                     value = _show(words[i + 1]) if i + 1 < len(words) else 'nothing'
-                    return _refuse(f'{prog} {word} takes a plain count, not {value}')
+                    return _refuse(f'{prog} {word} takes a plain count, not {value}', OPTION)
                 i += 2
                 continue
         elif prog == 'tail' and word.startswith('+'):
-            return _refuse(f'tail operand {_show(word)}: a leading + is GNU tail\'s obsolete syntax, which can follow')
+            return _refuse(f'tail operand {_show(word)}: a leading + is GNU tail\'s obsolete syntax, which can follow',
+                           OPTION)
         i += 1
     return Verdict('read', f'{prog} reads files')
 
