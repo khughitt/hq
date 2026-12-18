@@ -636,7 +636,7 @@ def test_paused_tasks_feedback_creates_isolated_record_after_grace_exhausted(tmp
     feedback_args = [
         'feedback', '--project', 'own', '--category', 'friction', '--origin', 'user',
         '-b', 'paused session filed feedback after grace exhausted',
-        'closing allowlist blocked required tooling feedback',
+        'closing allowlist blocked tooling feedback',
     ]
     command = shlex.join(['tasks', '-C', str(caller), *feedback_args])
     assert d.bash(command) is None
