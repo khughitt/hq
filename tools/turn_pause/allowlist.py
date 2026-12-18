@@ -21,6 +21,32 @@ import string
 from .protect import touches_protected  # noqa: F401  (re-exported: its home before the hook split it out)
 from .record import Frozen
 
+__all__ = (
+    'Verdict',
+    'Owned',
+    'Rejection',
+    'LONG_COMMAND',
+    'COMPOUND',
+    'TILDE',
+    'ASSIGNMENT',
+    'PROGRAM_PATH',
+    'PROGRAM',
+    'OPTION',
+    'METADATA',
+    'MALFORMED',
+    'NON_READER',
+    'READERS',
+    'CONTROLS',
+    'MAX_TEXT',
+    'MAX_KILL_TARGETS',
+    'parse_argv',
+    'protected_read',
+    'rejection',
+    'shell',
+    'descends_from',
+    'classify',
+)
+
 # Klass: 'bookkeeping', 'cancellation', 'read' or 'refuse'.
 
 
@@ -208,11 +234,11 @@ def rejection(harness: str, tool: str, tool_input: dict) -> Rejection | None:
         return Rejection(METADATA, 'description')
     if 'timeout' in tool_input and type(tool_input['timeout']) is not int:
         return Rejection(METADATA, 'timeout')
-    return command_rejection(tool_input['command'])
+    return _command_rejection(tool_input['command'])
 
 
-def command_rejection(cmd: str) -> Rejection | None:
-    """rejection for the command text of a Bash call."""
+def _command_rejection(cmd: str) -> Rejection | None:
+    """`rejection` for the command text of a Bash call."""
     argv = parse_argv(cmd)
     if isinstance(argv, Verdict):
         if argv.rule == COMPOUND and _scan(cmd) and not _scan(cmd.replace('~', '.')):

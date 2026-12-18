@@ -5,8 +5,11 @@ names the protected category, the tool input keys that matched, the line of a mu
 command and the validator rule that refused it, with advice for that kind of call. It
 never repeats a value from the call or the environment: only fixed wording, numbers, and
 names that look like a plain identifier reach the message, so no path, home directory or
-host name does. The harness's hook timeout lets a call through, so every step is linear
-in the input and the command's own parsing stops at allowlist.MAX_TEXT.
+host name does.
+
+A hook that outlives the harness's timeout lets the refused call run, and by now a huge
+input has already cost the hook most of its time. So a call past MAX_CHARS or MAX_NODES
+gets fixed wording, found out in one walk that stops at the bound.
 
 This module decides nothing: hook.py has already refused the call.
 """
@@ -15,11 +18,13 @@ from __future__ import annotations
 import re
 
 from . import allowlist
-from .protect import needles, strings
+from .protect import TooManyNodes, needles, strings
 from .record import Frozen
 
 __all__ = ('explain',)
 
+MAX_CHARS = 2 ** 20
+MAX_NODES = 20_000
 # Tool input keys that name the file a tool acts on; every other key of a tool that is
 # not a reader is text the guard merely scans.
 TARGET_KEYS = frozenset({'file_path', 'notebook_path', 'path'})
@@ -34,10 +39,12 @@ DIGESTERS = frozenset({'sha256sum', 'sha512sum', 'sha1sum', 'md5sum', 'b2sum', '
 TASKS_TEXT = frozenset({'add', 'edit', 'note', 'park', 'done', 'drop', 'feedback', 'search', 'decision', 'start', 'release'})
 DURATION = r'[0-9.]+[smhd]?'
 TIMEOUT_WORD = re.compile(rf'-\S*|{DURATION}')
-# A program this module has advice for, where a compound command may start one. Only the
-# advice depends on it, so a miss inside quotes or a heredoc costs wording, not safety.
+DIRECTORY = r"""(?:[^\s;&|()<>`'"$=]*/)?"""
+# A program this module has advice for, where a compound command may start one, behind
+# assignments, a timeout or its directory. Only the advice depends on it, so a miss inside
+# quotes costs wording, not safety.
 STARTED = re.compile(
-    rf'(?:^|[;&|(`\n])[ \t]*(?:timeout(?:[ \t]+(?:-\S*|{DURATION}))+[ \t]+)?('
+    rf'(?:^|[;&|(`\n])[ \t]*(?:\w+=[^\s;&|]*[ \t]+)*(?:timeout(?:[ \t]+(?:-\S*|{DURATION}))+[ \t]+)?{DIRECTORY}('
     + '|'.join(sorted({*allowlist.READERS, *SEARCHERS, *DIGESTERS, 'ssh', 'tasks'}))
     + r')(?=\s)')
 HEREDOC = re.compile(r"""(?<!<)<<-?[ \t]*['"]?(\w+)""")
@@ -64,8 +71,13 @@ HANDOFF = ('A message sent through a tool is scanned too and cannot carry the ex
            'put the command in your reply text.')
 REMOTE = ('Validated protected reads are local-only: no read over ssh is supported. Hand the check to the operator of '
           'that host, or report the host as unresolved. ' + HANDOFF)
+LOCAL_APART = 'A read of a file on this host goes in a call of its own, without the ssh.'
 DIGEST = ('No supported read gives a digest or pin of a protected file: cite the source revision it comes from, or '
           'hand the command to the operator. ' + HANDOFF)
+TOO_LARGE = ('turn-pause: this call names a protected path (the pause state, the turn limits, the facts snapshot, the '
+             'hook wiring or the spend state) without a validated read, so it is refused. It is too large to say which '
+             'path or where. ' + PROHIBITED + ' Split it into smaller calls; a refusal of one of those names what '
+             'matched.')
 
 
 class Match(Frozen):
@@ -78,6 +90,8 @@ class Match(Frozen):
 def explain(harness: str, tool: str, tool_input, paths: Mapping[str, str]) -> str:
     """The refusal text for a call that names one of `paths` (path to category) and is
     not a validated read."""
+    if _too_large(tool_input):
+        return TOO_LARGE
     match = _match(tool, tool_input, paths)
     tool_name = _identifier(tool) or 'this tool'
     where = ', '.join(f'{tool_name}.{key}' for key in match.keys) or f'an input key of {tool_name}'
@@ -89,6 +103,18 @@ def explain(harness: str, tool: str, tool_input, paths: Mapping[str, str]) -> st
     return (f'turn-pause: this call names a protected path without a validated read, so it is refused. '
             f'Matched {", ".join(match.categories)} in {where}. Not a validated read: '
             f'{", ".join(map(_describe, rejections))}. {advice}')
+
+
+def _too_large(tool_input) -> bool:
+    chars = 0
+    try:
+        for text in strings(tool_input, MAX_NODES):
+            chars += len(text)
+            if chars > MAX_CHARS:
+                return True
+    except TooManyNodes:
+        return True
+    return False
 
 
 def _match(tool: str, tool_input, paths: Mapping[str, str]) -> Match:
@@ -153,7 +179,8 @@ def _judge_command(harness: str, command: str, offset: int, first: allowlist.Rej
     if program in SEARCHERS | DIGESTERS | {'ssh'} and program != first.subject:
         rejections.append(allowlist.Rejection(allowlist.PROGRAM, program))
     if program == 'ssh':
-        return rejections, f'{REMOTE} {PROHIBITED}'
+        compound = f' {LOCAL_APART}' if first.rule == allowlist.COMPOUND else ''
+        return rejections, f'{REMOTE}{compound} {PROHIBITED}'
     if program == 'tasks' and _records_text(words[1:]):
         return rejections, PROSE
     if program in DIGESTERS:

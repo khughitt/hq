@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import os
 
+__all__ = ('MAX_NODES', 'TooManyNodes', 'too_many_nodes', 'touches_protected', 'needles', 'strings')
+
 MAX_NODES = 2_000_000
 
 
@@ -66,16 +68,16 @@ def needles(paths: Iterable[Path]) -> set[str]:
     return found
 
 
-def strings(value) -> Iterator[str]:
+def strings(value, limit: int = MAX_NODES) -> Iterator[str]:
     """Every string in a JSON value, keys included; iterative, so no depth escapes.
-    Raises TooManyNodes once more than MAX_NODES nodes have been visited."""
+    Raises TooManyNodes once more than `limit` nodes have been visited."""
     stack = [value]
     seen = 0
     while stack:
         item = stack.pop()
         seen += 1
-        if seen > MAX_NODES:
-            raise TooManyNodes(f'the tool input has more than {MAX_NODES} JSON nodes')
+        if seen > limit:
+            raise TooManyNodes(f'the tool input has more than {limit} JSON nodes')
         if isinstance(item, str):
             yield item
         elif isinstance(item, dict):

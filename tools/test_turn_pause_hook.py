@@ -919,6 +919,9 @@ def test_protected_target_refusal_says_the_file_itself_is_protected(refused, too
     'timeout -k 5 10s ssh privatehost "cat {path}" | head',
     "cd /srv && ssh privatehost 'ls; cat {tilde}'",
     "ssh privatehost bash <<'EOF'\ncat {path}\nEOF",
+    '/usr/bin/ssh privatehost cat {path}',
+    'LC_ALL=C ssh privatehost cat {path}',
+    'LC_ALL=C timeout 5 /usr/bin/ssh privatehost cat {path}',
 ])
 def test_protected_remote_read_is_handed_to_the_operator(refused, command):
     text = refused.bash(command.format(path=refused.home_link, tilde=refused.tilde_link))
@@ -926,6 +929,12 @@ def test_protected_remote_read_is_handed_to_the_operator(refused, command):
     assert 'operator' in text and 'report the host as unresolved' in text
     assert 'cannot carry the exact path' in text
     assert not any(advice in text for advice in READ_ADVICE)
+
+
+def test_a_local_read_batched_after_an_ssh_is_told_to_stand_alone(refused):
+    split = 'read of a file on this host goes in a call of its own'
+    assert split in refused.bash(f'ssh privatehost true; cat {refused.home_link}')
+    assert split not in refused.bash(f'ssh privatehost cat {refused.home_link}')
 
 
 @pytest.mark.parametrize('program', ['grep -n hook', 'rg hook', 'sha256sum', 'relay pairs --harness codex --target'])
@@ -946,16 +955,37 @@ def test_protected_refusal_never_repeats_an_unusual_key_or_tool_name(refused):
     assert 'in an input key of Other.' in refused('Other', many)
 
 
-def test_protected_refusal_of_a_large_input_stays_quick(refused):
-    mb = 2 ** 20
-    for tool, tool_input in (('Write', {'file_path': '/srv/x', 'content': 'z' * 30 * mb + refused.home_link}),
-                             ('Bash', {'command': 'a\n' * 15 * mb + refused.home_link}),
-                             ('Bash', {'command': '<<A\n' * 4000 + refused.home_link}),
-                             ('Bash', {'command': 'timeout ' + '-a ' * 5000 + refused.home_link + ';'}),
-                             ('Bash', {'command': '; ' * 8000 + refused.home_link})):
+def test_protected_refusal_parses_an_awkward_command_quickly(refused):
+    for command in ('<<A\n' * 4000, 'timeout ' + '-a ' * 5000, 'timeout 1 ' * 1600, '; ' * 8000, '/' * 16000, 'A=' * 8000,
+                    'a/' * 8000, 'A=1 ' * 4000, '\n' * 16000):
         started = time.monotonic()
-        refused(tool, tool_input)
-        assert time.monotonic() - started < 3
+        refused.bash(command + refused.home_link + ';')
+        assert time.monotonic() - started < 1, command[:10]
+
+
+@pytest.mark.parametrize('shape', ['write-list', 'edit-slashes', 'patch-newlines', 'numbers'])
+def test_a_protected_refusal_of_a_huge_input_skips_the_diagnosis(tmp_path, monkeypatch, shape):
+    """Past the harness's hook timeout a refused call runs, so the diagnosis may add next
+    to nothing to a huge call: these shapes made it take seconds."""
+    from turn_pause import diagnosis
+    d = Driver(tmp_path, 'codex')
+    d.prompt('work')
+    slashes, path = '/' * (14 * 2 ** 20), str(d.limits)
+    tool, tool_input = {
+        'write-list': ('Write', {'file_path': path, 'content': slashes, 'x': ['a'] * 900_000}),
+        'edit-slashes': ('Edit', {'file_path': path, 'old_string': slashes, 'new_string': slashes}),
+        'patch-newlines': ('apply_patch', {'command': f'*** Update File: {path}' + '\n' * (30 * 2 ** 20)}),
+        'numbers': ('Write', {'file_path': path, 'x': [0] * 900_000}),
+    }[shape]
+    for step in ('_match', '_judge'):
+        monkeypatch.setattr(diagnosis, step, lambda *a: pytest.fail('a huge call was diagnosed'))
+    paths = hook.protected_paths(d.store.dir, d.limits, d.env)
+    started = time.monotonic()
+    diagnosis.explain('codex', tool, tool_input, paths)
+    assert time.monotonic() - started < 0.2
+    out, _ = d.pre(tool, tool_input)
+    assert denied(out) and 'this call names a protected path' in reason(out)
+    assert 'too large to say which' in reason(out) and str(tmp_path) not in reason(out)
 
 
 def test_state_error_is_a_deny_naming_the_state_file(tmp_path):

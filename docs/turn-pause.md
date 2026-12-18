@@ -300,6 +300,9 @@ or not. The refusal names, never repeating a path or host:
 | Rule | What kept it from being a validated read: compound shell syntax, a tilde path, an unsupported program, a disallowed option, extra Bash metadata, remote ssh, a non-reader tool and the like. Where it can see past an operator or a tilde it names the program too. |
 | Advice | The route for that kind of call, below. |
 
+A call over 1 MiB of text or 20,000 JSON values gets a fixed refusal without these
+parts, since a hook slower than the harness's timeout would let the call run.
+
 Supported routes:
 
 - **Batches.** Give the protected read its own call. One `cat` or `readlink -f` takes
