@@ -300,8 +300,10 @@ or not. The refusal names, never repeating a path or host:
 | Rule | What kept it from being a validated read: compound shell syntax, a tilde path, an unsupported program, a disallowed option, extra Bash metadata, remote ssh, a non-reader tool and the like. Where it can see past an operator or a tilde it names the program too. |
 | Advice | The route for that kind of call, below. |
 
-A call over 1 MiB of text or 20,000 JSON values gets a fixed refusal without these
-parts, since a hook slower than the harness's timeout would let the call run.
+A tool, input key or program outside the diagnosis's own lists goes unnamed, since any
+name can also be a private host's. A call over 1,048,576 decoded characters, counted over
+its keys and values, or over 20,000 JSON nodes, keys included, gets a fixed refusal
+without these parts: a hook slower than the harness's timeout would let the call run.
 
 Supported routes:
 

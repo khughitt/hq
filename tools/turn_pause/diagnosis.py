@@ -3,9 +3,10 @@
 Loaded only once a call has been refused, so the hot path pays nothing for it. The text
 names the protected category, the tool input keys that matched, the line of a multi-line
 command and the validator rule that refused it, with advice for that kind of call. It
-never repeats a value from the call or the environment: only fixed wording, numbers, and
-names that look like a plain identifier reach the message, so no path, home directory or
-host name does.
+never repeats a value from the call or the environment: only fixed wording, numbers and
+names this module lists itself (TOOLS, KEYS, PROGRAMS) reach the message, so no path, home
+directory or host name does. A name it does not list goes unnamed, since a tool, key or
+program can be spelled like a private host.
 
 A hook that outlives the harness's timeout lets the refused call run, and by now a huge
 input has already cost the hook most of its time. So a call past MAX_CHARS or MAX_NODES
@@ -31,22 +32,46 @@ TARGET_KEYS = frozenset({'file_path', 'notebook_path', 'path'})
 PATCH_HEADER = re.compile(r'\*\*\* (?:(?:Add|Update|Delete) File|Move to): ')
 # Top-level keys examined for a match; real tool schemas have far fewer.
 MAX_KEYS = 64
-IDENTIFIER = re.compile(r'[A-Za-z_][A-Za-z0-9_.+-]{0,63}')
+# The names a refusal may repeat: hook tool names (fact hook-tool-names, and the rest of
+# each harness's own tools), their input keys, and public command names.
+TOOLS = frozenset("""
+    Agent AskUserQuestion Bash CronCreate CronDelete CronList Edit EnterPlanMode EnterWorktree ExitPlanMode
+    ExitWorktree Glob Grep LSP Monitor NotebookEdit Read RemoteTrigger ScheduleWakeup SendMessage Skill Task
+    TaskOutput TaskStop ToolSearch WebFetch WebSearch Workflow Write
+    apply_patch clockcurr_time clocksleep collaborationfollowup_task collaborationinterrupt_agent
+    collaborationlist_agents collaborationsend_message collaborationspawn_agent collaborationwait_agent
+    create_goal get_goal list_mcp_resource_templates list_mcp_resources read_mcp_resource request_user_input
+    request_user_input_async send_message_to_user_async update_goal view_image webrun
+""".split())
+KEYS = frozenset("""
+    command content cwd dangerouslyDisableSandbox description edits file_path glob justification login message
+    model name new_source new_string notebook_path old_string path pattern plan prompt query questions reason
+    run_in_background script shell subagent_type summary task_name text timeout title tty url workdir
+""".split())
+PROGRAMS = frozenset("""
+    awk bash bat chmod cmp cp curl cut dd diff du echo env fd find git hq jq just ln mkdir mv node perl printf
+    python python3 rm rsync scp sed sh sort stat tee test timeout touch tr uniq uv vim xargs zsh
+""".split()) | frozenset(allowlist.READERS)
 
 SEARCHERS = frozenset({'grep', 'egrep', 'fgrep', 'rg'})
 DIGESTERS = frozenset({'sha256sum', 'sha512sum', 'sha1sum', 'md5sum', 'b2sum', 'b3sum', 'shasum', 'cksum', 'relay'})
+PUBLIC_NAMES = TOOLS | KEYS | PROGRAMS | SEARCHERS | DIGESTERS | {'ssh', 'tasks'}
+# Programs a lone, parsed command of which reads or writes on this host.
+LOCAL = SEARCHERS | DIGESTERS | frozenset(allowlist.READERS) | {'tasks'}
 # The tasks subcommands whose arguments are text; attach and the like name files.
 TASKS_TEXT = frozenset({'add', 'edit', 'note', 'park', 'done', 'drop', 'feedback', 'search', 'decision', 'start', 'release'})
-DURATION = r'[0-9.]+[smhd]?'
-TIMEOUT_WORD = re.compile(rf'-\S*|{DURATION}')
+# Global options of tasks, and options of timeout, that take the next word as their value.
+TASKS_VALUED = frozenset({'-C', '--color'})
+TIMEOUT_VALUED = frozenset({'-s', '--signal', '-k', '--kill-after'})
 DIRECTORY = r"""(?:[^\s;&|()<>`'"$=]*/)?"""
 # A program this module has advice for, where a compound command may start one, behind
 # assignments, a timeout or its directory. Only the advice depends on it, so a miss inside
-# quotes costs wording, not safety.
+# quotes costs wording, not safety. The bound covers timeout's options and duration.
 STARTED = re.compile(
-    rf'(?:^|[;&|(`\n])[ \t]*(?:\w+=[^\s;&|]*[ \t]+)*(?:timeout(?:[ \t]+(?:-\S*|{DURATION}))+[ \t]+)?{DIRECTORY}('
-    + '|'.join(sorted({*allowlist.READERS, *SEARCHERS, *DIGESTERS, 'ssh', 'tasks'}))
+    rf'(?:^|[;&|(`\n])[ \t]*(?:\w+=[^\s;&|]*[ \t]+)*(?:{DIRECTORY}timeout(?:[ \t]+[^\s;&|]+){{1,8}}?[ \t]+)?{DIRECTORY}('
+    + '|'.join(sorted(LOCAL | {'ssh'}))
     + r')(?=\s)')
+SSH = re.compile(r'(?<![\w.-])ssh(?=\s)')
 HEREDOC = re.compile(r"""(?<!<)<<-?[ \t]*['"]?(\w+)""")
 
 PROHIBITED = 'Mutations remain prohibited.'
@@ -71,6 +96,7 @@ HANDOFF = ('A message sent through a tool is scanned too and cannot carry the ex
            'put the command in your reply text.')
 REMOTE = ('Validated protected reads are local-only: no read over ssh is supported. Hand the check to the operator of '
           'that host, or report the host as unresolved. ' + HANDOFF)
+IF_REMOTE = 'If the path is on a host this call reaches over ssh: ' + REMOTE
 LOCAL_APART = 'A read of a file on this host goes in a call of its own, without the ssh.'
 DIGEST = ('No supported read gives a digest or pin of a protected file: cite the source revision it comes from, or '
           'hand the command to the operator. ' + HANDOFF)
@@ -93,7 +119,7 @@ def explain(harness: str, tool: str, tool_input, paths: Mapping[str, str]) -> st
     if _too_large(tool_input):
         return TOO_LARGE
     match = _match(tool, tool_input, paths)
-    tool_name = _identifier(tool) or 'this tool'
+    tool_name = _public(tool) or 'this tool'
     where = ', '.join(f'{tool_name}.{key}' for key in match.keys) or f'an input key of {tool_name}'
     if match.offset is not None and '\n' in tool_input['command']:
         command = tool_input['command']
@@ -130,7 +156,7 @@ def _match(tool: str, tool_input, paths: Mapping[str, str]) -> Match:
     keys = []
     for _, (key, value) in zip(range(MAX_KEYS), tool_input.items()):
         held = '\0'.join(strings(value))
-        if _identifier(key) and any(n in held for n in matched):
+        if _public(key) and any(n in held for n in matched):
             keys.append(key)
     offset = None
     if tool == 'Bash' and 'command' in keys and isinstance(tool_input['command'], str):
@@ -138,15 +164,15 @@ def _match(tool: str, tool_input, paths: Mapping[str, str]) -> Match:
     return Match(categories, keys, offset)
 
 
-def _identifier(value) -> str | None:
-    """The value when it looks like a plain name, the only text of the call repeated."""
-    return value if isinstance(value, str) and IDENTIFIER.fullmatch(value) else None
+def _public(value) -> str | None:
+    """The value when it is a name this module lists, the only text of a call repeated."""
+    return value if isinstance(value, str) and value in PUBLIC_NAMES else None
 
 
 def _describe(rejection: allowlist.Rejection) -> str:
     if rejection.rule == allowlist.PROGRAM and rejection.subject == 'ssh':
         return 'remote ssh'
-    subject = _identifier(rejection.subject)
+    subject = _public(rejection.subject)
     return rejection.rule if subject is None else f"{rejection.rule} '{subject}'"
 
 
@@ -173,7 +199,13 @@ def _patches(tool_input, paths) -> bool:
 
 def _judge_command(harness: str, command: str, offset: int, first: allowlist.Rejection):
     rejections = [first]
-    words = [] if len(command) > allowlist.MAX_TEXT else _words(command, offset)
+    argv = allowlist.parse_argv(command.replace('~', '.'))  # past a ~, which hides the program
+    if isinstance(argv, list):
+        words = _unwrapped(argv)
+    elif len(command) <= allowlist.MAX_TEXT:
+        words = _started(command[:offset])
+    else:
+        words = []
     program = words[0] if words else None
     # One refusal names every obstacle: behind an operator or a tilde, the program too.
     if program in SEARCHERS | DIGESTERS | {'ssh'} and program != first.subject:
@@ -181,28 +213,40 @@ def _judge_command(harness: str, command: str, offset: int, first: allowlist.Rej
     if program == 'ssh':
         compound = f' {LOCAL_APART}' if first.rule == allowlist.COMPOUND else ''
         return rejections, f'{REMOTE}{compound} {PROHIBITED}'
-    if program == 'tasks' and _records_text(words[1:]):
+    if program == 'tasks' and _subcommand(words[1:]) in TASKS_TEXT:
         return rejections, PROSE
     if program in DIGESTERS:
-        return rejections, f'{DIGEST} {PROHIBITED}'
-    route = f'{PROHIBITED} {READ_ROUTE[harness]}'
-    if program in SEARCHERS:
-        route += f' {SEARCH_ROUTE[harness]}'
-    return rejections, f'{route} {MAYBE_PROSE}'
+        advice = f'{DIGEST} {PROHIBITED}'
+    else:
+        search = f' {SEARCH_ROUTE[harness]}' if program in SEARCHERS else ''
+        advice = f'{PROHIBITED} {READ_ROUTE[harness]}{search} {MAYBE_PROSE}'
+    # Local advice must not pass for a check of another host where an ssh went unplaced.
+    if not (isinstance(argv, list) and program in LOCAL) and SSH.search(command, 0, offset):
+        advice += f' {IF_REMOTE}'
+    return rejections, advice
 
 
-def _words(command: str, offset: int) -> list[str]:
-    """The words, from its program on, of the simple command that names the path: the
-    parsed command when it is one (a ~ aside), else the text from the last program
-    STARTED finds before the match, or from an ssh before it, since what follows an ssh
-    may run on the other host."""
-    argv = allowlist.parse_argv(command.replace('~', '.'))
-    if isinstance(argv, list):
-        if argv[0] == 'timeout':
-            rest = [w for w in argv[1:] if not TIMEOUT_WORD.fullmatch(w)]
-            return rest or argv
-        return argv
-    code = _outside_heredocs(command[:offset])
+def _unwrapped(argv: list[str]) -> list[str]:
+    """A parsed command's words from its program on, past a timeout, by its bare name."""
+    words = argv
+    if argv[0] == 'timeout':
+        at = _after_options(argv, 1, TIMEOUT_VALUED) + 1  # and the duration
+        words = argv[at:] or argv
+    return [words[0].rsplit('/', 1)[-1], *words[1:]]
+
+
+def _after_options(words: list[str], at: int, valued: frozenset) -> int:
+    """The index of the first word from `at` that is no option or option value."""
+    while at < len(words) and words[at].startswith('-'):
+        at += 2 if words[at] in valued else 1
+    return at
+
+
+def _started(text: str) -> list[str]:
+    """The words, from its program on, of the last command STARTED finds in the text
+    before a match, or of an ssh in it, since what follows an ssh may run on the other
+    host."""
+    code = _outside_heredocs(text)
     started = list(STARTED.finditer(code))
     if not started:
         return []
@@ -223,8 +267,7 @@ def _outside_heredocs(text: str) -> str:
     return '\n'.join(kept)
 
 
-def _records_text(words: list[str]) -> bool:
-    """Whether a tasks command's arguments are text for a record or a query."""
-    if words[:1] == ['-C']:
-        words = words[2:]
-    return bool(words) and words[0] in TASKS_TEXT
+def _subcommand(words: list[str]) -> str | None:
+    """The subcommand among a tasks command's arguments, past its global options."""
+    at = _after_options(words, 0, TASKS_VALUED)
+    return words[at] if at < len(words) else None

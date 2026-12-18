@@ -840,6 +840,8 @@ def test_protected_refusal_locates_the_line_and_rule_of_a_batch(refused):
     ('grep x {tilde}', "tilde path, unsupported program 'grep'"),
     ('python3 {path}', "unsupported program 'python3'"),
     ("'privatehost tool' {path}", 'unsupported program'),
+    ('privatehost {path}', 'unsupported program'),
+    ('db-17.corp.test {tilde}', 'tilde path'),
     ('tail -f {path}', "disallowed option 'tail'"),
     ('A=1 cat {path}', 'environment assignment'),
     ('/bin/cat {path}', 'program given as a path'),
@@ -884,6 +886,10 @@ def test_protected_prose_refusal_advises_rewording_not_reading(refused, tool, ke
 @pytest.mark.parametrize('command', [
     "tasks note hq-000001 'see {path}'",
     "tasks -C /srv/x note hq-000001 'see {path}'",
+    "tasks --json note hq-000001 'see {path}'",
+    "tasks --pretty -C /srv/x note hq-000001 'see {path}'",
+    "tasks --color never --no-headers note hq-000001 'see {path}'",
+    "tasks --color=never -C/srv/x note hq-000001 'see {path}' && ls",
     "tasks feedback --project hq 'guard refused {path}' --category friction",
     'tasks note hq-000001 "see {path} at $(date)"',
     "tasks start hq-000001 && tasks note hq-000001 --stdin <<'EOF'\nssh privatehost cat {path}\nEOF",
@@ -894,8 +900,9 @@ def test_protected_path_in_a_tasks_record_text_advises_rewording(refused, comman
     assert not any(advice in text for advice in READ_ADVICE) and 'ssh' not in text
 
 
-def test_protected_path_named_to_tasks_attach_is_no_prose(refused):
-    text = refused.bash(f'tasks attach hq-000001 {refused.home_link}')
+@pytest.mark.parametrize('options', ['', '--json ', '--pretty -C /srv/x '])
+def test_protected_path_named_to_tasks_attach_is_no_prose(refused, options):
+    text = refused.bash(f'tasks {options}attach hq-000001 {refused.home_link}')
     assert 'Every string' not in text and "unsupported program 'tasks'" in text
 
 
@@ -919,9 +926,16 @@ def test_protected_target_refusal_says_the_file_itself_is_protected(refused, too
     'timeout -k 5 10s ssh privatehost "cat {path}" | head',
     "cd /srv && ssh privatehost 'ls; cat {tilde}'",
     "ssh privatehost bash <<'EOF'\ncat {path}\nEOF",
+    'out="$(ssh privatehost cat {path})"',
     '/usr/bin/ssh privatehost cat {path}',
     'LC_ALL=C ssh privatehost cat {path}',
     'LC_ALL=C timeout 5 /usr/bin/ssh privatehost cat {path}',
+    'timeout 5 /usr/bin/ssh privatehost cat {path}',
+    'timeout -s TERM 5 ssh privatehost cat {path}',
+    'timeout -s TERM -k 5 --foreground 1.5m ssh privatehost cat {path}',
+    'timeout --signal TERM --kill-after=5 5 ssh privatehost cat {path}',
+    'timeout -sTERM 5 /usr/bin/ssh privatehost cat {path} | head',
+    'timeout -s TERM 5 ssh privatehost cat {path} | head',
 ])
 def test_protected_remote_read_is_handed_to_the_operator(refused, command):
     text = refused.bash(command.format(path=refused.home_link, tilde=refused.tilde_link))
@@ -937,6 +951,21 @@ def test_a_local_read_batched_after_an_ssh_is_told_to_stand_alone(refused):
     assert split not in refused.bash(f'ssh privatehost cat {refused.home_link}')
 
 
+@pytest.mark.parametrize('command', [
+    'for h in a b; do ssh $h cat {path}; done',
+    "A='x y' ssh privatehost cat {path}",
+    'env ssh privatehost cat {path}',
+    'ssh privatehost cat {path} ' + 'x' * 16384,
+])
+def test_local_advice_for_a_call_that_also_names_ssh_is_conditional(refused, command):
+    text = refused.bash(command.replace('{path}', refused.home_link))
+    assert 'If the path is on a host this call reaches over ssh' in text and 'report the host as unresolved' in text
+
+
+def test_a_local_search_for_the_word_ssh_gets_local_advice_alone(refused):
+    assert 'over ssh' not in refused.bash(f'grep ssh {refused.home_link}')
+
+
 @pytest.mark.parametrize('program', ['grep -n hook', 'rg hook', 'sha256sum', 'relay pairs --harness codex --target'])
 def test_protected_search_and_digest_refusals_name_the_supported_route(refused, program):
     text = refused.bash(f'{program} {refused.home_link}')
@@ -947,12 +976,40 @@ def test_protected_search_and_digest_refusals_name_the_supported_route(refused, 
         assert 'source revision' in text and 'operator' in text and 'cannot carry the exact path' in text
 
 
+@pytest.mark.parametrize('name', ['privatehost', 'db-17.corp.test'])
+def test_protected_refusal_repeats_no_unknown_name(refused, name):
+    """Any of these spells a host as well as a tool, key or program, so only names the
+    diagnosis lists itself are repeated."""
+    cat = f'cat {refused.home_link}'
+    texts = {
+        'key': refused.bash(cat, **{name: True}),
+        'tool': refused(name, {'prompt': refused.home_link}),
+        'mcp tool': refused(f'mcp__{name}__send', {'message': refused.home_link}),
+        'field': refused('Agent', {name: refused.home_link}),
+        'program': refused.bash(f'{name} {refused.home_link}'),
+        'later program': refused.bash(f'ls; {name} {refused.home_link}'),
+    }
+    for where, text in texts.items():
+        assert name not in text, where
+    assert 'Not a validated read: extra Bash metadata.' in texts['key']
+    assert 'in this tool.prompt. Not a validated read: non-reader tool.' in texts['tool']
+    assert 'in an input key of Agent.' in texts['field']
+
+
+@pytest.mark.parametrize('harness', ['claude-code', 'codex'])
+def test_the_diagnosis_lists_every_probed_tool_name(harness):
+    from turn_pause import diagnosis
+    named = {v.split('=', 1)[1] for v in _facts_module().lookup('hook-tool-names', harness)['value']}
+    assert {n for n in named if not n.startswith('mcp__')} <= diagnosis.TOOLS
+    assert diagnosis.TARGET_KEYS <= diagnosis.KEYS
+
+
 def test_protected_refusal_never_repeats_an_unusual_key_or_tool_name(refused):
     text = refused('mcp:privatehost/tool', {refused.home_link: 'x', 'edits': [{'a': [refused.home_link]}]})
     assert 'in this tool.edits.' in text
     assert 'in an input key of this tool.' in refused('/privatehost', {refused.home_link: 'x'})
     many = {f'k{i}': '' for i in range(100)} | {'late': refused.home_link}
-    assert 'in an input key of Other.' in refused('Other', many)
+    assert 'in an input key of Agent.' in refused('Agent', many)
 
 
 def test_protected_refusal_parses_an_awkward_command_quickly(refused):
