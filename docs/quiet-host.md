@@ -5,7 +5,7 @@ qualification files use schema 1. This describes current code: HQ's side of Rela
 quiet-host hold and of its strong holds (`shared-subsystem`, `save-for-shutdown`;
 [Strong holds](#strong-holds)) is implemented but **not wired**. No harness runs the
 guard and Relay has no `RELAY_HOLD_VERIFIER` pointing at the verifier. The pinned relay
-(v0.14.0) ships the quiet-host producer, which nothing here calls yet. Wiring, qualification and activation belong
+(v0.15.0) ships the quiet-host producer, which nothing here calls yet. Wiring, qualification and activation belong
 to hq-50b5f3 and its strong-hold successor.
 
 A quiet-host hold lets the local user run one measurement on an otherwise quiet host.
