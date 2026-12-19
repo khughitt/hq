@@ -97,7 +97,7 @@ relay-reap:
     #!/usr/bin/env bash
     set -euo pipefail
     base="$(tools/hook-routes reconcile-base)"
-    XDG_CONFIG_HOME="$base" relay/bin/relay reap
+    relay/bin/relay reap --subscribers "$base/relay/subscribers.json"
 
 # Validate and test each Claude Code mod under harnesses/claude/mods (needs the claude CLI).
 mods:

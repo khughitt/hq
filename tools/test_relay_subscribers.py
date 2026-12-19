@@ -133,21 +133,29 @@ def test_recipe_refuses_a_different_file(tmp_path):
 
 
 def test_reap_executes_with_the_live_reconciliation_base(tmp_path):
-    tools = tmp_path / "tools"
-    tools.mkdir()
-    (tmp_path / "justfile").write_bytes((CHECKOUT / "justfile").read_bytes())
-    cli = tools / "hook-routes"
-    cli.write_text("#!/bin/sh\n[ \"$1\" = reconcile-base ] || exit 9\necho \"$HOME/selected\"\n")
-    cli.chmod(0o700)
-    relay = tmp_path / "relay/bin/relay"
+    checkout = operator_checkout(tmp_path)
+    cli = checkout / "tools/hook-routes"
+    cli.write_text('#!/bin/sh\n[ "$1" = reconcile-base ] || exit 9\necho "$HOME/selected base"\n')
+    relay = checkout / "relay/bin/relay"
     relay.parent.mkdir(parents=True)
-    relay.write_text("#!/bin/sh\n[ \"$1\" = reap ] || exit 9\necho \"$XDG_CONFIG_HOME\"\n")
+    relay.write_text('#!/bin/sh\nprintf "%s\\n" "$XDG_CONFIG_HOME" "$@"\n')
     relay.chmod(0o700)
-    result = subprocess.run(["/usr/bin/just", "relay-reap"], cwd=tmp_path,
-                            env={"HOME": str(tmp_path), "PATH": os.defpath},
-                            capture_output=True, text=True)
+    ambient = str(tmp_path / "ambient")
+    env = {"HOME": str(tmp_path), "PATH": os.defpath, "XDG_CONFIG_HOME": ambient}
+
+    def reap():
+        return subprocess.run(["/usr/bin/just", "relay-reap"], cwd=checkout, env=env,
+                              capture_output=True, text=True)
+
+    result = reap()
     assert result.returncode == 0, result.stderr
-    assert result.stdout.strip() == str(tmp_path / "selected")
+    assert result.stdout.splitlines() == [
+        ambient, "reap", "--subscribers", str(tmp_path / "selected base/relay/subscribers.json"),
+    ]
+    cli.write_text("#!/bin/sh\nexit 9\n")
+    failed = reap()
+    assert failed.returncode != 0
+    assert not failed.stdout
 
 
 def test_addressed_stop_candidate_preserves_donor_and_uses_an_explicit_binary_directory(tmp_path):

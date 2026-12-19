@@ -221,9 +221,13 @@ admit the installed version.
   a successful harness version probe and relay's admission of that version in both
   modes. Preflight exits 1 on a finding other than `qualification-carried`.
 - `tools/hook-routes reconcile-base` prints the live reconciliation file's XDG
-  config base. `just relay-reap` uses it. Reverting a cutover restores the
-  reconciliation selection that cutover moved. The selection follows the standalone pin,
-  so the two revert together.
+  config base. `just relay-reap` appends `/relay/subscribers.json` and passes the
+  absolute file with `--subscribers`, leaving `XDG_CONFIG_HOME` untouched. Selector
+  failure stops the recipe before Relay starts.
+- Switch only when the standalone pin accepts `reap --subscribers` and the selected
+  `reconciliation_file` omits `familiar-opencode`. Preserve earlier deployed bytes.
+  Roll back the recipe, pin and file selection together. Keep passing both `configDir`
+  and `subscribersPath` to the API reader until the older runtimes retire.
 
 The bridge can call `relay_runtime.call(package, "project", payload)` with
 `harness`, `event`, raw native JSON text in `raw`, `invokingCwd`, `subscriber`

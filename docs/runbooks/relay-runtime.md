@@ -34,9 +34,13 @@ at an existing destination cause a refusal. A cutover keeps the previous base fo
 rollback until the user accepts it and confirms its removal: a rollback to v0.13.0 reuses
 the retained v0.13.0 installation and its `~/.config/relay/v0.13.0-<digest-prefix>`
 reconciliation base. Run `just relay-reap` for reconciliation.
-It points `XDG_CONFIG_HOME` at the live table's `reconciliation_file` base. Relay treats
-an absent file as no subscribers and a failing subscriber as a diagnostic, so its exit
-status 0 proves neither the file nor its observers. Accept a standalone move on a host when
+The recipe passes the selected absolute file with `reap --subscribers`. Before
+switching, verify that the standalone pin accepts this flag and the selected
+`reconciliation_file` has no `familiar-opencode` selector. A pre-flag runtime
+requires the previous recipe with its `XDG_CONFIG_HOME` override. Retain that
+recipe, pin and file selection together for rollback. Never overwrite a deployed
+file to make a new release accept it. A missing file fails explicit reconciliation.
+An observer failure can still be diagnostic only. Accept a standalone move on a host when
 preflight reports no `runtime`, `deployed-file` or `deployed-digest` finding for the
 reconciliation file and reap prints no `SUBSCRIBER_FAILED` line.
 
