@@ -37,8 +37,8 @@ are whole-file renders.
 A file renders in the schema its runtime reads: `{"schema": 2, "subscribers": …}`, or
 `{"schema": 3, "searchPath": …, "subscribers": …}` with `search_path` in it, placeholders
 and all. The list must be one relay accepts once this home is expanded (distinct,
-normalized, without `:`), and the table is refused otherwise. v0.14.0, the
-standalone pin, and v0.13.0, the Codex hook runtime, read schema 3, so `reconcile-v0.14.0`,
+normalized, without `:`), and the table is refused otherwise. v0.15.0, the
+standalone pin, and v0.13.0, the Codex hook runtime, read schema 3, so `reconcile-v0.15.0`,
 `codex-v0.13.0` and `codex-work-v0.13.0` hold the list. The
 user confirms the list at the activation that first uses it; a later edit changes the
 digest of each file that holds it, and so needs a new deployment and new qualification of
@@ -254,7 +254,9 @@ An owner allowance becomes `{}`. On a transport failure, agy's own termination
 reasons and positive safe-integer refires allow the turn to end. Other failures
 produce a one-line `continue` reason. Stop loads v0.5.0 and calls the guard once.
 The separate native Stop refresh still heals settings. All three agy relay
-bindings use v0.5.0 and the digest-addressed file shared with Claude Code. Reconciliation selects the same subscribers in `reconcile-v0.14.0`.
+bindings use v0.5.0 and the digest-addressed file shared with Claude Code. Reconciliation
+selects the same subscribers in `reconcile-v0.15.0`, except the OpenCode one, which v0.15.0
+refuses.
 
 The activation reference `hq-a83688:agy-owner-activation` reserves a note on
 hq-a83688 for the user's grant. On a candidate branch, the reference alone

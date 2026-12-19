@@ -142,7 +142,7 @@ owner, the copied hq refresh and one real mixed-notice dispatch while checking t
 private PID namespace and absence of host process handles in the fixture registry and
 supervisor; `test_schema_3_file_replays_a_notice_through_its_search_path` and
 `test_real_halt_replay_passes_for_clean_and_halted_project` replay schema-3 index and
-halt notices through the pinned v0.14.0 relay against the local ops donor. The
+halt notices through the pinned v0.15.0 relay against the local ops donor. The
 remaining equivalence tests call the pinned hosted relay for budget admission, then use
 fixture transport observations for command output and evidence checks. They require no
 namespace privileges.

@@ -391,7 +391,8 @@ def deployed_host(tmp_path, runtime):
     guard = Subscriber("fixture-guard", "guard", ("env", "/usr/bin/python3", f"~/{guard_path}"), 500)
     state = RouteState("existing", owner="owner-123abc", grant="fixture")
     # The standalone relay reads schema 3 only.
-    reconcile = replace(table.subscriber_files[f"reconcile-{PIN}"], subscribers=(entry, *source.subscribers))
+    pinned = table.subscriber_files[f"reconcile-{PIN}"]
+    reconcile = replace(pinned, subscribers=(entry, *pinned.subscribers))
     files = dict(table.subscriber_files, reconcile=reconcile)
     table = replace(table, reconciliation_file="reconcile", subscriber_files=files,
                     subscribers={**table.subscribers, entry.name: guard},

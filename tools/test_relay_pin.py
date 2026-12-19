@@ -8,8 +8,8 @@ from pathlib import Path
 CHECKOUT = Path(__file__).resolve().parent.parent
 PIN = CHECKOUT / "relay"
 LAUNCHER = PIN / "bin" / "relay"
-PINNED_VERSION = "v0.14.0"
-PINNED_COMMIT = "c78a6451bf8f559a466dbed8934e5c244491edb1"
+PINNED_VERSION = "v0.15.0"
+PINNED_COMMIT = "80d379575a137c57c7f07df1f085eba249264b9d"
 
 
 def run(root, *args):

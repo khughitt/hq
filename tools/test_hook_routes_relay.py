@@ -130,6 +130,12 @@ def schema_3_relay(tmp_path, runtime):
     return table, package
 
 
+def on_pin(source):
+    """The file as the pinned relay takes it: its schema, without the OpenCode selector it refuses."""
+    return replace(source, runtime=PIN,
+                   subscribers=tuple(entry for entry in source.subscribers if entry.harnesses != ["opencode"]))
+
+
 def test_schema_3_package_passes_the_pin_checks(schema_3_relay, tmp_path):
     from hook_routes.relay_runtime import package_for
     table, package = schema_3_relay
@@ -141,7 +147,7 @@ def test_schema_3_relay_loads_the_rendered_file(schema_3_relay, tmp_path):
     from hook_routes.render import subscriber_bytes
     table, package = schema_3_relay
     for name, source in table.subscriber_files.items():
-        data = subscriber_bytes(table, replace(source, runtime=PIN), tmp_path)
+        data = subscriber_bytes(table, on_pin(source), tmp_path)
         config = json.loads(data)
         assert config["schema"] == 3 and config["searchPath"][0] == f"{tmp_path}/.local/bin"
         path = tmp_path / name / "relay/subscribers.json"
@@ -159,7 +165,7 @@ def test_schema_3_relay_admits_todays_bindings(schema_3_relay, tmp_path):
     from hook_routes.qualification import admit_binding
     from hook_routes.render import subscriber_bytes
     table, package = schema_3_relay
-    files = {name: replace(source, runtime=PIN) for name, source in table.subscriber_files.items()}
+    files = {name: on_pin(source) for name, source in table.subscriber_files.items()}
     bindings = set()
     for _, home, _, binding in table.bindings():
         for line in binding.lines:
