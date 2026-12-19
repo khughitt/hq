@@ -126,11 +126,16 @@ are tracked (harnesses/claude/work/settings.json). Both Claude Code homes declar
 the same owner targets for flow, session-logs, curate-tasks, scope, tasks and quick-add.
 The shared directory and personal Claude home also serve curate-code and curate-docs.
 The work Codex config.toml stays private under local/. Agy's settings home
-is .gemini/antigravity-cli and its hook/skill home is .gemini/config; both are one
+is .gemini/antigravity-cli and its hook/skill/plugin home is .gemini/config; both are one
 session-store integration, not personal/work session adapters. Its skills.json
 uses a relative path to .agents/skills because agy does not expand home syntax
-in that file. Pi reads .agents/skills natively. The OpenCode group activates only
-when its declared .config/opencode.local home exists.
+in that file. In the guild overlay, agy receives lore's instructions as a plugin link
+(.gemini/config/plugins/lore-instructions -> lore:instructions/homes/agy), retiring
+.gemini/config/AGENTS.md (which agy truncates at 24,000 bytes), rather than as links
+under .gemini/config/rules (agy skips symlinked rule files and a symlinked rules
+directory, while it follows a symlinked plugin directory). Pi reads .agents/skills
+natively. The OpenCode group activates only when its declared .config/opencode.local
+home exists.
 
 External Ponytail defaults live in external/ponytail/config.json with defaultMode
 off: skills are available without automatic session/worker footer injection.

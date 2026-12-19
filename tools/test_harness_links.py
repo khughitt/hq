@@ -374,8 +374,8 @@ def project_targets(manifest):
 
 def stage_project_targets(manifest, tmp_path, home):
     """Portable structural data; never treat it as proof that a live owner path exists."""
-    directory_targets = {"flows:evals", "flows:flow", "lore:profiles", "lore:vendor",
-                         "lore:vendor/agent-skills/references"}
+    directory_targets = {"flows:evals", "flows:flow", "lore:instructions/homes/agy",
+                         "lore:profiles", "lore:vendor", "lore:vendor/agent-skills/references"}
     shapes = []
     for prefix, relative in project_targets(manifest):
         directory = (f"{prefix}:{relative}" in directory_targets
@@ -459,17 +459,35 @@ def test_registered_owner_targets_match_portable_fixture_shapes(tmp_path):
     if not registry.exists() and not registry.is_symlink():
         pytest.skip("registered owner-target integration needs the local project registry")
     assert registry.is_file(), "project registry is unreadable or broken"
-    home, fixture_home = tmp_path / "live-home", tmp_path / "fixture-home"
-    home.mkdir()
-    fixture_home.mkdir()
-    manifest = TOOL.parent.parent / "links.toml"
-    copy_registered_project_targets(manifest, tmp_path / "real", home, registry)
-    stage_project_targets(manifest, tmp_path / "portable", fixture_home)
-    for prefix, relative in project_targets(manifest):
-        real = tmp_path / "real" / prefix / relative
-        portable = tmp_path / "portable" / prefix / relative
-        assert real.exists()
-        assert real.is_dir() == portable.is_dir(), f"fixture shape differs for {prefix}:{relative}"
+    root = TOOL.parent.parent
+    probe_home = tmp_path / "probe-home"
+    probe_home.mkdir()
+    probe_env = isolated_env(probe_home)
+    probe_env["XDG_CONFIG_HOME"] = str(registry.parent.parent)
+    live = json.loads(subprocess.run(["tasks", "projects", "--paths", "--json"], env=probe_env,
+                                     text=True, capture_output=True, check=True).stdout)
+    registered_roots = {p["prefix"]: Path(p["root"]) for p in live["projects"]}
+    manifests = (("base", root / "links.toml"), ("guild", root / "examples/links.guild.toml"))
+    needed = {prefix for _, manifest in manifests for prefix, _ in project_targets(manifest)}
+    missing = sorted(p for p in needed if p not in registered_roots or not registered_roots[p].is_dir())
+    if missing:
+        pytest.skip(f"registered owner-target integration needs registered owners: {', '.join(missing)}")
+    checked = set()
+    for label, manifest in manifests:
+        case_dir = tmp_path / label
+        home, fixture_home = case_dir / "live-home", case_dir / "fixture-home"
+        home.mkdir(parents=True)
+        fixture_home.mkdir(parents=True)
+        copy_registered_project_targets(manifest, case_dir / "real", home, registry)
+        stage_project_targets(manifest, case_dir / "portable", fixture_home)
+        for prefix, relative in project_targets(manifest):
+            real = case_dir / "real" / prefix / relative
+            portable = case_dir / "portable" / prefix / relative
+            assert real.exists()
+            assert real.is_dir() == portable.is_dir(), f"fixture shape differs for {prefix}:{relative}"
+            checked.add(f"{prefix}:{relative}")
+    assert "lore:instructions/homes/agy" in checked
+    assert (tmp_path / "guild/real/lore/instructions/homes/agy/plugin.json").is_file()
 
 
 def just_setup(clone):
@@ -1041,3 +1059,104 @@ def test_base_link_never_calls_tasks(tmp_path):
     result = link(root, home)
     assert result.returncode == 0, result.stderr
     assert not marker.exists()
+
+
+def guild_host(tmp_path):
+    home = tmp_path / "home"
+    for rel in (".claude", ".codex", ".pi/agent", ".gemini/antigravity-cli", ".gemini/config"):
+        (home / rel).mkdir(parents=True)
+    clone = fresh_clone(tmp_path, home)
+    stage_project_targets(clone / "examples/links.guild.toml", tmp_path, home)
+    return clone, home
+
+
+def render_overlay_toml(data):
+    lines = []
+    for section in ("required", "retired"):
+        entries = data.get(section, {})
+        if entries:
+            lines.append(f"[{section}]")
+            lines.extend(f"{json.dumps(k)} = {json.dumps(v)}" for k, v in entries.items())
+    for name, group in data.get("harness", {}).items():
+        if "home" in group:
+            lines.append(f"[harness.{name}]")
+            lines.append(f'home = {json.dumps(group["home"])}')
+        if "links" in group:
+            lines.append(f"[harness.{name}.links]")
+            lines.extend(f"{json.dumps(k)} = {json.dumps(v)}" for k, v in group["links"].items())
+    return "\n".join(lines) + "\n"
+
+
+def test_guild_overlay_converges_fresh_host_with_agy_plugin_link(tmp_path):
+    clone, home = guild_host(tmp_path)
+    shutil.copy2(clone / "examples/links.guild.toml", clone / "local/links.toml")
+
+    preview = link(clone, home)
+    assert preview.returncode == 0, preview.stderr
+    plan_states = states(preview)
+    assert plan_states["~/.gemini/config/plugins/lore-instructions"] == "create"
+    assert plan_states["~/.gemini/config/AGENTS.md"] == "ok"
+
+    applied = link(clone, home, "--apply")
+    assert applied.returncode == 0, applied.stderr
+    plugin_link = home / ".gemini/config/plugins/lore-instructions"
+    assert plugin_link.is_symlink()
+    assert plugin_link.resolve() == (tmp_path / "lore/instructions/homes/agy").resolve()
+    retired_agents = home / ".gemini/config/AGENTS.md"
+    assert not retired_agents.exists() and not retired_agents.is_symlink()
+    assert link(clone, home, "--check").returncode == 0
+
+
+def test_guild_overlay_migrates_owned_agy_agents_link_to_plugin_link(tmp_path):
+    clone, home = guild_host(tmp_path)
+    guild = tomllib.loads((clone / "examples/links.guild.toml").read_text())
+    prior = {
+        "required": dict(guild.get("required", {})),
+        "harness": {
+            **{k: dict(v) for k, v in guild.get("harness", {}).items()},
+            "agy-config": {"links": {"AGENTS.md": "lore:instructions/AGENTS.md"}},
+        },
+        "retired": {k: v for k, v in guild.get("retired", {}).items()
+                    if k != "~/.gemini/config/AGENTS.md"},
+    }
+    overlay(clone, render_overlay_toml(prior))
+    prior_apply = link(clone, home, "--apply")
+    assert prior_apply.returncode == 0, prior_apply.stderr
+    assert (home / ".gemini/config/AGENTS.md").resolve() == (tmp_path / "lore/instructions/AGENTS.md").resolve()
+    assert link(clone, home, "--check").returncode == 0
+
+    shutil.copy2(clone / "examples/links.guild.toml", clone / "local/links.toml")
+    preview = link(clone, home)
+    assert preview.returncode == 0, preview.stderr
+    changes = {path: st for path, st in states(preview).items() if st != "ok"}
+    assert changes == {
+        "~/.gemini/config/plugins/lore-instructions": "create",
+        "~/.gemini/config/AGENTS.md": "remove",
+    }
+    assert link(clone, home, "--check").returncode == 1
+
+    applied = link(clone, home, "--apply")
+    assert applied.returncode == 0, applied.stderr
+    assert (home / ".gemini/config/plugins/lore-instructions").resolve() == (
+        tmp_path / "lore/instructions/homes/agy"
+    ).resolve()
+    assert not (home / ".gemini/config/AGENTS.md").exists()
+    assert not (home / ".gemini/config/AGENTS.md").is_symlink()
+    assert link(clone, home, "--check").returncode == 0
+
+
+def test_guild_overlay_refuses_foreign_agy_agents_link(tmp_path):
+    clone, home = guild_host(tmp_path)
+    foreign = tmp_path / "foreign-agents.md"
+    foreign.write_text("# custom\n")
+    (home / ".gemini/config/AGENTS.md").symlink_to(foreign)
+    shutil.copy2(clone / "examples/links.guild.toml", clone / "local/links.toml")
+
+    preview = link(clone, home)
+    assert preview.returncode == 1
+    assert states(preview)["~/.gemini/config/AGENTS.md"] == "refuse"
+
+    applied = link(clone, home, "--apply")
+    assert applied.returncode == 1
+    assert os.readlink(home / ".gemini/config/AGENTS.md") == str(foreign)
+    assert not (home / ".gemini/config/plugins/lore-instructions").exists()

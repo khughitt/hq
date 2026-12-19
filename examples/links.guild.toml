@@ -71,9 +71,10 @@
 "AGENTS.md" = "lore:instructions/AGENTS.md"
 
 [harness.agy-config.links]
-"AGENTS.md" = "lore:instructions/AGENTS.md"
+"plugins/lore-instructions" = "lore:instructions/homes/agy"
 
 [retired]
+"~/.gemini/config/AGENTS.md" = "lore:instructions/AGENTS.md"
 "~/.agents/.skill-lock.json" = "lore:.skill-lock.json"
 "~/.agents/skills/curate" = "tasks:skills/curate"
 "~/.agents/skills/distillation-review" = "lore:skills/distillation-review"
