@@ -408,9 +408,12 @@ subscribers receive the two provenance values the pinned relay supplies for
 the synthetic event. The fixture runs the donor and owner stale-notice
 policies against a recorded assembler result and excludes the retired ops
 Projects check. Capture compares the native donor and the owner client against
-an isolated triage-queue service. Replay reads the retired native hook and its
-client from the Ops revision pinned in `tools/hook_routes/equivalence.py`. The Ops
-checkout must contain that commit in its Git history. The donor uses
+an isolated triage-queue service. Replay reads all five pinned Ops donor files
+(hooks/claude-sessionstart, bin/git-index-health, bin/linked.py,
+hooks/capture-notice, and bin/mindful-op) from committed fixture copies under
+`tools/fixtures/hook-equivalence/ops/`, verified against
+`tools/fixtures/hook-equivalence/ops/manifest.json`, with no reads from the live
+Ops checkout or its Git history. The donor uses
 `localhost:3331`. Every real hook replay runs in Linux bubblewrap with a private PID namespace
 and proc filesystem. Relay looks up harness ancestry while selecting its
 supervisor and publishing its registry. The fixture checks that its namespace

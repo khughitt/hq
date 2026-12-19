@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Post one JSON operation to the loopback Mindful web service.
+
+A JSON operation on stdin is sent as given: a capture, get, journal, tag, untag, archive,
+triage.queue, or triage.mark, and nothing else. `get`, `journal`, and `triage.queue` are
+reads: they carry no actor and change nothing, so a failed read never reports an unknown
+outcome. `--capture-paste` builds a
+capture from a raw paste instead: `--via-agent` records the agent working for the
+configured human self, as the quick-add skill does; `--self` records the human alone, for
+a scratchpad the human types into (the niri Alt+M dropdown). `--self` also completes a
+JSON mutation on stdin that names no actor, for a caller that builds the operation itself.
+
+An agent's write to a thought that exists carries the etag of the state it expects, so a
+thought that changed since the agent read it is refused by the service, not overwritten.
+"""
+import argparse
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+
+TIMEOUT_SECONDS = 15
+KINDS = ("capture", "get", "journal", "tag", "untag", "archive", "triage.queue", "triage.mark")
+READS = ("get", "journal", "triage.queue")
+
+
+def needs_etag(op):
+    """Whether an agent's operation must name the state it expects: every write to a
+    thought that exists, except an unarchive, which undoes a mistake."""
+    return op["kind"] in ("tag", "untag", "triage.mark") or (op["kind"] == "archive" and op.get("archived") is True)
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def fail(kind, message, *, capture=False, **details):
+    if capture:
+        details["outcome"] = "unknown"
+        message += "; capture outcome is unknown; an automatic retry could duplicate a thought"
+    print(json.dumps({"error": {"type": kind, "message": message, **details}}), file=sys.stderr)
+    return 1
+
+
+def human_self():
+    """The configured human self, or a `fail` code; never the local store's lock."""
+    try:
+        config = subprocess.run(
+            ["mindful", "--json", "config", "self"],
+            env={**os.environ, "MINDFUL_HOME": str(Path.home() / "d/thoughts")},
+            text=True, capture_output=True, check=True,
+        )
+        actor = json.loads(config.stdout)["self"]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+        return None, fail("config", f"could not read configured human self: {error}")
+    if not isinstance(actor, dict) or actor.get("kind") != "human":
+        return None, fail("config", "configured human self is required")
+    return actor, None
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--origin", default="http://localhost:3331",
+                        help="explicit loopback HTTP origin with port (default: %(default)s)")
+    parser.add_argument("--capture-paste", action="store_true",
+                        help="read a raw paste from stdin and construct a capture (first line is the title)")
+    parser.add_argument("--stdin-terminator",
+                        help="ASCII frame terminator for --capture-paste on a raw PTY")
+    parser.add_argument("--via-agent", help="agent id performing --capture-paste")
+    parser.add_argument("--via-model", help="optional agent model performing --capture-paste")
+    parser.add_argument("--self", dest="as_self", action="store_true",
+                        help="the configured human self is the actor, with no via: for --capture-paste, "
+                             "or for a JSON mutation that carries neither field")
+    parser.add_argument("--tag", action="append", default=[], metavar="NAME",
+                        help="a tag for the --capture-paste thought (repeatable); "
+                             "--via-agent captures always carry quick-add first")
+    args = parser.parse_args(argv)
+    origin = re.fullmatch(r"http://(localhost|127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,4})", args.origin)
+    if origin is None or int(origin[2]) > 65535:
+        return fail("input", "origin must be http://localhost, http://127.0.0.1, or http://[::1] "
+                    "with an explicit port 1–65535 and no credentials, path, query, or fragment")
+    if args.capture_paste:
+        if args.as_self and (args.via_agent or args.via_model is not None):
+            return fail("input", "--self and --via-agent/--via-model are exclusive")
+        if not (args.as_self or args.via_agent):
+            return fail("input", "--capture-paste requires --via-agent or --self")
+        if args.stdin_terminator is None:
+            raw = sys.stdin.buffer.read()
+        else:
+            try:
+                marker = args.stdin_terminator.encode("ascii")
+            except UnicodeEncodeError:
+                return fail("input", "--stdin-terminator must be non-empty ASCII")
+            if not marker:
+                return fail("input", "--stdin-terminator must be non-empty ASCII")
+            raw = bytearray()
+            while marker not in raw:
+                chunk = os.read(sys.stdin.fileno(), 65536)
+                if not chunk:
+                    return fail("input", "stdin ended before --stdin-terminator")
+                raw.extend(chunk)
+            raw, trailing = bytes(raw).split(marker, 1)
+            if trailing:
+                return fail("input", "--stdin-terminator occurred inside the paste")
+        try:
+            body = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return fail("input", "--capture-paste stdin must be UTF-8")
+        title = next((line for line in body.splitlines() if line.strip()), "")[:80]
+        if not title:
+            return fail("input", "--capture-paste requires non-blank stdin")
+        actor, code = human_self()
+        if code is not None:
+            return code
+        tags = [] if args.as_self else ["quick-add"]
+        tags += [tag for tag in args.tag if tag not in tags]
+        op = {"kind": "capture", "title": title, "body": body, "tags": tags, "actor": actor}
+        if not args.as_self:
+            op["via"] = {"kind": "agent", "id": args.via_agent}
+            if args.via_model is not None:
+                op["via"]["model"] = args.via_model
+    else:
+        if args.tag or any(value is not None for value in
+                           (args.via_agent, args.via_model, args.stdin_terminator)):
+            return fail("input", "--tag, --via-agent, --via-model, and --stdin-terminator "
+                        "require --capture-paste")
+        try:
+            op = json.load(sys.stdin)
+        except (ValueError, UnicodeError) as error:
+            return fail("input", f"expected one JSON operation: {error}")
+        if not isinstance(op, dict) or op.get("kind") not in KINDS:
+            return fail("input", "operation kind must be capture, get, journal, tag, untag, archive, "
+                        "triage.queue, or triage.mark")
+        if op["kind"] == "archive" and "members" in op:
+            return fail("input", "archive must not carry members; archive one thought at a time")
+        if op["kind"] in READS:
+            pass
+        elif args.as_self:
+            # The human is the actor and there is no via: an op that names either was
+            # written for the other path.
+            if "actor" in op or "via" in op:
+                return fail("input", "--self supplies the actor; the operation must carry neither actor nor via")
+            op["actor"], code = human_self()
+            if code is not None:
+                return code
+        elif any(not op.get(field) for field in ("actor", "via")):
+            return fail("input", "JSON mutations require explicit actor and via; "
+                        "the API validates actor schemas")
+        elif needs_etag(op) and not op.get("etag"):
+            return fail("input", f"{op['kind']} through an agent requires the etag of the state it expects")
+
+    request = urllib.request.Request(args.origin + "/api/op", data=json.dumps(op).encode("utf-8"),
+                                     headers={"Origin": args.origin, "Host": args.origin[7:],
+                                              "Content-Type": "application/json"}, method="POST")
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    capture = op["kind"] == "capture"
+    try:
+        try:
+            response = opener.open(request, timeout=TIMEOUT_SECONDS)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            status = response.code
+            text = response.read().decode("utf-8")
+    except (OSError, urllib.error.URLError, http.client.HTTPException, UnicodeError) as error:
+        return fail("transport", str(error), capture=capture)
+
+    try:
+        envelope = json.loads(text)
+    except ValueError:
+        envelope = None
+    if isinstance(envelope, dict) and "problem" in envelope:
+        return fail("api", "Mindful rejected the operation", status=status, problem=envelope["problem"],
+                    capture=capture and status >= 500)
+    if not 200 <= status < 300:
+        return fail("http", f"HTTP {status}", status=status, capture=capture)
+    if not isinstance(envelope, dict) or "result" not in envelope:
+        return fail("response", "expected a JSON result envelope", status=status, capture=capture)
+    if args.capture_paste:
+        result = envelope["result"]
+        seed_id = result.get("id") if isinstance(result, dict) else None
+        if not isinstance(result, dict) or not isinstance(result.get("body"), str):
+            return fail("response", "capture reply is missing a string body", capture=True, id=seed_id)
+        if result["body"] != body:
+            return fail("response", "capture reply body differs from the paste; review the seed before "
+                        "filing or writing, and do not repeat the capture", outcome="changed", id=seed_id)
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

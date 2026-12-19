@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 
 import pytest
@@ -18,14 +19,28 @@ TABLE = load(ROOT / "tools/fixtures/hook-routes/harnesses/hook-routes.toml")
 CASES = ROOT / "tools/fixtures/hook-equivalence"
 # The tracked table, launched from this checkout (hook-routes defaults to local/).
 TRACKED_CLI = ["--table", str(ROOT / "tools/fixtures/hook-routes/harnesses/hook-routes.toml"), "--launch", str(ROOT)]
-OPS_DONOR_FILES = ("hooks/claude-sessionstart", "bin/git-index-health", "bin/linked.py")
+OPS_DONOR_FIXTURES = (
+    "hooks/claude-sessionstart",
+    "bin/git-index-health",
+    "bin/linked.py",
+    "hooks/capture-notice",
+    "bin/mindful-op",
+)
 LORE_DONOR_FILES = ("bin/lore", "hooks/claude-profile")
 LORE_DONOR_DIRS = ("src/lore", "profiles")
 
 
-def _has_ops_donor(home=None):
-    ops = (Path.home() if home is None else home) / "d/ops"
-    return all((ops / relative).is_file() for relative in OPS_DONOR_FILES)
+def _has_bwrap():
+    try:
+        result = subprocess.run(
+            ["/usr/bin/bwrap", "--unshare-all", "--ro-bind", "/usr", "/usr",
+             "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+             "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "--", "/usr/bin/true"],
+            env={"PATH": os.defpath}, capture_output=True, timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
 
 
 def _has_lore_donor(home=None):
@@ -104,9 +119,6 @@ def portable_replay(tmp_path, monkeypatch):
     (lore / "profiles").mkdir()
     executable(lore / "hooks/claude-profile", "print('profile: fixture')")
     executable(lore / "bin/lore", "raise SystemExit('deployed owner was not selected')")
-    ops = home / "d/ops"
-    for relative in OPS_DONOR_FILES:
-        executable(ops / relative, "pass")
     binaries = tmp_path / "commands"
     for name in ("tasks", "lore"):
         executable(binaries / name, "raise SystemExit('unexpected call during synthetic replay')")
@@ -200,8 +212,8 @@ def test_unknown_fixture_and_unknown_candidate_are_refused(tmp_path):
 def test_real_replay_leaves_host_untouched(tmp_path, monkeypatch):
     if not (Path(TABLE.runtimes["v0.5.0"].argv(Path.home())[1]).is_file()
             and shutil.which("git-index-health") and shutil.which("harness-state-refresh")
-            and shutil.which("tasks") and _has_ops_donor() and _has_lore_donor()):
-        pytest.skip("relay, an owner command, or a donor source is absent")
+            and shutil.which("tasks") and _has_lore_donor() and _has_bwrap()):
+        pytest.skip("relay, an owner command, a lore donor source, or bwrap namespace is absent")
     repo = ROOT
     # Include the main checkout when pytest runs in the task worktree.
     admin = repo / ".git"
@@ -384,8 +396,8 @@ def test_owner_expects_the_files_list_as_a_subscribers_path(tmp_path, search_pat
 
 @pytest.mark.parametrize("start", ["hq", "system"])
 def test_schema_3_file_replays_a_notice_through_its_search_path(schema_3_runtime, tmp_path, start):
-    if not (shutil.which("git-index-health") and shutil.which("tasks") and _has_ops_donor()):
-        pytest.skip("an owner command or ops donor source is absent")
+    if not (shutil.which("git-index-health") and shutil.which("tasks") and _has_bwrap()):
+        pytest.skip("an owner command or bwrap namespace is absent")
     search_path = TABLE.search_directories(Path.home()) if start == "hq" else ["/usr/bin", "/bin"]
     review = candidate(tmp_path / "candidate", [notice(["git-index-health", "--session-start"], "git-index-repair")],
                        version=PIN, search_path=search_path)
@@ -428,47 +440,146 @@ def test_observer_packages_ignore_env_wrapped_ops_guard(tmp_path):
     assert equivalence._observer_packages(table, tmp_path) == [tmp_path / "d/peer-c"]
 
 
-def test_capture_replay_reads_pinned_donor_after_its_removal(tmp_path, monkeypatch):
+def test_ops_donor_fixtures_match_manifest():
+    ops_dir = CASES / "ops"
+    manifest = json.loads((ops_dir / "manifest.json").read_bytes())
+    assert manifest["kind"] == "ops-donors"
+    assert set(manifest["files"]) == set(OPS_DONOR_FIXTURES)
+    for relative in OPS_DONOR_FIXTURES:
+        entry = manifest["files"][relative]
+        path = ops_dir / relative
+        assert not path.is_symlink() and path.is_file()
+        assert entry["source"] == "ops"
+        assert len(entry["commit"]) == 40
+        assert sha256(path.read_bytes()).hexdigest() == entry["sha256"]
+        assert bool(stat.S_IMODE(path.stat().st_mode) & 0o111) is entry["executable"]
+
+
+def test_assets_copies_local_ops_donors_without_ops_checkout(tmp_path):
     home = tmp_path / "home"
-    ops = home / "d" / "ops"
-    ops.mkdir(parents=True)
-    config = tmp_path / "gitconfig"
-    config.touch()
-    env = {
-        "HOME": str(home), "PATH": os.defpath, "GIT_CONFIG_GLOBAL": str(config),
-        "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
-        "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
-    }
-
-    def git(*args):
-        return subprocess.run(["git", "-C", str(ops), *args], env=env, check=True,
-                              capture_output=True, text=True).stdout.strip()
-
-    git("init")
-    assert Path(git("rev-parse", "--show-toplevel")).resolve() == ops.resolve()
-    assert Path(git("rev-parse", "--absolute-git-dir")).resolve().is_relative_to(ops.resolve())
-    donor = {"hooks/capture-notice": "print('notice')", "bin/mindful-op": "print('op')"}
-    for relative, source in donor.items():
-        executable(ops / relative, source)
-    git("add", *donor)
-    git("-c", "core.hooksPath=/dev/null", "commit", "-m", "Capture donor")
-    monkeypatch.setattr(equivalence, "_CAPTURE_DONOR_REVISION", git("rev-parse", "HEAD"))
-    for relative in donor:
-        (ops / relative).unlink()
-    git("add", "-u", "--", *donor)
-    git("-c", "core.hooksPath=/dev/null", "commit", "-m", "Retire donor")
-
+    home.mkdir()
     binaries = tmp_path / "commands" / "bin"
     for name in ("mindful", "tasks"):
         executable(binaries / name, "pass")
     fixture = tmp_path / "fixture"
-    equivalence._assets(TABLE, fixture, str(binaries), {"mindful": "capture"}, home)
+    equivalence._assets(TABLE, fixture, str(binaries),
+                        {"halt": "halt", "mindful": "capture"}, home)
 
-    for relative, source in donor.items():
+    ops_dir = CASES / "ops"
+    manifest = json.loads((ops_dir / "manifest.json").read_bytes())["files"]
+    for relative in OPS_DONOR_FIXTURES:
         replay = fixture / "home" / "d" / "ops" / relative
-        assert replay.read_text() == "#!/usr/bin/python3\n" + source
-        assert os.access(replay, os.X_OK)
-        assert not (ops / relative).exists()
+        assert replay.read_bytes() == (ops_dir / relative).read_bytes()
+        expected_mode = 0o755 if manifest[relative]["executable"] else 0o644
+        assert stat.S_IMODE(replay.stat().st_mode) == expected_mode
+    assert not (home / "d" / "ops").exists()
+
+
+def test_ops_donor_manifest_rejects_digest_mismatch(tmp_path, monkeypatch):
+    donor_copy = tmp_path / "ops"
+    shutil.copytree(CASES / "ops", donor_copy)
+    target = donor_copy / "hooks/claude-sessionstart"
+    target.write_bytes(target.read_bytes() + b"\n")
+    monkeypatch.setattr(equivalence, "OPS_DONORS", donor_copy)
+    with pytest.raises(ValueError, match="digest mismatch: hooks/claude-sessionstart"):
+        equivalence._copy_ops_donors(("hooks/claude-sessionstart",), tmp_path / "dest")
+
+
+@pytest.mark.parametrize(("mutation", "match"), [
+    ("wrong-kind", "ops donor fixture manifest"),
+    ("extra-key", "ops donor fixture manifest"),
+    ("missing-entry", "missing ops donor fixture entry"),
+    ("wrong-source", "invalid ops donor fixture metadata"),
+    ("bad-commit", "invalid ops donor fixture metadata"),
+    ("bad-sha256", "invalid ops donor fixture metadata"),
+    ("string-exec", "invalid ops donor fixture metadata"),
+    ("int-exec", "invalid ops donor fixture metadata"),
+])
+def test_ops_donor_manifest_rejects_missing_and_malformed_entries(tmp_path, monkeypatch, mutation, match):
+    donor_copy = tmp_path / "ops"
+    shutil.copytree(CASES / "ops", donor_copy)
+    manifest_path = donor_copy / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    entry = manifest["files"]["hooks/claude-sessionstart"]
+    if mutation == "wrong-kind":
+        manifest["kind"] = "wrong"
+    elif mutation == "extra-key":
+        manifest["extra"] = True
+    elif mutation == "missing-entry":
+        del manifest["files"]["hooks/claude-sessionstart"]
+    elif mutation == "wrong-source":
+        entry["source"] = "lore"
+    elif mutation == "bad-commit":
+        entry["commit"] = "short"
+    elif mutation == "bad-sha256":
+        entry["sha256"] = "not-a-digest"
+    elif mutation == "string-exec":
+        entry["executable"] = "true"
+    elif mutation == "int-exec":
+        entry["executable"] = 1
+    manifest_path.write_text(json.dumps(manifest))
+    monkeypatch.setattr(equivalence, "OPS_DONORS", donor_copy)
+    with pytest.raises(ValueError, match=match):
+        equivalence._copy_ops_donors(("hooks/claude-sessionstart",), tmp_path / "dest")
+
+
+@pytest.mark.parametrize("case", [
+    "absolute",
+    "parent-traversal",
+    "leaf-symlink-inside",
+    "leaf-symlink-outside",
+    "dir-symlink-outside",
+    "missing-file",
+    "directory",
+])
+def test_ops_donor_manifest_rejects_unsafe_paths_and_symlinks(tmp_path, monkeypatch, case):
+    donor_copy = tmp_path / "ops"
+    shutil.copytree(CASES / "ops", donor_copy)
+    manifest_path = donor_copy / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    outside = tmp_path / "outside"
+    outside.write_bytes(b"outside\n")
+    outside_dir = tmp_path / "outside-dir"
+    outside_dir.mkdir()
+    (outside_dir / "escaped").write_bytes(b"escaped\n")
+
+    def entry_for(data):
+        return {"source": "ops", "commit": "0" * 40, "sha256": sha256(data).hexdigest(), "executable": True}
+
+    if case == "absolute":
+        name = str(outside)
+        manifest["files"][name] = entry_for(outside.read_bytes())
+    elif case == "parent-traversal":
+        name = "../outside"
+        manifest["files"][name] = entry_for(outside.read_bytes())
+    elif case == "leaf-symlink-inside":
+        name = "hooks/claude-sessionstart"
+        target = donor_copy / name
+        target.unlink()
+        target.symlink_to("capture-notice")
+        manifest["files"][name] = entry_for((donor_copy / "hooks/capture-notice").read_bytes())
+    elif case == "leaf-symlink-outside":
+        name = "hooks/claude-sessionstart"
+        target = donor_copy / name
+        target.unlink()
+        target.symlink_to(outside)
+        manifest["files"][name] = entry_for(outside.read_bytes())
+    elif case == "dir-symlink-outside":
+        name = "linked/escaped"
+        (donor_copy / "linked").symlink_to(outside_dir)
+        manifest["files"][name] = entry_for(b"escaped\n")
+    elif case == "missing-file":
+        name = "hooks/claude-sessionstart"
+        (donor_copy / name).unlink()
+    elif case == "directory":
+        name = "hooks/claude-sessionstart"
+        target = donor_copy / name
+        target.unlink()
+        target.mkdir()
+    manifest_path.write_text(json.dumps(manifest))
+    monkeypatch.setattr(equivalence, "OPS_DONORS", donor_copy)
+    with pytest.raises(ValueError, match="unsafe or missing ops donor fixture"):
+        equivalence._copy_ops_donors((name,), tmp_path / "dest")
 
 
 def test_native_profile_uses_deployed_checkout(tmp_path):
@@ -633,58 +744,50 @@ def test_default_cases_cover_halt_for_every_session_start_target():
         assert {"clean-checkout", "project-halted"} <= found, (harness, version, mode, found)
 
 
-def test_real_halt_replay_passes_for_clean_and_halted_project(schema_3_runtime, tmp_path):
-    if not (shutil.which("tasks") and _has_ops_donor()):
-        pytest.skip("tasks or ops donor source is absent")
+def test_real_halt_replay_passes_for_clean_and_halted_project(schema_3_runtime, tmp_path, monkeypatch):
+    if not (shutil.which("tasks") and _has_bwrap()):
+        pytest.skip("tasks or bwrap namespace is absent")
+    home = tmp_path / "home"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
     sub = notice(["tasks", "hook", "halt-notice"], "tasks-halt-notice", harnesses=("codex",))
     review = candidate(tmp_path / "candidate", [sub], version=PIN,
-                       search_path=TABLE.search_directories(Path.home()), home_key="codex")
+                       search_path=TABLE.search_directories(home), home_key="codex")
     selected = cases(tmp_path, ["clean-checkout", "project-halted"],
                      harness="codex", version="0.177.4", mode="interactive")
     rows = equivalence.run(TABLE, review, selected, scratch=tmp_path / "scratch", path_env=os.environ["PATH"])
     assert [(r.policy, r.status) for r in rows] == [("halt", "passed"), ("halt", "passed")], rows
     assert any("case=clean-checkout " in r.line for r in rows)
     assert any("case=project-halted " in r.line for r in rows)
+    assert not (home / "d" / "ops").exists()
 
 
-@pytest.mark.parametrize("missing", [
-    None,
-    "hooks/claude-sessionstart",
-    "bin/git-index-health",
-    "bin/linked.py",
-    "tasks",
-    "dir:hooks/claude-sessionstart",
-])
-def test_real_halt_replay_skips_when_ops_donor_or_tasks_is_absent(tmp_path, monkeypatch, missing):
+@pytest.mark.parametrize("missing", ["tasks", "bwrap"])
+def test_real_halt_replay_skips_when_tasks_or_bwrap_is_absent(tmp_path, monkeypatch, missing):
     home = tmp_path / "home"
     home.mkdir()
     bins = tmp_path / "bin"
     bins.mkdir()
     if missing != "tasks":
         executable(bins / "tasks", "pass")
-    if missing is not None:
-        ops = home / "d/ops"
-        for relative in OPS_DONOR_FILES:
-            if relative == missing:
-                continue
-            if missing == f"dir:{relative}":
-                (ops / relative).mkdir(parents=True)
-                continue
-            executable(ops / relative, "pass")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", str(bins))
+    monkeypatch.setattr(
+        "test_hook_routes_equivalence._has_bwrap",
+        lambda: missing != "bwrap",
+    )
     with pytest.raises(pytest.skip.Exception):
-        test_real_halt_replay_passes_for_clean_and_halted_project(None, tmp_path / "run")
+        test_real_halt_replay_passes_for_clean_and_halted_project(None, tmp_path / "run", monkeypatch)
 
 
-def test_real_halt_replay_runs_when_tasks_and_ops_donor_are_present(tmp_path, monkeypatch):
+def test_real_halt_replay_runs_without_ops_checkout_when_tasks_and_bwrap_are_present(tmp_path, monkeypatch):
     home = tmp_path / "home"
+    home.mkdir()
     bins = tmp_path / "bin"
     executable(bins / "tasks", "pass")
-    for relative in OPS_DONOR_FILES:
-        executable(home / "d/ops" / relative, "pass")
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("PATH", str(bins))
+    monkeypatch.setattr("test_hook_routes_equivalence._has_bwrap", lambda: True)
     seen = []
 
     def stub_run(table, review, selected, *, scratch, path_env):
@@ -695,5 +798,6 @@ def test_real_halt_replay_runs_when_tasks_and_ops_donor_are_present(tmp_path, mo
         ]
 
     monkeypatch.setattr(equivalence, "run", stub_run)
-    test_real_halt_replay_passes_for_clean_and_halted_project(None, tmp_path / "run")
+    test_real_halt_replay_passes_for_clean_and_halted_project(None, tmp_path / "run", monkeypatch)
     assert len(seen) == 1 and seen[0][2] == str(bins)
+    assert not (home / "d" / "ops").exists()

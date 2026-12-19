@@ -1,0 +1,35 @@
+{
+  "kind": "ops-donors",
+  "files": {
+    "bin/git-index-health": {
+      "source": "ops",
+      "commit": "03a99cf6ddf25494c0fd9eba6f42ddad5ebaa74f",
+      "sha256": "6764bdf5685ce6d2e6f9b5588e59a755dce72dc39caa1c6e67edbc0eddc4ebe4",
+      "executable": true
+    },
+    "bin/linked.py": {
+      "source": "ops",
+      "commit": "03a99cf6ddf25494c0fd9eba6f42ddad5ebaa74f",
+      "sha256": "ad76f7be6dda50dc887051b49308bf7ef45116e5d02307df61afb037b9a32d48",
+      "executable": false
+    },
+    "bin/mindful-op": {
+      "source": "ops",
+      "commit": "d4238a981ec907f9b131444b8dae4dde1d2b9b91",
+      "sha256": "f4516ad1ea62dbd64c1106183db04da816cb3b88410cce4ec28f4dc466eccfc7",
+      "executable": true
+    },
+    "hooks/capture-notice": {
+      "source": "ops",
+      "commit": "d4238a981ec907f9b131444b8dae4dde1d2b9b91",
+      "sha256": "00842323f7525a6392b800d017bdf00e622a96b01989da83ff4feb4dd087671c",
+      "executable": true
+    },
+    "hooks/claude-sessionstart": {
+      "source": "ops",
+      "commit": "03a99cf6ddf25494c0fd9eba6f42ddad5ebaa74f",
+      "sha256": "e926fc57f05da9ae609549ed2a8d4b4a999298c9aa486e5a62b004d84c110840",
+      "executable": true
+    }
+  }
+}

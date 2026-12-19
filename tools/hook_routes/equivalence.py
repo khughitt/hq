@@ -18,7 +18,7 @@ __all__ = ["DEFAULT_CASES", "EvidenceLine", "run"]
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures/hook-equivalence"
 DEFAULT_CASES = FIXTURES / "cases.json"
-_CAPTURE_DONOR_REVISION = "d4238a981ec907f9b131444b8dae4dde1d2b9b91"
+OPS_DONORS = FIXTURES / "ops"
 CASES = {
     "clean-checkout": {"profile", "stale", "index", "capture", "halt"},
     "stale-lore-fragment": {"stale"}, "index-needing-repair": {"index"},
@@ -206,10 +206,48 @@ def _copy_hq(table, dest):
         _copy(table.source / "tools/home_links" / name, dest / "hq/tools/home_links" / name)
 
 
+def _ops_donor_manifest(donor_root):
+    manifest = json.loads((donor_root / "manifest.json").read_bytes())
+    if (not isinstance(manifest, dict) or set(manifest) != {"kind", "files"}
+            or manifest["kind"] != "ops-donors" or not isinstance(manifest["files"], dict)):
+        raise ValueError("expected an ops donor fixture manifest")
+    return manifest["files"]
+
+
+def _copy_ops_donors(names, dest):
+    entries = _ops_donor_manifest(OPS_DONORS)
+    resolved_root = OPS_DONORS.resolve(strict=True)
+    for name in names:
+        if name not in entries:
+            raise ValueError(f"missing ops donor fixture entry: {name}")
+        entry = entries[name]
+        if (not isinstance(entry, dict)
+                or set(entry) != {"source", "commit", "sha256", "executable"}
+                or entry["source"] != "ops"
+                or not isinstance(entry["commit"], str)
+                or not re.fullmatch(r"[0-9a-f]{40}", entry["commit"])
+                or not isinstance(entry["sha256"], str)
+                or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])
+                or not isinstance(entry["executable"], bool)):
+            raise ValueError(f"invalid ops donor fixture metadata: {name}")
+        rel = Path(name)
+        path = OPS_DONORS / rel
+        if (rel.is_absolute() or ".." in rel.parts
+                or not path.is_file() or path.is_symlink()
+                or path.resolve() != resolved_root / rel):
+            raise ValueError(f"unsafe or missing ops donor fixture: {name}")
+        data = path.read_bytes()
+        if sha256(data).hexdigest() != entry["sha256"]:
+            raise ValueError(f"ops donor fixture digest mismatch: {name}")
+        target = dest / "ops" / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        target.chmod(0o755 if entry["executable"] else 0o644)
+
+
 def _assets(table, root, path_env, selected, home):
     """Only named sources enter the namespace. Owner binaries run with no host filesystem view."""
     policies = set(selected.values())
-    ops = home / "d/ops"
     lore = home / "d/lore"
     binds = []
     dest = root / "home/d"
@@ -235,8 +273,7 @@ def _assets(table, root, path_env, selected, home):
         _copy(source, owner / "bin/lore")
         (root / "owners/lore").symlink_to("../home/d/lore/bin/lore")
     if policies & {"stale", "index", "halt"}:
-        for name in ("hooks/claude-sessionstart", "bin/git-index-health", "bin/linked.py"):
-            _copy(ops / name, dest / "ops" / name)
+        _copy_ops_donors(("hooks/claude-sessionstart", "bin/git-index-health", "bin/linked.py"), dest)
         for name in ("ops-projects", "assemble-instructions"):
             owner = "ops" if name == "ops-projects" else "lore"
             _copy(FIXTURES / name, dest / owner / "bin" / name)
@@ -246,20 +283,7 @@ def _assets(table, root, path_env, selected, home):
         _copy(binary.parents[1] / "src/hostkit", dest / "hostkit/src/hostkit")
         (root / "owners/git-index-health").symlink_to("../home/d/hostkit/bin/git-index-health")
     if "capture" in policies:
-        # The retired native capture route lives only in Ops history.
-        git_env = {"PATH": os.defpath, "HOME": str(root / "home"),
-                   "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
-        for name in ("hooks/capture-notice", "bin/mindful-op"):
-            source = f"{_CAPTURE_DONOR_REVISION}:{name}"
-            result = subprocess.run(["git", "--no-replace-objects", "-C", str(ops), "show", source],
-                                    env=git_env, capture_output=True)
-            if result.returncode:
-                raise ValueError(f"read capture replay donor {source} from Ops: "
-                                 f"{os.fsdecode(result.stderr).strip()}")
-            target = dest / "ops" / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(result.stdout)
-            target.chmod(0o755)
+        _copy_ops_donors(("hooks/capture-notice", "bin/mindful-op"), dest)
         binary = _source("mindful", path_env)
         binds.append((binary.parents[1], Path("/packages/mindful")))
         (root / "owners/mindful").symlink_to("/packages/mindful/bin/mindful")

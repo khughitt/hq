@@ -1,0 +1,1117 @@
+#!/usr/bin/env python3
+# git-index-health version 12
+"""Report, and optionally rebuild, git indexes left behind when a synced checkout's HEAD moves.
+
+`git-index-health <root>` reads every repository directly under <root> and prints one
+line each with precise staging, operation and error results; it exits 1 for unresolved
+staleness or errors, and 2 when it cannot run. It only reads.
+`--checkout <path>` surveys or repairs one checkout instead of a root.
+`--repair` rebuilds repairable indexes, recording what it replaced first.
+`--sweep` discovers the installed synced root and repairs once within 120 seconds,
+with five seconds per checkout, visible exclusions and a complete coverage summary.
+
+Checkouts in a synced tree keep `.git/` in the tree, and the index is excluded from
+sync so two hosts do not overwrite each other's staging. Refs and objects are not
+excluded, so a commit made on the other host advances HEAD here by file sync while the
+index stays where git last wrote it. Every path that changed in between then reports as
+a staged change nobody made, and a commit against that index reverts the other host's
+work. A checkout that arrived after the exclusion took effect has no index at all and
+reports every tracked path as a staged deletion.
+
+An index disagreeing with HEAD is not enough to call it stale, because deliberate
+staging reads the same way. Two things must hold of every path the index disagrees
+about, and the second is the one that matters:
+
+1. The working tree does not hold what the index holds for that path: not the staged
+   content, nor, for an entry the index lacks, the file's absence. Staging done here
+   shows on disk (`git add`, `git rm`, `git checkout <rev> -- <path>`, `chmod +x` then
+   `git add`) and fails this. Measured against a scratch index, so the read never writes.
+2. The content the index holds for that path is one this repository committed before,
+   or the index is simply missing an entry HEAD has. Either way `git reset` discards
+   nothing that is not already in the object store under that path.
+
+Condition 1 does not ask for HEAD's version on disk. The working tree syncs too, so it
+holds the other host's uncommitted edits, and one of those on a stale path is not this
+host's staging. Asking for HEAD's version read it as staging and left exactly the
+checkouts in use unrepaired: four on Europa on 2026-10-19, 217 staged paths, every one
+stale. A reset leaves that edit as the unstaged edit it is.
+
+Condition 1 alone is not safety: it holds whenever the staged content is not on disk,
+which is when losing it would hurt most. `git add` a file and let the other host's
+version of it arrive, and condition 1 holds while an hour of staged work exists nowhere
+but the index. Condition 2 is what rejects that, and it also rejects a staged new file
+later deleted from disk, a force-added ignored file, and a staged symlink since removed
+— none of whose content was ever committed. Measured on this machine's 39 checkouts,
+every one of 321 phantom paths satisfied condition 2, and every deliberate case above
+fails it.
+
+What the signature cannot separate is an index change the working tree does not show,
+which is exactly what staleness looks like. `git rm --cached` of a file HEAD still has
+is the plain case. Others stage an older version without the file showing it: `git
+reset <rev> -- <path>`, `git restore --staged --source=<rev>`, or `git checkout <rev> --
+<path>` followed by an edit. `git rm` followed by a new file or directory at that path
+is another, and the plumbing routes that write the index without touching the working
+tree are the rest — `git update-index --chmod`, or a gitlink set with `--cacheinfo` to a
+commit the superproject already recorded at that path. Staging the
+same things the ordinary way does show on disk, and is correctly refused: `chmod +x`
+then `git add` is `staged`, as is a submodule actually checked out elsewhere. No content
+is at risk in any of them — every blob involved is in history and every edit stays on
+disk — but the intent is, so the repair records the index it replaced as a tree under
+`refs/ops/index-health/` and prints how to restore it.
+
+Repair prepares a pinned path-form reset in a private index, retains raw/tree recovery,
+and atomically publishes under an exclusively owned index.lock with Git's timestamps.
+Working files, HEAD, ORIG_HEAD and reflogs stay untouched. indexHealth.autoRepair=false
+pauses every repair entry point; mixed genuine/stale staging is never reset wholesale.
+
+Guide: ops docs/runbooks/synced-git-state.md. Task ops-226b65.
+Standard library only.
+"""
+import argparse
+import ast
+import datetime
+from dataclasses import dataclass
+import hashlib
+import json
+import errno
+import os
+import pathlib
+import shlex
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import threading
+
+# A repository in one of these states is mid-operation; its index is being used, not stale.
+IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG",
+               "rebase-merge", "rebase-apply")
+
+REPAIRABLE = ("stale", "no-index")
+
+# The common history window bounds cost, not the answer: unmatched paths share a
+# complete path-limited walk afterwards.
+HISTORY_DEPTH = 1000
+GUARD_SECONDS = 5.0
+
+# Options on every command that reads or writes the scratch index: never split, so no
+# shared index lands in the synced git directory, and never assume-unchanged, so every
+# entry is compared.
+SCRATCH = ("-c", "core.splitIndex=false", "-c", "core.ignoreStat=false")
+
+def absent(blob):
+    """git's all-zero sha, "this side of the change does not exist". Written without a
+    length so a SHA-256 repository reads the same as a SHA-1 one."""
+    return set(blob) == {"0"}
+
+# Inherited from a git hook, any of these would silently redirect every call below at
+# the repository the hook is running in rather than the one named on the command line.
+REDIRECTS = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+             "GIT_COMMON_DIR", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE",
+             "GIT_CEILING_DIRECTORIES", "GIT_PREFIX")
+
+
+def run(repo, *args, index=None, stdin=None):
+    """Runs git in `repo`. Returns None when git fails, so a caller can treat an
+    unusable repository as unusable; no caller may read that as an empty result.
+    A path is bytes: output is decoded as the filesystem decodes names (surrogateescape,
+    no newline translation), the inverse of how subprocess encodes arguments, so a name
+    that is not UTF-8, or holds a carriage return, round-trips unchanged into the
+    pathspec it is later passed back as. `stdin` is encoded the same way."""
+    env = {k: v for k, v in os.environ.items() if k not in REDIRECTS}
+    env["GIT_OPTIONAL_LOCKS"] = "0"
+    if index is not None:
+        env["GIT_INDEX_FILE"] = str(index)
+    done = subprocess.run(["git", "-C", str(repo), "-c", "core.quotePath=false", *args],
+                          capture_output=True, env=env,
+                          input=None if stdin is None else os.fsencode(stdin))
+    return os.fsdecode(done.stdout) if done.returncode == 0 else None
+
+
+def paths(output):
+    """Splits a -z path list. Empty output is no paths, not one empty path."""
+    return [p for p in (output or "").split("\0") if p]
+
+
+def raw_records(output):
+    """(fields, paths) per `--raw -z` record, or None if the stream cannot be read.
+    Everything here is read with -z: `--raw` C-quotes a path holding a quote, a
+    backslash or a control character even under core.quotePath=false, while
+    `status -z` never quotes, and paths compared across that difference would never
+    match. Empty tokens are `log --format=`'s commit separators."""
+    if output is None:
+        return None
+    tokens = output.split("\0")
+    records, i = [], 0
+    while i < len(tokens):
+        token = tokens[i]
+        i += 1
+        if not token.strip():
+            continue
+        fields = token.split()
+        if not token.startswith(":") or len(fields) < 5:
+            return None
+        wanted = 2 if fields[4][:1] in ("R", "C") else 1
+        paths = tokens[i:i + wanted]
+        i += wanted
+        if len(paths) < wanted or not all(paths):
+            return None
+        records.append((fields, paths))
+    return records
+
+
+def raw_versions(output):
+    """Every (path, blob) in `--raw -z` output, both sides of each change, or None if
+    it cannot be read. The pre-image belongs to the source path and the post-image to
+    the destination, which differ only where a record carries a rename."""
+    records = raw_records(output)
+    if records is None:
+        return None
+    found = set()
+    for fields, paths in records:
+        if not absent(fields[2]):
+            found.add((paths[0], fields[2]))
+        if not absent(fields[3]):
+            found.add((paths[-1], fields[3]))
+    return found
+
+
+def staged(repo, *, head="HEAD", read=None):
+    """(path, mode, blob) the index holds and HEAD does not. An absent blob is an entry
+    the index is missing, which HEAD can restore. An intent-to-add entry is left out: a
+    commit does not record it, and write-tree omits it, so a repair could record nothing
+    for it. None when the index cannot be read, or
+    holds an unresolved conflict: `git stash pop`, `git checkout -m` and `git apply
+    --3way` leave conflict stages and no in-progress marker, a conflicted path diffs as
+    an absent blob, and a reset would discard its stages."""
+    read = run if read is None else read
+    out = read(repo, "diff-index", "--cached", "--raw", "--no-abbrev", "-z",
+               "--no-renames", "--ignore-submodules=none", "--ita-invisible-in-index", head)
+    if out is None:
+        return None
+    records = raw_records(out)
+    if records is None or any(fields[4] == "U" for fields, _ in records):
+        return None
+    return [(paths[-1], fields[1], fields[3]) for fields, paths in records]
+
+
+def shown_on_disk(repo, entries, *, read=None):
+    """The paths of `entries` whose working tree holds what the index holds: the staged
+    content, or for an entry the index lacks, no file at all. Content is compared in a
+    scratch index holding only the staged entries, so the repository's own index is
+    left alone, every entry is hashed, and no pathspec is parsed. A submodule's own dirt
+    is not its commit, so only the commit is compared there. An entry the index lacks
+    is looked for on disk directly, since an ignored file there is in no status listing.
+    That lookup follows a symlinked parent directory where git would not, so `git rm -r
+    d` followed by an unstaged symlink `d` to a directory holding the same names reads
+    as not shown; nothing in the index is lost by that."""
+    read = run if read is None else read
+    present = [(path, mode, blob) for path, mode, blob in entries if not absent(blob)]
+    shown = {path for path, _, blob in entries
+             if absent(blob) and not os.path.lexists(os.path.join(repo, path))}
+    if not present:
+        return shown
+    with tempfile.TemporaryDirectory() as tmp:
+        scratch = pathlib.Path(tmp) / "index"
+        info = "".join(f"{mode} {blob}\t{path}\0" for path, mode, blob in present)
+        if read(repo, *SCRATCH, "update-index", "-z", "--index-info",
+               index=scratch, stdin=info) is None:
+            return None
+        # -q: entries that differ are the answer, not an error; it still hashes them.
+        if read(repo, *SCRATCH, "update-index", "-q", "--refresh", index=scratch) is None:
+            return None
+        differs = read(repo, *SCRATCH, "diff-files", "--name-only", "-z",
+                      "--ignore-submodules=dirty", index=scratch)
+        if differs is None:
+            return None
+    return shown | ({path for path, _, _ in present} - set(paths(differs)))
+
+
+def historical_paths(repo, entries, *, head="HEAD", read=None):
+    """Paths with historical indexed content, or None when history could not be read.
+    Absent entries are recoverable from HEAD. Novel partial staging shares one complete
+    fallback walk; only the OS argument limit warrants splitting that path set."""
+    read = run if read is None else read
+    wanted = {(path, blob) for path, _, blob in entries if not absent(blob)}
+    supported = {path for path, _, blob in entries if absent(blob)}
+    if not wanted:
+        return supported
+    options = ("--full-history", "-m", "--raw", "--no-renames", "--no-abbrev", "-z", "--format=")
+    seen = raw_versions(read(repo, "log", "-n", str(HISTORY_DEPTH), *options, head))
+    if seen is None:
+        return None
+    supported.update(path for path, blob in wanted & seen)
+    remaining = wanted - seen
+
+    def walk(selected):
+        try:
+            return raw_versions(read(repo, "--literal-pathspecs", "log", *options,
+                                     head, "--", *selected))
+        except OSError as error:
+            if error.errno != errno.E2BIG or len(selected) < 2:
+                raise
+            middle = len(selected) // 2
+            left = walk(selected[:middle])
+            right = walk(selected[middle:])
+            return None if left is None or right is None else left | right
+
+    if remaining:
+        seen = walk(sorted({path for path, _ in remaining}))
+        if seen is None:
+            return None
+        supported.update(path for path, blob in remaining & seen)
+    return supported
+
+
+def committed_before(repo, entries):
+    """Whether every staged path has historical evidence; unknown prevents repair."""
+    supported = historical_paths(repo, entries)
+    return supported is not None and all(path in supported for path, _, _ in entries)
+
+
+def internal_read(cwd, env, limit=5.0):
+    """Bound internal Git work to one checkout; suppress hooks and external fsmonitor."""
+    clean = {k: v for k, v in env.items() if k not in REDIRECTS}
+    read = GitRead(cwd, clean, limit, config=(("core.hooksPath", "/dev/null"),
+                                             ("core.fsmonitor", "false")))
+    names = read(read.repo, "config", "--name-only", "--get-regexp", r"^hook\..*\.command$",
+                 allowed=(0, 1))
+    if names:
+        read.config += tuple((name.rsplit(".", 1)[0] + ".enabled", "false")
+                             for name in names.splitlines())
+    return read
+
+
+def judge(repo, *, head=None, index=None, read=None):
+    """Shared per-path evidence: distinguish real staging, mixed intent and errors."""
+    try:
+        base_read = internal_read(repo, os.environ) if read is None else read
+        def selected(repo, *args, **kwargs):
+            # Scratch helpers can select a further index without losing the pinned one.
+            chosen = kwargs.pop("index", None)
+            return base_read(repo, *args, index=index if chosen is None else chosen, **kwargs)
+        read = selected
+        git_dir = read(repo, "rev-parse", "--absolute-git-dir")
+        if git_dir is None:
+            return "cannot-judge", []
+        git_dir = pathlib.Path(git_dir.strip())
+        if any((git_dir / name).exists() for name in IN_PROGRESS):
+            return "busy-operation", []
+        if head is None:
+            head = read(repo, "rev-parse", "--verify", "-q", "HEAD^{commit}", allowed=(0, 1, 128))
+            if head is None:
+                ref = read(repo, "symbolic-ref", "-q", "HEAD", allowed=(0, 1))
+                if ref is not None:
+                    exists = read(repo, "show-ref", "--verify", "--quiet", ref.strip(), allowed=(0, 1))
+                    log = read(repo, "reflog", "exists", ref.strip(), allowed=(0, 1))
+                    if exists is None and log is None:
+                        return "unborn", []
+                return "cannot-judge", []
+            head = head.strip()
+        primary = index
+        if primary is None:
+            name = read(repo, "rev-parse", "--path-format=absolute", "--git-path", "index")
+            if name is None:
+                return "cannot-judge", []
+            primary = pathlib.Path(name.strip())
+        if not primary.exists():
+            return "no-index", []
+        shared = read(repo, "rev-parse", "--shared-index-path")
+        if shared is None:
+            return "cannot-judge", []
+        if shared.strip():
+            return "unsupported-index", []
+        layout = read(repo, "ls-files", "--sparse", "--stage", "-z")
+        if layout is None:
+            return "cannot-judge", []
+        if any(entry.startswith("040000 ") for entry in paths(layout)):
+            return "unsupported-index", []
+        if any(entry.split("\t", 1)[0].endswith((" 1", " 2", " 3")) for entry in paths(layout)):
+            return "busy-operation", []
+        entries = staged(repo, head=head, read=read)
+        if entries is None:
+            return "cannot-judge", []
+        if not entries:
+            return "ok", []
+        blobs = sorted({blob for _, mode, blob in entries if mode != "160000" and not absent(blob)})
+        if blobs:
+            objects = read(repo, "cat-file", "--batch-check", stdin="\n".join(blobs) + "\n")
+            rows = [] if objects is None else objects.splitlines()
+            if len(rows) != len(blobs) or any(len(row.split()) != 3 or row.split()[1] != "blob" for row in rows):
+                return "cannot-judge", []
+        shown = shown_on_disk(repo, entries, read=read)
+        if shown is None:
+            return "cannot-judge", []
+        candidates = [entry for entry in entries if entry[0] not in shown]
+        historical = historical_paths(repo, candidates, head=head, read=read)
+        if historical is None:
+            return "cannot-judge", []
+        suspected = sorted(historical)
+        if not suspected:
+            return "staged", []
+        return ("stale" if len(suspected) == len(entries) else "mixed"), suspected
+    except (CannotJudge, OSError, ValueError):
+        return "cannot-judge", []
+
+
+def classify(repo, **kwargs):
+    return judge(repo, **kwargs)[0]
+
+
+def survey(root):
+    """Every repository directly under `root`, by name, in sorted order."""
+    return [(d.name, classify(d)) for d in sorted(root.iterdir())
+            if d.is_dir() and (d / ".git").exists()]
+
+
+def new_stamp():
+    """A name for one repair's records, unique across sessions and hosts: both hosts
+    write refs into the same synced repositories, and two sessions can repair at once."""
+    now = datetime.datetime.now()
+    return f"{now:%Y-%m-%d-%H%M%S-%f}-{os.uname().nodename}-{os.getpid()}"
+
+
+@dataclass
+class RepairResult:
+    state: str
+    paths: list[str]
+    undo_ref: str | None = None
+    backup_dir: pathlib.Path | None = None
+    detail: str | None = None
+
+
+class RepairStopped(Exception):
+    def __init__(self, state, detail):
+        self.state, self.detail = state, detail
+
+
+def harden_tree(repo, tree, read):
+    """Harden reused trees too: write-tree only syncs objects it actually writes."""
+    objects = pathlib.Path(read(repo, "rev-parse", "--path-format=absolute", "--git-path", "objects").strip())
+    stores = [objects]
+    if (objects / "info/alternates").exists():
+        inventory = read(repo, "-c", "core.quotePath=true", "count-objects", "-v")
+        for line in inventory.splitlines():
+            if line.startswith("alternate: "):
+                value = line[len("alternate: "):]
+                try:
+                    value = os.fsdecode(ast.literal_eval("b" + value)) if value.startswith('"') else value
+                except (SyntaxError, ValueError):
+                    raise CannotJudge("cannot decode alternate object storage") from None
+                path = pathlib.Path(value)
+                if not path.is_absolute():
+                    raise CannotJudge("alternate object storage is not absolute")
+                stores.append(path)
+    trees = {tree, *read(repo, "ls-tree", "-r", "-d", "--format=%(objectname)", tree).splitlines()}
+    directories, packed = set(), False
+    for oid in trees:
+        for store in stores:
+            path = store / oid[:2] / oid[2:]
+            read.remaining()
+            try:
+                with path.open("rb") as stream:
+                    os.fsync(stream.fileno())
+            except FileNotFoundError:
+                continue
+            directories.update((path.parent, store))
+            break
+        else:
+            packed = True
+    if packed:
+        found = False
+        for store in stores:
+            directory = store / "pack"
+            if directory.is_dir():
+                # Harden packs and their lookup metadata, including multi-pack indexes.
+                for path in directory.rglob("*"):
+                    read.remaining()
+                    if path.is_file():
+                        with path.open("rb") as stream:
+                            os.fsync(stream.fileno())
+                        found |= path.suffix == ".pack"
+                        directories.update((path.parent, directory, store))
+        if not found:
+            raise CannotJudge("cannot locate packed undo trees")
+    for store in stores:
+        alternate = store / "info/alternates"
+        if alternate.exists():
+            read.remaining()
+            with alternate.open("rb") as stream:
+                os.fsync(stream.fileno())
+            directories.update((alternate.parent, store))
+    for directory in sorted(directories, key=lambda path: len(path.parts), reverse=True):
+        read.remaining()
+        fsync_directory(directory)
+
+
+def keep(repo, stamp, *, head, read):
+    """Pin the selected preimage tree in a never-overwritten recovery ref."""
+    try:
+        durable = ("-c", "core.fsync=loose-object,reference", "-c", "core.fsyncMethod=fsync")
+        tree = read(repo, *durable, "write-tree")
+        target = read(repo, "rev-parse", head + "^{tree}")
+        if tree is None or target is None or tree.strip() == target.strip():
+            return None
+        harden_tree(repo, tree.strip(), read)
+        ref = f"refs/ops/index-health/{stamp}"
+        if read(repo, *durable, "update-ref", ref, tree.strip(), "") is None:
+            return None
+        storage = read(repo, "rev-parse", "--show-ref-format").strip()
+        if storage not in ("files", "reftable"):
+            raise CannotJudge("unsupported reference storage; undo durability cannot be established")
+        location = "reftable" if storage == "reftable" else str(pathlib.PurePosixPath(ref).parent)
+        directory = pathlib.Path(read(repo, "rev-parse", "--path-format=absolute", "--git-path", location).strip())
+        git_dir = pathlib.Path(read(repo, "rev-parse", "--absolute-git-dir").strip())
+        if not directory.is_relative_to(git_dir):
+            raise CannotJudge("undo reference storage is outside the Git directory")
+        while True:
+            read.remaining()
+            fsync_directory(directory)
+            if directory == git_dir:
+                break
+            directory = directory.parent
+        return ref
+    except CannotJudge:
+        return None
+
+
+def repair_snapshot(index):
+    """Absence or identity, nanosecond metadata, permissions and exact index bytes."""
+    try:
+        before = index.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(before.st_mode):
+        raise CannotJudge("index is not a regular file; inspect its routing before repair")
+    with index.open("rb") as stream:
+        current = os.fstat(stream.fileno())
+        data = stream.read()
+    if (before.st_dev, before.st_ino) != (current.st_dev, current.st_ino):
+        raise RepairStopped("retry-changed", "index changed while being captured; retry")
+    return (current.st_dev, current.st_ino, current.st_ctime_ns, current.st_mtime_ns,
+            stat.S_IMODE(current.st_mode), data)
+
+
+def preserve_mtime(path, mtime):
+    os.utime(path, ns=(mtime, mtime))
+    if path.stat().st_mtime_ns != mtime:
+        raise RepairStopped("repair-failed", "index timestamp precision cannot be preserved; no publication")
+
+
+def fsync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def create_record_directory(path):
+    missing, parent = [], path
+    while not parent.exists():
+        missing.append(parent)
+        parent = parent.parent
+    path.mkdir(parents=True, exist_ok=False)
+    # A synced file is not durable if a newly created parent entry can disappear.
+    for directory in reversed(missing):
+        fsync_directory(directory.parent)
+
+
+def write_manifest(path, record):
+    """An atomic durable outcome; incomplete or uncertain records must be retained."""
+    temporary = path.with_suffix(".tmp")
+    with temporary.open("x", encoding="utf-8") as stream:
+        json.dump(record, stream, sort_keys=True, indent=2, ensure_ascii=True)
+        stream.write("\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, path)
+    fsync_directory(path.parent)
+
+
+def verify_objects(repo, head, selected, read, *, preimage=None):
+    try:
+        entries = read(repo, "ls-tree", "-r", "-z", head, "--", *selected)
+        wanted = set()
+        for entry in paths(entries):
+            fields = entry.split("\t", 1)[0].split()
+            if len(fields) != 3:
+                raise RepairStopped("objects-unavailable", "cannot enumerate required target objects; retry after sync")
+            if fields[0] != "160000":
+                wanted.add((fields[1], fields[2]))
+        if preimage is not None:
+            entries = read(repo, "ls-files", "--stage", "-z", index=preimage)
+            for entry in paths(entries):
+                mode, oid, _ = entry.split("\t", 1)[0].split()
+                if mode != "160000":
+                    wanted.add(("blob", oid))
+        if wanted:
+            ordered = sorted(wanted)
+            objects = read(repo, "cat-file", "--batch-check", stdin="\n".join(oid for _, oid in ordered) + "\n")
+            rows = objects.splitlines()
+            if len(rows) != len(ordered) or any(len(row.split()) != 3 or row.split()[1] != kind
+                                               for (kind, _), row in zip(ordered, rows)):
+                raise RepairStopped("objects-unavailable", "required tree/blob unavailable; wait for sync, then retry")
+    except CannotJudge:
+        raise RepairStopped("objects-unavailable", "required tree/blob cannot be read; wait for sync, then retry") from None
+
+
+def repair(repo, backup_dir, stamp="backup", *, env, limit=5.0):
+    """One bounded transaction: prepare privately, retain recovery, publish under Git's lock."""
+    expires = time.monotonic() + limit
+    repo, backup_dir = pathlib.Path(repo).resolve(), pathlib.Path(backup_dir)
+    read = None
+    lock, lock_fd, owned = None, None, None
+    manifest, record, undo = None, None, None
+    selected, published, cancelled = [], False, []
+    result = RepairResult("repair-failed", [])
+    saved_signals = {}
+
+    def cancel(number, frame):
+        cancelled.append(number)
+
+    def checkpoint():
+        if cancelled:
+            raise RepairStopped("repair-failed", "repair cancelled; inspect retained recovery and retry")
+        if time.monotonic() >= expires:
+            raise RepairStopped("timeout", "repair attempt timed out; retry on the next run")
+
+    def paused():
+        value = read(repo, "config", "--local", "--bool", "--get", "indexHealth.autoRepair", allowed=(0, 1))
+        return value is not None and value.strip() == "false"
+
+    def head_state():
+        head = read(repo, "rev-parse", "--verify", "-q", "HEAD^{commit}", allowed=(0, 1, 128))
+        target = read(repo, "symbolic-ref", "-q", "HEAD", allowed=(0, 1))
+        return (None if head is None else head.strip(), None if target is None else target.strip())
+
+    def owns_lock():
+        try:
+            current = lock.lstat()
+            return (current.st_dev, current.st_ino) == owned
+        except FileNotFoundError:
+            return False
+
+    def unchanged():
+        checkpoint()
+        if not owns_lock():
+            raise RepairStopped("retry-changed", "index lock ownership changed; inspect the other writer")
+        if paused():
+            raise RepairStopped("paused", "indexHealth.autoRepair=false; repair paused")
+        if any((git_dir / name).exists() for name in IN_PROGRESS):
+            raise RepairStopped("busy-operation", "Git operation appeared; finish or abort it before repair")
+        if head_state() != captured_head or repair_snapshot(index) != source:
+            raise RepairStopped("retry-changed", "HEAD/ref target or index changed; retry on the next run")
+        checkpoint()
+
+    def outcome(state, detail=None):
+        result.state, result.paths, result.undo_ref = state, selected, undo
+        result.backup_dir = backup_dir if manifest is not None else None
+        result.detail = detail
+        return result
+
+    try:
+        if threading.current_thread() is threading.main_thread():
+            for number in (signal.SIGTERM, signal.SIGINT):
+                saved_signals[number] = signal.signal(number, cancel)
+        checkpoint()
+        read = internal_read(repo, env, limit=expires - time.monotonic())
+        read.expires = expires
+        if read.repo != repo:
+            raise CannotJudge("repair must name the checkout root")
+        git_dir = pathlib.Path(read(repo, "rev-parse", "--absolute-git-dir").strip()).resolve()
+        common = pathlib.Path(read(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).resolve()
+        if not (repo / ".git").is_dir() or git_dir != common:
+            raise CannotJudge("repair requires a main checkout with a local .git directory")
+        index = pathlib.Path(read(repo, "rev-parse", "--path-format=absolute", "--git-path", "index").strip())
+        lock = index.with_name(index.name + ".lock")
+        if paused():
+            return outcome("paused", "indexHealth.autoRepair=false; repair paused")
+        if os.path.lexists(lock):
+            return outcome("index-locked", "foreign index.lock; inspect ownership/liveness, never remove automatically")
+        captured_head = head_state()
+        source = repair_snapshot(index)
+        state, selected = judge(repo, head=captured_head[0], read=read)
+        checkpoint()
+        if state == "cannot-judge" and captured_head[0] is not None:
+            verify_objects(repo, captured_head[0], [], read)
+        if state not in REPAIRABLE:
+            return outcome(state)
+        try:
+            lock_fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+        except FileExistsError:
+            return outcome("index-locked", "another writer acquired index.lock; retry after it finishes")
+        info = os.fstat(lock_fd)
+        owned = (info.st_dev, info.st_ino)
+        unchanged()
+        with tempfile.TemporaryDirectory(prefix="index-health-") as temporary:
+            temporary = pathlib.Path(temporary)
+            preimage, candidate = temporary / "preimage", temporary / "candidate"
+            if source is not None:
+                for path in (preimage, candidate):
+                    path.write_bytes(source[-1])
+                    preserve_mtime(path, source[3])
+            state, selected = judge(repo, head=captured_head[0], index=candidate, read=read)
+            checkpoint()
+            if state not in REPAIRABLE:
+                return outcome(state)
+            verify_objects(repo, captured_head[0], selected, read,
+                           preimage=preimage if source is not None else None)
+            read(repo, *SCRATCH, "reset", "--no-refresh", "-q", captured_head[0], "--pathspec-from-file=-", "--pathspec-file-nul",
+                 index=candidate, stdin="\0".join(selected if selected else ["."]) + "\0")
+            checkpoint()
+            candidate_stat, candidate_bytes = candidate.stat(), candidate.read_bytes()
+            unchanged()
+            directory = backup_dir / repo.name
+            create_record_directory(directory)
+            manifest = directory / "manifest.json"
+            record = dict(version=1, host=os.uname().nodename, repository=repo.name, stamp=stamp,
+                          created_at=datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                          head=captured_head[0], head_target=captured_head[1], paths=selected,
+                          preimage_sha256=None if source is None else hashlib.sha256(source[-1]).hexdigest(),
+                          preimage_mtime_ns=None if source is None else source[3],
+                          candidate_sha256=hashlib.sha256(candidate_bytes).hexdigest(),
+                          candidate_mtime_ns=candidate_stat.st_mtime_ns,
+                          requested_undo_ref=None if source is None else f"refs/ops/index-health/{stamp}",
+                          undo_ref=None, outcome="preparing")
+            if source is not None:
+                raw = directory / "index"
+                with raw.open("xb") as stream:
+                    stream.write(source[-1])
+                    stream.flush()
+                    os.chmod(raw, source[4])
+                    preserve_mtime(raw, source[3])
+                    os.fsync(stream.fileno())
+            write_manifest(manifest, record)
+            if source is not None:
+                read.env["GIT_INDEX_FILE"] = str(preimage)
+                undo = keep(repo, stamp, head=captured_head[0], read=read)
+                del read.env["GIT_INDEX_FILE"]
+                if undo is None:
+                    raise RepairStopped("repair-failed", "could not retain a new undo ref; no publication")
+            record.update(undo_ref=undo, outcome="prepared")
+            write_manifest(manifest, record)
+            unchanged()
+            with os.fdopen(os.dup(lock_fd), "wb") as stream:
+                stream.write(candidate_bytes)
+                stream.flush()
+                if source is not None:
+                    os.fchmod(lock_fd, source[4])
+                preserve_mtime(lock, candidate_stat.st_mtime_ns)
+                os.fsync(lock_fd)
+            unchanged()
+            os.replace(lock, index)
+            published = True
+            fsync_directory(git_dir)
+            record["outcome"] = "repaired"
+            write_manifest(manifest, record)
+            checkpoint()
+            return outcome("repaired")
+    except (RepairStopped, CannotJudge, OSError) as error:
+        if isinstance(error, RepairStopped):
+            state, detail = error.state, error.detail
+        elif cancelled:
+            state, detail = "repair-failed", "repair cancelled; inspect retained recovery and retry"
+        elif time.monotonic() >= expires:
+            state, detail = "timeout", "repair attempt timed out; retry on the next run"
+        elif isinstance(error, CannotJudge):
+            state, detail = "cannot-judge", str(error)
+        else:
+            state, detail = "repair-failed", "I/O failure preparing recovery or publishing the index; inspect and retry"
+        if published:
+            state, detail = "repair-failed", "publication may have completed; inspect the index and retained recovery before retry"
+        if manifest is not None:
+            record["outcome"] = "uncertain" if published else "aborted"
+            try:
+                write_manifest(manifest, record)
+            except OSError:
+                pass
+        return outcome(state, detail)
+    except BaseException:
+        if manifest is not None:
+            record["outcome"] = "uncertain" if published else "aborted"
+            try:
+                write_manifest(manifest, record)
+            except OSError:
+                pass
+        raise
+    finally:
+        try:
+            if lock_fd is not None:
+                try:
+                    if not published and owns_lock():
+                        lock.unlink(missing_ok=True)
+                finally:
+                    os.close(lock_fd)
+        except OSError:
+            result.state = "repair-failed"
+            result.detail = "owned index.lock could not be removed; inspect ownership/liveness before manual cleanup"
+        finally:
+            for number, previous in saved_signals.items():
+                signal.signal(number, previous)
+            if cancelled:
+                try:
+                    signal.raise_signal(cancelled[0])
+                finally:
+                    raise SystemExit(128 + cancelled[0])
+
+
+def default_backup_dir(stamp, *, env):
+    state = env.get("XDG_STATE_HOME") or pathlib.Path(env["HOME"]) / ".local" / "state"
+    return pathlib.Path(state) / "ops" / "git-index-health" / stamp
+
+
+def sync_root(source=None):
+    """Discover the declared source layout without depending on the tool's HEAD."""
+    try:
+        source = pathlib.Path(__file__ if source is None else source).resolve(strict=True)
+        if source.parent.name != "bin":
+            return None
+        checkout = source.parent.parent
+        git = checkout / ".git"
+        if git.is_dir():
+            return checkout.parent
+        pointer = git.read_text().strip()
+        if not pointer.startswith("gitdir: "):
+            return None
+        admin = (checkout / pointer[8:]).resolve(strict=True)
+        common = (admin / (admin / "commondir").read_text().strip()).resolve(strict=True)
+        if common.name != ".git" or admin.parent != (common / "worktrees").resolve():
+            return None
+        if (admin / "gitdir").resolve().read_text().strip() != str(git):
+            return None
+        return common.parent.parent
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+class CannotJudge(Exception):
+    def __init__(self, message, *, override=False):
+        super().__init__(message)
+        self.override = override
+
+
+class GitRead:
+    """Keep Git's entry cwd and routing, overriding only a scratch index when asked."""
+    def __init__(self, cwd, env, limit, *, config=()):
+        self.expires = time.monotonic() + limit
+        self.cwd = pathlib.Path(cwd).resolve()
+        self.config = tuple(config)
+        self.env = dict(env)
+        self.env["GIT_OPTIONAL_LOCKS"] = "0"
+        self.env["GIT_NO_LAZY_FETCH"] = "1"
+        if "GIT_INDEX_FILE" in self.env:
+            self.env["GIT_INDEX_FILE"] = str((self.cwd / self.env["GIT_INDEX_FILE"]).absolute())
+        bare = self._run("rev-parse", "--is-bare-repository").strip() == "true"
+        location = "--absolute-git-dir" if bare else "--show-toplevel"
+        self.repo = pathlib.Path(self._run("rev-parse", location).strip()).resolve()
+
+    def remaining(self):
+        remaining = self.expires - time.monotonic()
+        if remaining <= 0:
+            raise CannotJudge("check timed out; inspect the intended index before overriding", override=True)
+        return remaining
+
+    def __call__(self, repo, *args, index=None, stdin=None, allowed=(0,)):
+        if pathlib.Path(repo).resolve() != self.repo:
+            raise CannotJudge("reader belongs to a different repository; construct a reader for this checkout")
+        args = list(args)
+        if "log" in args and "--" in args:
+            split = args.index("--")
+            args[split + 1:] = [str(self.repo / p) for p in args[split + 1:]]
+        return self._run(*args, index=index, stdin=stdin, allowed=allowed)
+
+    def _run(self, *args, index=None, stdin=None, allowed=(0,)):
+        env = self.env if index is None else dict(self.env, GIT_INDEX_FILE=str(index))
+        remaining = self.remaining()
+        config = [part for key, value in self.config for part in ("-c", f"{key}={value}")]
+        child = subprocess.Popen(
+            ["git", "--literal-pathspecs", "-c", "core.quotePath=false", *config, *args],
+            cwd=self.cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, start_new_session=True,
+        )
+        try:
+            out, _ = child.communicate(None if stdin is None else os.fsencode(stdin), timeout=remaining)
+        except BaseException as error:
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            child.communicate()
+            if isinstance(error, subprocess.TimeoutExpired):
+                raise CannotJudge("check timed out; inspect the intended index before overriding", override=True) from None
+            raise
+        if child.returncode not in allowed:
+            # Git/filter stderr can include arbitrary config or file content.
+            if index is not None:
+                raise CannotJudge("working-tree comparison failed; inspect the index, working tree and configured "
+                                  "clean filters (including their executables), then retry")
+            operation = "history read" if "log" in args else "repository/index read"
+            raise CannotJudge(f"Git {operation} failed; inspect local Git configuration and the index; "
+                              "check object availability with git fsck; if objects are missing, wait for sync, then retry; "
+                              "if it persists, inspect the synced-Git-state runbook")
+        return os.fsdecode(out) if child.returncode == 0 else None
+
+
+def index_snapshot(path):
+    try:
+        with path.open("rb") as stream:
+            stat = os.fstat(stream.fileno())
+            content = stream.read()
+        # Git freshens shared-index mtimes on reads; identity and bytes are the inputs.
+        return stat.st_dev, stat.st_ino, content
+    except OSError as error:
+        raise CannotJudge("effective index is missing or unreadable; inspect/restore the index, then retry") from error
+
+
+def guard(cwd, env, *, limit=None):
+    root = sync_root()
+    if root is None:
+        sys.stderr.write("git-index-health: installation unavailable or malformed; no index check ran\n")
+        return 0
+    try:
+        read = GitRead(cwd, env, GUARD_SECONDS if limit is None else limit,
+                       config=(("diff.relative", "false"), ("log.diffMerges", "separate"), ("log.showRoot", "true")))
+        repo = read.repo
+        git_dir = pathlib.Path(read(repo, "rev-parse", "--absolute-git-dir").strip()).resolve()
+        common = pathlib.Path(read(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).resolve()
+        # A linked worktree's submodule can have equal Git/common directories.
+        under_worktree = any(p.name == ".git" and git_dir.is_relative_to(p / "worktrees")
+                             for p in git_dir.parents)
+        if not git_dir.is_relative_to(root) or git_dir != common or under_worktree:
+            return 0
+        if read(repo, "rev-parse", "--is-bare-repository").strip() == "true":
+            return 0
+        repo = pathlib.Path(read(repo, "rev-parse", "--show-toplevel").strip()).resolve()
+        head = read(repo, "rev-parse", "--verify", "-q", "HEAD^{commit}", allowed=(0, 1, 128))
+        if head is None:
+            ref = read(repo, "symbolic-ref", "-q", "HEAD", allowed=(0, 1))
+            if ref is not None:
+                exists = read(repo, "show-ref", "--verify", "--quiet", ref.strip(), allowed=(0, 1))
+                log = read(repo, "reflog", "exists", ref.strip(), allowed=(0, 1))
+                if exists is None and log is None:
+                    return 0
+            raise CannotJudge("HEAD is broken or vanished; wait for sync, then retry; "
+                              "if it persists, inspect the synced-Git-state runbook")
+        head = head.strip()
+        index = pathlib.Path(read(repo, "rev-parse", "--path-format=absolute", "--git-path", "index").strip())
+        before = index_snapshot(index)
+        read.env["GIT_INDEX_FILE"] = str(index)
+        shared = read(repo, "rev-parse", "--path-format=absolute", "--shared-index-path").strip()
+        shared = pathlib.Path(shared) if shared else None
+        shared_before = index_snapshot(shared) if shared is not None else None
+        entries = staged(repo, head=head, read=read)
+        if entries is None:
+            raise CannotJudge("unresolved conflict stages or unreadable index; resolve/inspect before overriding", override=True)
+        blobs = sorted({blob for _, mode, blob in entries if mode != "160000" and not absent(blob)})
+        if blobs:
+            objects = read(repo, "cat-file", "--batch-check", stdin="\n".join(blobs) + "\n")
+            if any(len(line.split()) != 3 or line.split()[1] != "blob" for line in objects.splitlines()) \
+                    or len(objects.splitlines()) != len(blobs):
+                raise CannotJudge("required index objects are missing; wait for sync, then retry")
+        shown = shown_on_disk(repo, entries, read=read)
+        if shown is None:
+            raise CannotJudge("cannot compare working files; inspect the index and working tree, then retry")
+        candidates = [entry for entry in entries if entry[0] not in shown]
+        stale = historical_paths(repo, candidates, head=head, read=read)
+        if stale is None:
+            raise CannotJudge("cannot read history; inspect local Git configuration and object availability; "
+                              "if objects are missing, wait for sync, then retry")
+        try:
+            changed = index_snapshot(index) != before
+            if shared is not None:
+                changed = changed or index_snapshot(shared) != shared_before
+        except CannotJudge:
+            changed = True
+        current = read(repo, "rev-parse", "--verify", "HEAD^{commit}", allowed=(0, 1, 128))
+        if changed or current is None or current.strip() != head:
+            raise CannotJudge("HEAD or index changed during the check; retry")
+        read.remaining()
+        if not stale:
+            return 0
+        sys.stderr.write(f"git-index-health: suspected stale index in {str(repo)!r}: "
+                         "historical staged content differs from disk\n")
+        for path in sorted(stale)[:10]:
+            sys.stderr.write(f"  {ascii(path)}\n")
+        if len(stale) > 10:
+            sys.stderr.write(f"  {len(stale) - 10} omitted\n")
+        checkout = shlex.quote(str(repo))
+        sys.stderr.write(f"Inspect git -C {checkout} diff --cached and git -C {checkout} diff. "
+                         "To keep mixed staging, reset only the named paths:\n"
+                         f"  git -C {checkout} --literal-pathspecs reset -q -- <path> ...\n"
+                         "Or use git-index-health --repair <root> for backup/undo; mixed indexes are left alone.\n"
+                         "If intentional, run: git -c hook.index-health.enabled=false commit ...\n")
+        return 1
+    except CannotJudge as error:
+        sys.stderr.write(f"git-index-health: cannot judge: {error}\n")
+        if error.override:
+            sys.stderr.write("After inspecting the intended index: git -c hook.index-health.enabled=false commit ...\n")
+        return 2
+    except OSError as error:
+        sys.stderr.write(f"git-index-health: cannot judge: I/O failure ({error.strerror}); inspect/restore and retry\n")
+        return 2
+
+
+
+SWEEP_CLASSES = {
+    "ok": 0, "repaired": 0, "paused": 0, "staged": 0, "busy-operation": 0,
+    "index-locked": 0, "unsupported-index": 0, "unborn": 0,
+    "mixed": 1, "retry-changed": 1, "objects-unavailable": 1, "timeout": 1,
+    "repair-failed": 1, "cannot-judge": 1, "incomplete-coverage": 1,
+    "stale": 1, "no-index": 1,
+}
+
+
+def sweep(*, env, limit=120.0):
+    """Visit the installed root once; isolate errors without claiming partial coverage."""
+    started = time.monotonic()
+    expires = started + limit
+    root = sync_root()
+    if root is None or not shutil.which("git", path=env.get("PATH", "")):
+        sys.stderr.write("git-index-health: installation unavailable or malformed; verify source layout and Git on PATH\n")
+        return 2
+    try:
+        root = pathlib.Path(root).resolve(strict=True)
+        repositories, exclusions = [], []
+        for directory in sorted(root.iterdir()):
+            resolved = directory.resolve()
+            if not resolved.is_relative_to(root):
+                exclusions.append((directory.name, "symlink escape"))
+                continue
+            if not directory.is_dir():
+                continue
+            git_dir = resolved / ".git"
+            if git_dir.is_symlink():
+                exclusions.append((directory.name, "symlink gitdir"))
+            elif not git_dir.is_dir():
+                reason = "worktree/submodule" if git_dir.is_file() else "bare/non-checkout"
+                exclusions.append((directory.name, reason))
+            elif not git_dir.resolve().is_relative_to(root):
+                exclusions.append((directory.name, "gitdir escape"))
+            elif resolved in repositories:
+                exclusions.append((directory.name, "duplicate alias"))
+            else:
+                repositories.append(resolved)
+    except (OSError, ValueError, RuntimeError):
+        sys.stderr.write("git-index-health: installation/root enumeration failed; inspect declared source and root access\n")
+        return 2
+    if not repositories:
+        sys.stderr.write("git-index-health: no eligible main checkout in the declared root\n")
+        return 2
+    stamp = new_stamp()
+    try:
+        backup_dir = default_backup_dir(stamp, env=env)
+    except (KeyError, TypeError, ValueError):
+        sys.stderr.write("git-index-health: installation lacks a usable HOME/state directory\n")
+        return 2
+    counts = dict.fromkeys(SWEEP_CLASSES, 0)
+    visited, exit_class = 0, 0
+    for repo in repositories:
+        remaining = expires - time.monotonic()
+        if remaining <= 0:
+            break
+        try:
+            result = repair(repo, backup_dir, stamp, env=env, limit=min(5.0, remaining))
+        except (CannotJudge, OSError, ValueError):
+            result = RepairResult("repair-failed", [], detail="checkout attempt failed; inspect local configuration and I/O")
+        if result.state not in SWEEP_CLASSES:
+            result = RepairResult("cannot-judge", [], detail="unexpected repair result; inspect the installed tool")
+        visited += 1
+        counts[result.state] += 1
+        exit_class = max(exit_class, SWEEP_CLASSES[result.state])
+        if result.state != "ok":
+            line = f"{result.state} {ascii(repo.name)}"
+            if result.state == "mixed":
+                line += f" suspected-stale={len(result.paths)}; inspect staged/unstaged diffs and reset only confirmed stale paths"
+            if result.detail:
+                line += "; " + result.detail
+            if result.backup_dir is not None:
+                line += f"; stamp={ascii(stamp)} backup={ascii(str(result.backup_dir))} undo={ascii(result.undo_ref)}"
+            print(line)
+    if visited != len(repositories):
+        counts["incomplete-coverage"] += 1
+        exit_class = max(exit_class, 1)
+        print("incomplete-coverage unvisited=" + ascii([repo.name for repo in repositories[visited:]]))
+    elapsed = time.monotonic() - started
+    if elapsed > limit and visited == len(repositories):
+        counts["timeout"] += 1
+        exit_class = max(exit_class, 1)
+        print("timeout complete traversal exceeded the sweep budget; convergence bound unproven")
+    states = " ".join(f"{name}={count}" for name, count in counts.items())
+    print(f"summary root={ascii(str(root))} visited={visited}/{len(repositories)} "
+          f"excluded={ascii(exclusions)} {states} elapsed={elapsed:.3f}s scope=immediate-main-checkouts")
+    return exit_class
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="git-index-health", description=__doc__.splitlines()[0])
+    parser.add_argument("root", nargs="?", type=pathlib.Path, help="directory holding the checkouts")
+    parser.add_argument("--checkout", type=pathlib.Path, default=None,
+                        help="survey or repair one checkout instead of a root")
+    parser.add_argument("--sweep", action="store_true", help="bounded one-shot repair of the installed synced root")
+    parser.add_argument("--guard", action="store_true", help="refuse a commit with suspected stale index paths; never repair")
+    parser.add_argument("--repair", action="store_true",
+                        help="rebuild the indexes that are provably stale")
+    parser.add_argument("--backup-dir", type=pathlib.Path, default=None,
+                        help="where --repair copies each index before replacing it")
+    args = parser.parse_args(argv)
+
+    if args.sweep:
+        if args.root is not None or args.checkout is not None or args.repair or args.guard or args.backup_dir is not None:
+            parser.error("--sweep accepts no root, --checkout, --repair, --guard or --backup-dir")
+        return sweep(env=os.environ)
+    if args.guard:
+        if args.root is not None or args.checkout is not None or args.repair or args.backup_dir is not None:
+            parser.error("--guard accepts no root, --checkout, --repair or --backup-dir")
+        return guard(pathlib.Path.cwd(), os.environ)
+    if args.root is not None and args.checkout is not None:
+        parser.error("--checkout accepts no root")
+    if args.root is None and args.checkout is None:
+        parser.error("a root or --checkout is required unless --guard or --sweep is used")
+
+    if args.checkout is not None:
+        if not args.checkout.is_dir():
+            sys.stderr.write(f"git-index-health: no directory at {args.checkout}\n")
+            return 2
+        if not (args.checkout / ".git").exists():
+            sys.stderr.write(f"git-index-health: no repository at {args.checkout}\n")
+            return 2
+        repositories = [args.checkout]
+    else:
+        if not args.root.is_dir():
+            sys.stderr.write(f"git-index-health: no directory at {args.root}\n")
+            return 2
+        repositories = [d for d in sorted(args.root.iterdir()) if d.is_dir() and (d / ".git").exists()]
+        if not repositories:
+            sys.stderr.write(f"git-index-health: no repository under {args.root}\n")
+            return 2
+    stamp = new_stamp()
+    backup_dir = args.backup_dir or default_backup_dir(stamp, env=os.environ)
+    final, kept = [], False
+    for repo in repositories:
+        if args.repair:
+            result = repair(repo, backup_dir, stamp, env=os.environ)
+            status = result.state
+            kept = kept or (status == "repaired" and result.undo_ref is not None)
+        else:
+            result = None
+            status = classify(repo)
+        print(f"{status:<10} {repo.name or repo.resolve().name}")
+        if result is not None and result.detail:
+            print(f"  {result.detail}")
+        if result is not None and status != "repaired" and result.backup_dir is not None:
+            print(f"  recovery retained under {result.backup_dir}; undo ref: {result.undo_ref or 'none'}")
+        final.append(status)
+    if kept:
+        print(f"\nreplaced indexes are copied under {backup_dir} and recorded in each "
+              f"repository as refs/ops/index-health/{stamp};\npause repair before restoring one with "
+              f"`git read-tree refs/ops/index-health/{stamp}`")
+    return 1 if any(SWEEP_CLASSES[status] for status in final) else 0
+
+
+if __name__ == "__main__":
+    # A checkout's directory name is bytes too; print it back as the bytes it was.
+    sys.stdout.reconfigure(errors="surrogateescape")
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""SessionStart: one line when captures await triage, so whichever session is open can
+raise the backlog (docs/operations.md).
+
+Harness-neutral: plain stdout and exit 0, the form Claude Code and Codex both take; it
+never blocks a session or writes anything. The count is one `triage.queue` read with
+`limit: 0` through bin/mindful-op beside this hook, bounded by TIMEOUT_SECONDS. A host
+without the production store prints nothing, and so does an empty queue. Every failure
+is one `unavailable` line: an unknown count is never reported as zero.
+"""
+import datetime
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+TIMEOUT_SECONDS = 1.5
+INSTANT = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)")
+ORIGIN = "http://localhost:3331"
+CLIENT = pathlib.Path(__file__).resolve().parent.parent / "bin" / "mindful-op"
+
+
+def unavailable(reason):
+    return f"captures: triage count unavailable ({reason})\n"
+
+
+def failure(stderr):
+    """Return the client's error type with a safe problem code or HTTP status, if any."""
+    try:
+        error = json.loads(stderr)["error"]
+        kind = error["type"]
+    except (ValueError, KeyError, TypeError):
+        return "client failed"
+    if not isinstance(kind, str) or re.fullmatch(r"[a-z]+", kind) is None:
+        return "client failed"
+    problem = error.get("problem")
+    if isinstance(problem, dict):
+        code = problem.get("code")
+        if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]*", code):
+            return f"{kind} {code}"
+    status = error.get("status")
+    if kind == "http" and type(status) is int:
+        return f"http {status}"
+    return kind
+
+
+def count(value):
+    return type(value) is int and value >= 0
+
+
+def instant(value):
+    """Whether value is a real ISO instant, with UTC or a numeric offset."""
+    if not (isinstance(value, str) and INSTANT.fullmatch(value)):
+        return False
+    try:
+        datetime.datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def notice(home=None, origin=ORIGIN, client=CLIENT, timeout=TIMEOUT_SECONDS):
+    """The notice line with its newline, or None. Never raises."""
+    home = pathlib.Path.home() if home is None else pathlib.Path(home)
+    if not (home / "d" / "thoughts").is_dir():
+        return None
+    try:
+        done = subprocess.run([sys.executable, str(client), "--origin", origin],
+                              input=json.dumps({"kind": "triage.queue", "limit": 0}),
+                              capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return unavailable("timed out")
+    except OSError:
+        return unavailable("client failed")
+    if done.returncode != 0:
+        return unavailable(failure(done.stderr))
+    try:
+        result = json.loads(done.stdout)["result"]
+        pending, changed = result["pending"], result["changed"]
+    except (ValueError, KeyError, TypeError):
+        return unavailable("malformed reply")
+    if not (count(pending) and count(changed) and changed <= pending):
+        return unavailable("malformed reply")
+    if pending == 0:
+        return None
+    oldest = result.get("oldestCapturedAt")
+    if not instant(oldest):
+        return unavailable("malformed reply")
+    detail = f" ({changed} changed)" if changed else ""
+    return (f"captures: {pending} awaiting triage{detail}, oldest {oldest[:10]}; "
+            "the user starts triage with /quick-add --inbox; do not start it unasked\n")
+
+
+if __name__ == "__main__":
+    try:
+        line = notice()
+    except Exception:
+        line = unavailable("hook failed")
+    if line:
+        sys.stdout.write(line)
+    sys.exit(0)
