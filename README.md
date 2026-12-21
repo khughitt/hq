@@ -147,6 +147,7 @@ desktop use and paid capability probes retain their own authorization boundaries
 | --- | --- |
 | Responsibilities and dependencies | [Architecture](docs/architecture.md) |
 | Home routing and adoption | [Home links](docs/home-links.md) |
+| Hook wiring and live cutovers | [Hook routes](docs/hook-routes.md), [hook cutovers](docs/hook-cutovers.md) |
 | Operator configs, setup and checks | [Home links](docs/home-links.md#operator-configs-in-local) |
 | Session search and transcript evidence | [Sessions](docs/sessions.md) |
 | Synthetic acceptance cases | [Session-log cases](docs/session-log-cases.md) |
