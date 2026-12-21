@@ -72,9 +72,9 @@ added and replayed on hq-b65c94). `familiar` cannot prove ownership in the repla
 full composition rests on live-session evidence. The Codex claim guard and state refresh
 stay native.
 
-To roll back, revert the merge in hq and in `local/` with `git revert -m 1 <merge>`,
-run `just relay-subscribers` and restart Codex sessions. The digest-addressed files can
-stay deployed.
+To roll back (`hq-2e7bf4:codex-activation`), revert its merge in hq and in `local/` with
+`git revert -m 1 <merge>`, run `just relay-subscribers` and restart Codex sessions. The
+digest-addressed files can stay deployed.
 
 ## Claude Code AskUserQuestion route
 
