@@ -25,9 +25,8 @@ private work settings or apply another person's home layout without configuratio
 | Pinned runtimes | harnesses/pi/, relay/ | home launchers and installed hook images |
 
 The shared checkout holds configuration; homes contain authentication, session
-stores and other private state. The untracked local/ directory holds the private work
-Codex configuration, saved picks and Codex trust. The work Claude Code settings
-are tracked at harnesses/claude/work/settings.json. Setup creates directories, not secrets.
+stores and other private state. The untracked local/ directory holds the operator's configs, saved picks and
+Codex trust. Setup creates directories, not secrets.
 
 ## Owner boundaries
 
@@ -46,8 +45,8 @@ are tracked at harnesses/claude/work/settings.json. Setup creates directories, n
 
 ## Setup and checks
 
-Run just setup in each checkout. It installs repository hooks and the required
-clean/smudge filter configuration. Run just docs after identity changes; generated
+Run just setup in each checkout. It installs repository hooks and seeds local/.
+Run just docs after identity changes; generated
 README and AGENTS regions come from identity.toml and the family contract.
 
 Use just test-one with explicit pytest arguments for changed behavior, and
@@ -85,7 +84,7 @@ No install is performed merely by validating a clone.
 
 Create the real .pi/agent home and apply declared links before first use. If pi
 already wrote a real settings.json, preserve it and merge needed configuration
-into the tracked settings before restoring declared links. Authentication, trust,
+into local/harnesses/pi/settings.json before restoring declared links. Authentication, trust,
 model-store and sessions stay in the home. Other configuration needs an explicit
 links.toml declaration once it has content. The picker extension preserves model
 and thinking selections; installation identifiers are deliberately not restored.

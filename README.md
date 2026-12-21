@@ -129,15 +129,15 @@ desktop use and paid capability probes retain their own authorization boundaries
 
 ## Layout
 
-- `harnesses/{claude,codex,agy,pi}/`: settings, hooks, launchers and probes.
+- `harnesses/{claude,codex,agy,pi}/`: hooks, launchers and probes.
 - `external/ponytail/`: integration defaults; automatic activation stays off.
-- `.githooks/`: live-state filtering, pick/trust preservation and commit gates.
+- `.githooks/`: commit gates and agy settings healing.
 - `tools/harness_stores/`: native session adapters shared by session consumers.
 - `tools/harness_evidence/`: standalone native transcript evidence.
 - `tools/session_archive/`: capture, prune, replica and restore implementation.
 - `tools/turn_pause/`: turn accounting and lifecycle/tool guards.
 - `agents/`: session-log guidance, episode extraction and wake judging.
-- `relay/`: pinned standalone runtime and subscriber configuration.
+- `relay/`: pinned standalone runtime.
 - `systemd/user/`: optional archive units.
 - `docs/`: current references and runbooks.
 

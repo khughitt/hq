@@ -122,7 +122,7 @@ and task/flow skills target their registered owners directly.
 ## Current home groups
 
 Claude Code and Codex have personal and work homes. The work Claude Code settings
-are tracked (harnesses/claude/work/settings.json). Both Claude Code homes declare
+live in local/ (local/harnesses/claude/work/settings.json). Both Claude Code homes declare
 the same owner targets for flow, session-logs, curate-tasks, scope, tasks and quick-add.
 The shared directory and personal Claude home also serve curate-code and curate-docs.
 The work Codex config.toml stays private under local/. Agy's settings home
