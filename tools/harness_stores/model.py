@@ -45,3 +45,4 @@ class Adapter:
     prepare_resume: Callable[[Session, list[str], dict[str, str]], tuple[list[str], dict[str, str]]] | None = None
     home_available: Callable[[Home], bool] = lambda home: home.path.is_dir()
     snapshot_sources: Callable[[Path], tuple["SnapshotSource", ...]] = lambda _home: ()
+    supports_archived: bool = False

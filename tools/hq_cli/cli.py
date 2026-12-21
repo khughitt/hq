@@ -16,7 +16,7 @@ from pathlib import Path
 import harness_stores
 from harness_stores import Session, SourceError
 
-from . import color, homes, launch, pause, projects, quiesce, remap, usage
+from . import color, homes, launch, pause, projects, quiesce, remap, task_sessions, usage
 
 DEFAULT_CONFIG = Path(__file__).resolve().parent.parent / "hq.toml"
 LABEL_WIDTH = 60
@@ -46,6 +46,8 @@ def parser() -> argparse.ArgumentParser:
     listing.add_argument("--home", choices=("personal", "work"))
     listing.add_argument("--here", action="store_true",
                          help="only sessions whose cwd is in this checkout or one of its worktrees")
+    listing.add_argument("--task", metavar="TASK_ID",
+                         help="only sessions referenced by a tasks record (claim, park, or stamped notes)")
     listing.add_argument("--archived", action="store_true", help="include archived Codex and OpenCode sessions")
     listing.add_argument("-n", "--limit", type=positive, default=20, help="rows to show (default 20)")
     listing.add_argument("--color", choices=("auto", "always", "never"), default="auto",
@@ -301,7 +303,11 @@ def sessions_command(args) -> int:
     config = Path(os.environ.get("HQ_CONFIG", DEFAULT_CONFIG))
     flags = launch.load_flags(config) if args.interactive else None
     painter = color.painter(args.color, sys.stdout.isatty(), dict(os.environ))
-    shown, footer = collect(args, user_home)
+    if args.task is not None:
+        keep = here_filter(checkout_roots(os.getcwd())) if args.here else (lambda session: True)
+        shown, footer = task_sessions.collect(args, user_home, keep)
+    else:
+        shown, footer = collect(args, user_home)
     places, unresolved = projects.resolve(sorted({s.cwd for s in shown}))
     if unresolved:
         footer += f" · unresolved cwds: {unresolved}"
@@ -337,7 +343,8 @@ def main(argv: list[str]) -> int:
         code = homes.run(Path.home()) if args.command == "homes" else sessions_command(args)
         sys.stdout.flush()   # inside the try: a short listing is otherwise written at exit
         return code
-    except (UsageError, SourceError, projects.ProjectError, launch.LaunchError, homes.RegistryError) as error:
+    except (UsageError, SourceError, projects.ProjectError, launch.LaunchError,
+            homes.RegistryError, task_sessions.TaskSessionError) as error:
         silence_broken()   # rows already printed into a closed pipe would fail the exit flush
         print(f"hq: {error}", file=sys.stderr)
         return 1

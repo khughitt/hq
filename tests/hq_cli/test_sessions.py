@@ -11,9 +11,9 @@ import sys
 import pytest
 
 from sessions_testing import (  # noqa: F401  (env is a pytest fixture)
-    FZF_STUB, NOW_MS, SID, SID2, TID, TID2, TID3, TOOL,
-    claude_session, codex_db, env, footer, history, labels, launched,
-    populate_all, projects, prompt, rows, strip, thread, transcript,
+    AID, FZF_STUB, NOW_MS, SID, SID2, TID, TID2, TID3, TOOL,
+    agy_db, agy_row, claude_session, codex_db, env, footer, history, labels, launched,
+    populate_all, projects, prompt, rows, strip, stub_tasks, thread, transcript,
 )
 
 # --- listing --------------------------------------------------------------------------
@@ -566,7 +566,8 @@ def run_closed(env, *args: str, input: str | None = None) -> subprocess.Complete
     os.close(read)
     try:
         return subprocess.run([sys.executable, str(TOOL), *args], stdout=write, stderr=subprocess.PIPE,
-                              input=input, text=True, env={"HOME": str(env.home), "PATH": str(env.bin)})
+                              input=input, text=True,
+                              env={"HOME": str(env.home), "PATH": str(env.bin), **env.extra})
     finally:
         os.close(write)
 
@@ -956,5 +957,391 @@ def test_tracked_launch_config_matches_the_users_aliases():
     assert {home: entry["flags"] for home, entry in data["homes"].items()} == {
         "claude": claude, "claude-work": claude, "codex": codex, "codex-work": codex,
         "agy": ["--dangerously-skip-permissions"], "pi": [], "crush": [], "opencode": []}
+
+
+# --- --task filtering and resume --------------------------------------------------------
+
+
+def task_payload(task_id: str, *, claim: dict | None = None, park: dict | None = None,
+                 notes: list[dict] | None = None) -> dict:
+    task: dict = {"id": task_id, "title": "Example task", "status": "doing"}
+    if notes is not None:
+        task["notes"] = notes
+    payload: dict = {"task": task, "warnings": []}
+    if claim is not None:
+        payload["claim"] = claim
+    if park is not None:
+        payload["park"] = park
+    return payload
+
+
+def test_task_ownership_order_alias_normalization_and_dedup(env):
+    alpha, beta = env.project("alpha"), env.project("beta")
+    # Deliberately make older-ownership sessions newer on disk so ordering proves ownership priority.
+    claude_session(env.home / ".claude", SID, alpha, display="claim-primary", age_s=3600)
+    claude_session(env.home / ".claude-work", SID2, beta, display="park-work", age_s=1800)
+    codex_db(env.home / ".codex", [thread(env.home / ".codex", TID, alpha, age_s=2400, name="claim-root")])
+    codex_db(env.home / ".codex-work", [thread(env.home / ".codex-work", TID3, beta, age_s=10, name="note-older")])
+    agy_db(env.home / ".gemini" / "antigravity-cli",
+           [agy_row(env.home / ".gemini" / "antigravity-cli", AID, alpha, age_s=60, title="note-newer")])
+    stub_tasks(env, {
+        "hq-111111": task_payload(
+            "hq-111111",
+            claim={"session": f"claude-code:{SID}", "root_session": f"codex:{TID}",
+                   "host": "other-host", "live": False},
+            park={"session": f"claude:{SID2}", "host": "other-host"},
+            notes=[
+                {"at": "2026-12-20T01:00:00Z", "text": "oldest", "harness_session": f"codex:{TID3}"},
+                {"at": "2026-12-20T02:00:00Z", "text": "dupes", "harness_session": f"claude-code:{SID2}",
+                 "root_session": f"codex:{TID}"},
+                {"at": "2026-12-20T03:00:00Z", "text": "unstamped"},
+                {"at": "2026-12-20T04:00:00Z", "text": "newest", "harness_session": f"agy:{AID}"},
+            ],
+        )
+    })
+    result = env.run("sessions", "--task", "hq-111111")
+    listed = rows(result)
+    assert [row.split()[-1] for row in listed] == [
+        "claim-primary", "claim-root", "park-work", "note-newer", "note-older",
+    ]
+    assert [row.split()[:2] for row in listed] == [
+        ["claude", "personal"], ["codex", "personal"], ["claude", "work"],
+        ["agy", "personal"], ["codex", "work"],
+    ]
+    line = footer(result)
+    assert line.startswith("task hq-111111: 5 of 5 shown")
+    assert "unmatched:" not in line
+    limited = env.run("sessions", "--task", "hq-111111", "-n", "2")
+    assert [row.split()[-1] for row in rows(limited)] == ["claim-primary", "claim-root"]
+    assert footer(limited).startswith("task hq-111111: 2 of 5 shown")
+
+
+def test_task_bare_claim_session_infers_slug_and_falls_back_across_adapters(env):
+    alpha, beta = env.project("alpha"), env.project("beta")
+    claude_session(env.home / ".claude", SID, alpha, display="claude-bare")
+    claude_session(env.home / ".claude-work", SID2, beta, display="claude-work-only")
+    codex_db(env.home / ".codex", [
+        thread(env.home / ".codex", TID, alpha, age_s=120, name="codex-worker"),
+        thread(env.home / ".codex", TID2, alpha, age_s=60, name="codex-root"),
+    ])
+    host = socket.gethostname()
+    stub_tasks(env, {
+        "hq-222222": task_payload(
+            "hq-222222",
+            claim={"session": SID, "host": host, "live": True, "pid": 9001},
+            notes=[{"at": "2026-12-21T00:00:00Z", "text": "stamped", "harness_session": f"claude-code:{SID}"}],
+        ),
+        "hq-222223": task_payload(
+            "hq-222223",
+            claim={"session": TID, "root_session": f"codex:{TID2}", "host": host, "live": False},
+        ),
+        "hq-222224": task_payload(
+            "hq-222224",
+            claim={"session": SID2, "host": host, "live": False},
+        ),
+    })
+    res1 = env.run("sessions", "--task", "hq-222222")
+    assert [row.split()[-1] for row in rows(res1)] == ["claude-bare"]
+    assert f"active claim on this host ({host}, pid 9001): claude-code:{SID}" in footer(res1)
+
+    res2 = env.run("sessions", "--task", "hq-222223")
+    assert [row.split()[-1] for row in rows(res2)] == ["codex-worker", "codex-root"]
+
+    res3 = env.run("sessions", "--task", "hq-222224")
+    assert [row.split()[:2] for row in rows(res3)] == [["claude", "work"]]
+    assert [row.split()[-1] for row in rows(res3)] == ["claude-work-only"]
+
+
+def test_task_opaque_colon_in_session_id(env):
+    alpha = env.project("alpha")
+    opaque = "opaque:part:one"
+    claude_session(env.home / ".claude", opaque, alpha, display="colon-id")
+    stub_tasks(env, {
+        "hq-222225": task_payload(
+            "hq-222225",
+            notes=[{"at": "2026-12-21T00:00:00Z", "text": "stamped", "harness_session": f"claude-code:{opaque}"}],
+        ),
+    })
+    result = env.run("sessions", "--task", "hq-222225")
+    assert [row.split()[-1] for row in rows(result)] == ["colon-id"]
+
+
+def test_task_archived_session_diagnostic_and_inclusion(env):
+    alpha = env.project("alpha")
+    claude_session(env.home / ".claude", SID, alpha, display="live-claude")
+    codex_db(env.home / ".codex", [thread(env.home / ".codex", TID2, alpha, archived=1, name="archived-codex")])
+    stub_tasks(env, {
+        "hq-333331": task_payload(
+            "hq-333331",
+            park={"session": f"codex:{TID2}", "host": "box-a"},
+            notes=[{"at": "2026-12-21T00:00:00Z", "text": "live", "harness_session": f"claude-code:{SID}"}],
+        ),
+        "hq-333332": task_payload(
+            "hq-333332",
+            park={"session": f"codex:{TID2}", "host": "box-a"},
+        ),
+    })
+    partial = env.run("sessions", "--task", "hq-333331")
+    assert [row.split()[-1] for row in rows(partial)] == ["live-claude"]
+    assert f"codex:{TID2} (archived; pass --archived)" in footer(partial)
+
+    with_arch = env.run("sessions", "--task", "hq-333331", "--archived")
+    assert [row.split()[-1] for row in rows(with_arch)] == ["archived-codex", "live-claude"]
+    assert "unmatched:" not in footer(with_arch)
+
+    only_arch_fail = env.run("sessions", "--task", "hq-333332")
+    assert only_arch_fail.returncode == 1
+    assert f"codex:{TID2}" in only_arch_fail.stderr and "archived; pass --archived" in only_arch_fail.stderr
+
+    only_arch_ok = launched(env.run("sessions", "--task", "hq-333332", "--archived", "-i", input="1\n"))
+    assert only_arch_ok["tool"] == "codex" and TID2 in only_arch_ok["argv"]
+
+    # Archived session outside --here reports `archived, outside --here` rather than `pass --archived`.
+    checkout = env.project("repo-arch")
+    git = ["git", "-C", str(checkout)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty",
+                    "-m", "init"], check=True)
+    outside_arch = env.run("sessions", "--task", "hq-333332", "--here", cwd=checkout)
+    assert outside_arch.returncode == 1
+    assert f"codex:{TID2} (archived, outside --here)" in outside_arch.stderr
+    assert "pass --archived" not in outside_arch.stderr
+
+
+def test_task_unmatched_diagnostics_in_footer_and_zero_match_failure(env):
+    alpha = env.project("alpha")
+    claude_session(env.home / ".claude", SID, alpha, display="healthy")
+    history(env.home / ".claude", prompt(SID2, alpha, "pruned"))   # no transcript -> transcript gone
+    codex_db(env.home / ".codex", [thread(env.home / ".codex", TID, alpha, source="exec")])
+    agy_db(env.home / ".gemini" / "antigravity-cli",
+           [agy_row(env.home / ".gemini" / "antigravity-cli", AID, None)])
+    missing_id = "019e9999-0000-7000-8000-000000000099"
+    stub_tasks(env, {
+        "hq-444441": task_payload(
+            "hq-444441",
+            park={"session": f"codex:{missing_id}", "host": "vega"},
+            notes=[
+                {"at": "2026-12-20T01:00:00Z", "text": "n1", "harness_session": f"claude-code:{SID}"},
+                {"at": "2026-12-20T02:00:00Z", "text": "n2", "harness_session": f"claude-code:{SID2}"},
+                {"at": "2026-12-20T03:00:00Z", "text": "n3", "harness_session": f"codex:{TID}"},
+                {"at": "2026-12-20T04:00:00Z", "text": "n4", "harness_session": f"agy:{AID}"},
+                {"at": "2026-12-20T05:00:00Z", "text": "n5", "harness_session": "bogus:xyz-1"},
+            ],
+        ),
+        "hq-444442": task_payload(
+            "hq-444442",
+            claim={"session": f"codex:{missing_id}", "host": "remote-box", "live": False},
+            notes=[
+                {"at": "2026-12-20T01:00:00Z", "text": "n1", "harness_session": f"claude-code:{SID2}"},
+                {"at": "2026-12-20T02:00:00Z", "text": "n2", "harness_session": "sid:42"},
+            ],
+        ),
+        "hq-444443": task_payload("hq-444443", notes=[{"at": "2026-12-20T01:00:00Z", "text": "plain"}]),
+    })
+    partial = env.run("sessions", "--task", "hq-444441")
+    assert [row.split()[-1] for row in rows(partial)] == ["healthy"]
+    line = footer(partial)
+    assert f"codex:{missing_id} (absent on this host; recorded on vega)" in line
+    assert f"claude-code:{SID2} (transcript gone)" in line
+    assert f"codex:{TID} (non-interactive)" in line
+    assert f"agy:{AID} (no workspace)" in line
+    assert "bogus:xyz-1 (unknown harness slug)" in line
+
+    zero = env.run("sessions", "--task", "hq-444442")
+    assert zero.returncode == 1
+    assert "Traceback" not in zero.stderr
+    assert f"codex:{missing_id} (absent on this host; recorded on remote-box)" in zero.stderr
+    assert f"claude-code:{SID2} (transcript gone)" in zero.stderr
+    assert "sid:42 (unknown harness slug)" in zero.stderr
+
+    empty = env.run("sessions", "--task", "hq-444443")
+    assert empty.returncode == 1
+    assert "hq-444443" in empty.stderr and "no harness sessions" in empty.stderr
+
+
+def test_task_composes_with_harness_home_here_and_color(env):
+    checkout = env.project("repo")
+    git = ["git", "-C", str(checkout)]
+    subprocess.run([*git, "init", "-q"], check=True)
+    subprocess.run([*git, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty",
+                    "-m", "init"], check=True)
+    outside = env.project("other")
+    claude_session(env.home / ".claude", SID, checkout, display="in-repo")
+    codex_db(env.home / ".codex-work", [thread(env.home / ".codex-work", TID, outside, name="work-outside")])
+    projects(env, rp=checkout, ot=outside)
+    stub_tasks(env, {
+        "hq-555551": task_payload(
+            "hq-555551",
+            notes=[
+                {"at": "2026-12-20T01:00:00Z", "text": "n1", "harness_session": f"claude-code:{SID}"},
+                {"at": "2026-12-20T02:00:00Z", "text": "n2", "harness_session": f"codex:{TID}"},
+            ],
+        ),
+    })
+    by_harness = env.run("sessions", "--task", "hq-555551", "--harness", "codex")
+    assert [row.split()[-1] for row in rows(by_harness)] == ["work-outside"]
+    assert "claude" not in footer(by_harness)
+
+    no_harness = env.run("sessions", "--task", "hq-555551", "--harness", "agy")
+    assert no_harness.returncode == 1
+    assert "filtered by --harness" in no_harness.stderr
+
+    by_home = env.run("sessions", "--task", "hq-555551", "--home", "work")
+    assert [row.split()[-1] for row in rows(by_home)] == ["work-outside"]
+    assert f"claude-code:{SID} (absent in work home on this host)" in footer(by_home)
+
+    by_here = env.run("sessions", "--task", "hq-555551", "--here", cwd=checkout)
+    [here_row] = rows(by_here)
+    assert here_row.split()[-1] == "in-repo" and place(here_row) == "rp"
+    assert f"codex:{TID} (outside --here)" in footer(by_here)
+
+    plain = env.run("sessions", "--task", "hq-555551", "--color", "never")
+    painted = env.run("sessions", "--task", "hq-555551", "--color", "always", COLORTERM="truecolor")
+    assert plain.returncode == 0 and painted.returncode == 0
+    assert strip(painted.stdout) == plain.stdout
+
+
+def test_task_live_claim_surfacing_variants(env):
+    alpha = env.project("alpha")
+    claude_session(env.home / ".claude", SID, alpha, display="claimed-row")
+    host = socket.gethostname()
+    stub_tasks(env, {
+        "hq-666661": task_payload(
+            "hq-666661",
+            claim={"session": f"claude-code:{SID}", "host": host, "live": True, "unverified": "pid view mismatch"},
+        ),
+        "hq-666662": task_payload(
+            "hq-666662",
+            claim={"session": f"claude-code:{SID}", "host": "other-box", "live": True},
+        ),
+        "hq-666663": task_payload(
+            "hq-666663",
+            claim={"session": f"claude-code:{SID}", "host": host, "live": False},
+        ),
+    })
+    unv = footer(env.run("sessions", "--task", "hq-666661"))
+    assert f"active claim on this host ({host}, unverified: pid view mismatch): claude-code:{SID}" in unv
+    remote = footer(env.run("sessions", "--task", "hq-666662"))
+    assert f"active claim on other-box: claude-code:{SID}" in remote
+    stale = footer(env.run("sessions", "--task", "hq-666663"))
+    assert "active claim" not in stale
+
+
+def test_task_interactive_opens_picker_and_preserves_launch_guards(env):
+    alpha = env.project("alpha")
+    path = claude_session(env.home / ".claude-work", SID, alpha, display="work-target")
+    host = socket.gethostname()
+    stub_tasks(env, {
+        "hq-777771": task_payload(
+            "hq-777771",
+            claim={"session": f"claude-code:{SID}", "host": host, "live": True, "pid": 5150},
+        ),
+    })
+    # Single match under -i still opens picker: empty answer launches nothing.
+    cancelled = env.run("sessions", "--task", "hq-777771", "-i", input="\n")
+    assert cancelled.returncode == 1
+    assert "no session picked" in cancelled.stderr
+    assert f"active claim on this host ({host}, pid 5150)" in cancelled.stdout
+    assert '"tool"' not in cancelled.stdout
+
+    # Confirming launches with work home env and per-home flags.
+    res = env.run("sessions", "--task", "hq-777771", "-i", input="1\n")
+    out = launched(res)
+    assert out["tool"] == "claude"
+    assert out["argv"] == ["--dangerously-skip-permissions", "--resume", SID]
+    assert out["cwd"] == str(alpha)
+    assert out["CLAUDE_CONFIG_DIR"] == str(env.home / ".claude-work")
+
+    # Closed pipe refuses launch.
+    closed = run_closed(env, "sessions", "--task", "hq-777771", "-i", input="1\n")
+    assert closed.returncode == 1 and "nothing launched" in closed.stderr
+
+    # ops-policy route-resume refusal blocks launch.
+    config = env.home / ".config/tasks"
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "records-route.enrolled").write_text("1\n")
+    env.script("ops-policy", f"#!{sys.executable}\nimport sys\nsys.exit('blocked by route-resume')\n")
+    refused = env.run("sessions", "--task", "hq-777771", "-i", input="1\n",
+                      XDG_CONFIG_HOME=str(config.parent))
+    assert refused.returncode == 1 and "blocked by route-resume" in refused.stderr
+    assert '"tool"' not in refused.stdout
+    (config / "records-route.enrolled").unlink()
+
+    # Disappeared transcript during fzf pick refuses launch.
+    env.script("fzf", FZF_STUB.format(python=sys.executable))
+    gone_tx = env.run("sessions", "--task", "hq-777771", "-i", FZF_PICK="1", FZF_DELETE=str(path))
+    assert gone_tx.returncode == 1 and str(path) in gone_tx.stderr
+    assert '"tool"' not in gone_tx.stdout
+
+    # Missing cwd refuses launch.
+    gone_dir = env.root / "gone-cwd"
+    claude_session(env.home / ".claude", SID2, gone_dir, display="gone-dir")
+    stub_tasks(env, {"hq-777772": task_payload("hq-777772", park={"session": f"claude-code:{SID2}", "host": host})})
+    gone_res = env.run("sessions", "--task", "hq-777772", "-i", FZF_PICK="1")
+    assert gone_res.returncode == 1 and str(gone_dir) in gone_res.stderr
+    assert '"tool"' not in gone_res.stdout
+
+
+def test_task_show_error_paths_and_hostile_input(env):
+    # Unknown task id.
+    unknown = env.run("sessions", "--task", "hq-000000")
+    assert unknown.returncode == 1
+    assert "tasks show" in unknown.stderr and "hq-000000" in unknown.stderr
+    assert "Traceback" not in unknown.stderr
+
+    # Flag-like task id is passed after `--`, not parsed as a `tasks show` flag.
+    flag_like = env.run("sessions", "--task=--help")
+    assert flag_like.returncode == 1
+    assert "tasks show --help" in flag_like.stderr and "Traceback" not in flag_like.stderr
+
+    # Empty / whitespace task id fails cleanly.
+    blank = env.run("sessions", "--task", "   ")
+    assert blank.returncode == 1 and "task id" in blank.stderr and "Traceback" not in blank.stderr
+
+    # Missing tasks binary.
+    tasks_bin = env.bin / "tasks"
+    saved = tasks_bin.read_text()
+    tasks_bin.unlink()
+    missing = env.run("sessions", "--task", "hq-111111")
+    assert missing.returncode == 1 and "tasks" in missing.stderr and "PATH" in missing.stderr
+    tasks_bin.write_text(saved)
+    tasks_bin.chmod(0o755)
+
+    # Invalid JSON and unexpected schema shapes.
+    bad_json = env.run("sessions", "--task", "hq-111111", TASKS_STUB_SHOW_RAW="{bad")
+    assert bad_json.returncode == 1 and "tasks show" in bad_json.stderr and "Traceback" not in bad_json.stderr
+
+    for bad_payload in (
+        {"task": []},
+        {"task": {"id": "hq-1"}, "claim": {"session": "", "host": "h", "live": False}},
+        {"task": {"id": "hq-1"}, "claim": {"session": "codex:1", "host": "h", "live": "yes"}},
+        {"task": {"id": "hq-1"}, "claim": "not-a-dict"},
+        {"task": {"id": "hq-1"}, "park": {"session": ""}},
+        {"task": {"id": "hq-1", "notes": "not-a-list"}},
+        {"task": {"id": "hq-1", "notes": [{"harness_session": 123}]}},
+    ):
+        res = env.run("sessions", "--task", "hq-1", TASKS_STUB_SHOW_RAW=json.dumps(bad_payload))
+        assert res.returncode == 1 and "tasks show" in res.stderr and "Traceback" not in res.stderr
+
+    # Non-UTF-8 bytes from `tasks show` fail visibly as a TaskSessionError without a traceback.
+    bad_utf8 = env.run("sessions", "--task", "hq-111111", TASKS_STUB_SHOW_BAD_UTF8="1")
+    assert bad_utf8.returncode == 1
+    assert "tasks show" in bad_utf8.stderr and "Traceback" not in bad_utf8.stderr
+
+    # Control characters in failing `--task` ids or `tasks show` error details are sanitized on stderr.
+    ctrl_id = env.run("sessions", "--task", "hq-\x1b[31mred")
+    assert ctrl_id.returncode == 1
+    assert "\x1b" not in ctrl_id.stderr and "hq-?[31mred" in ctrl_id.stderr
+
+    # Control characters and lone surrogates in task session strings are sanitized in footer.
+    alpha = env.project("alpha")
+    claude_session(env.home / ".claude", SID, alpha, display="clean")
+    hostile = '{"task": {"id": "hq-8", "notes": [{"harness_session": "claude-code:' + SID + '"}]}, ' \
+              '"park": {"session": "bogus:x\\u001b[31m\\udcff", "host": "h\\u0007"}}'
+    sanitized = env.run("sessions", "--task", "hq-8", "--color", "never",
+                        TASKS_STUB_SHOW_RAW=hostile, PYTHONIOENCODING="utf-8")
+    assert sanitized.returncode == 0, sanitized.stderr
+    assert "\x1b" not in sanitized.stdout and "\x07" not in sanitized.stdout
+    assert "bogus:x?[31m?" in footer(sanitized)
 
 

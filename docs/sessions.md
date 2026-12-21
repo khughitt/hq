@@ -36,6 +36,8 @@ session on that host and resume there.
 tools/hq sessions -n 20
 tools/hq sessions --harness codex --home personal --here
 tools/hq sessions --archived
+tools/hq sessions --task grain-68b7d2
+tools/hq sessions --task grain-68b7d2 -i
 tools/hq sessions -i
 ```
 
@@ -76,10 +78,32 @@ whether a run was interactive (`session-metadata-marks-headless` is false), and 
 has no child conversations. Sessions pi wrote elsewhere (`--session-dir`,
 PI_CODING_AGENT_SESSION_DIR or a `sessionDir` setting) are not listed.
 
-Filters include harness, home, current checkout and archived Codex or OpenCode sessions. Missing interactive
+Filters include harness, home, current checkout, a tasks record (`--task <task-id>`), and archived Codex or OpenCode sessions. Missing interactive
 previews and native non-interactive sessions are excluded as the adapters specify;
 this list is not a complete transcript search. The footer reports omitted records,
-absent homes and unresolved cwd locations. Project names/locations resolve through
+absent homes and unresolved cwd locations.
+
+`--task <task-id>` queries `tasks show --no-fetch --json -- <task-id>` and extracts
+referenced sessions in ownership order: `claim.session` (and distinct
+`claim.root_session`), `park.session`, then stamped `notes[].harness_session` (and
+distinct `root_session`) newest-first, deduplicated on first appearance. Known
+harness aliases (such as `claude:` in a park entry) normalize to their canonical
+slug, and a bare untagged `claim.session` infers its harness from matching task
+references or falls back to scanning the selected stores. Each reference is looked
+up across its adapter's declared personal and work homes, and matched resumable
+sessions keep ownership order ahead of recency. Unmatched or non-resumable task
+sessions are reported in the footer by `<slug>:<id>` and reason (adapter exclusion
+reason, `archived; pass --archived` when an archived Codex or OpenCode match exists
+without `--archived`, `unknown harness slug`, `outside --here`, or `absent on this
+host` with `claim.host`/`park.host` when recorded). If zero resumable sessions
+match, the command exits non-zero with those diagnostics. When the task has an
+active `claim.live == true`, the footer surfaces the active claim (naming this host
+and pid or unverified detail, or the remote host). `--task <task-id> -i` always
+opens the picker, even for a single match, so the session's home, cwd, active-claim
+notice, and any unmatched or other-host diagnostics are visible before resuming
+through the same guarded launch path.
+
+Project names/locations resolve through
 one tasks resolve call; missing or invalid resolver output stops the command.
 Color selection is auto/always/never and respects NO_COLOR in auto mode.
 Harness names use HQ palette v1 and missing working directories use its alert

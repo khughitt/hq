@@ -133,4 +133,5 @@ ADAPTER = Adapter(
     resume_argv=resume_argv, short_id=lambda sid: sid[-8:], archive_sources=lambda _home: (),
     episode_env="SESSION_LOGS_OPENCODE", episode_root=lambda user_home: homes(user_home)[0].path,
     prepare_resume=prepare_resume, home_available=home_available, snapshot_sources=snapshot_sources,
+    supports_archived=True,
 )

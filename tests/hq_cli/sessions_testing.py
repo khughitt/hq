@@ -41,8 +41,28 @@ print(json.dumps({{"tool": {tool!r}, "argv": sys.argv[1:], "cwd": os.getcwd(),
 # $TASKS_STUB_STATUS ({"word": "ambiguous" | "invalid"}) gets that status; a prefix in
 # $TASKS_STUB_COLORS ({"prefix": "#rrggbb"}) carries that colour; $TASKS_STUB_FAIL makes
 # the command fail; each call appends its input to $TASKS_STUB_LOG.
+# `tasks show --no-fetch --json -- <id>` returns the JSON payload from $TASKS_STUB_SHOW
+# ({id: payload}), or raw text from $TASKS_STUB_SHOW_RAW, or fails when $TASKS_STUB_SHOW_FAIL
+# is set or the id is not in $TASKS_STUB_SHOW.
 TASKS_STUB = """#!{python}
 import json, os, sys
+if len(sys.argv) == 6 and sys.argv[1:5] == ["show", "--no-fetch", "--json", "--"]:
+    task_id = sys.argv[5]
+    if os.environ.get("TASKS_STUB_SHOW_BAD_UTF8"):
+        sys.stdout.buffer.write(b"\\xff\\xfe")
+        sys.exit(0)
+    if os.environ.get("TASKS_STUB_SHOW_FAIL"):
+        print('{{"error":{{"kind":"unresolvable_id","detail":"cannot resolve ' + task_id + '"}}}}', file=sys.stderr)
+        sys.exit(1)
+    if "TASKS_STUB_SHOW_RAW" in os.environ:
+        sys.stdout.write(os.environ["TASKS_STUB_SHOW_RAW"])
+        sys.exit(0)
+    records = json.loads(os.environ.get("TASKS_STUB_SHOW", "{{}}"))
+    if task_id not in records:
+        print(json.dumps({{"error": {{"kind": "not_found", "detail": f"task {{task_id}} not found"}}}}), file=sys.stderr)
+        sys.exit(1)
+    print(json.dumps(records[task_id]))
+    sys.exit(0)
 if sys.argv[1:] != ["resolve", "--stdin"]:
     sys.exit("unexpected arguments: " + " ".join(sys.argv[1:]))
 if os.environ.get("TASKS_STUB_FAIL"):
@@ -245,6 +265,10 @@ def launched(result: subprocess.CompletedProcess) -> dict:
 
 def projects(env, **roots: Path) -> None:
     env.extra["TASKS_STUB_ROOTS"] = json.dumps({prefix: str(root) for prefix, root in roots.items()})
+
+
+def stub_tasks(env, records: dict[str, dict]) -> None:
+    env.extra["TASKS_STUB_SHOW"] = json.dumps(records)
 
 
 def populate_all(env) -> dict[str, Path]:
