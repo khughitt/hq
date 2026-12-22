@@ -146,6 +146,18 @@ asks again, and the same review writes the old hashes back in both homes. Commit
 restored `[hooks.state]` hashes in `local/` too.
 Restore no trust from a copy: the work file holds other live settings.
 
+### Addressed notices
+
+Since 2026-12-21 the one host with an inbox service runs `relay-serve.service` at v0.15.0 with
+`RELAY_ADDRESSED_ADMISSION=1` and `RELAY_ADDRESSED_NOTICE_ADMISSION=1` in
+`~/.config/relay/serve.env`. Its store holds notices, so roll that service back only to
+v0.13.0 or later: v0.10.0 and v0.11.0 were seen to quarantine notices, and v0.12.0 was not
+tried. To stop new notices without a rollback, set the notice variable to 0 and restart.
+No notice presenter is installed. A recipient sees a notice only through
+`relay addressed list` or `relay addressed watch`.
+
+### Later gates
+
 Real phone-gate acceptance and home-link changes have their own rollout
 gates. Equivalent hosts and profiles using the same
 installer and launcher are covered by one end-to-end check; a distinct service or

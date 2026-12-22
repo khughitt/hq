@@ -152,10 +152,49 @@ description = "A message queued from outside the session, by a command rather th
 [facts.external-wake.harness.codex]
 status = "probed"
 value = true
-version = "0.169.0"
-date = 2026-11-16
-evidence = "hq-9f547b"
-note = "Sandbox: a watcher the controller starts under the default sandbox_mode workspace-write did not survive its sleep (90 s pilot: empty log, no output file, no surviving process; presumably the sandbox reaps the exec call's descendants when it returns), though the same queue command fired from outside the sandbox woke that idle session. The 900 s run used danger-full-access. Isolated interactive TUI session, small default context (about 14k tokens). The controller started a detached watcher (setsid nohup sh -c 'sleep 900; ...; codex queue --thread \"$CODEX_THREAD_ID\" --message ... --resume'), replied WAITING and ended its turn. It made no call for 15 minutes. The queued turn started within about 0.1 s of the queue command (task_started with turn_trigger queue) and its first model output came about 3 s later; the turn took two calls (reading the result file, answering). The first read 13952 of 17873 input tokens from cache: the woken turn's first call carried about 3.9k uncached input tokens in each of the three queue runs (about 4.1k for the whole wake), as the new turn resends turn-start context, where the long-shell-wait answering call carried 187. A failed --resume was not observed (openai/codex#61773 reports one can still exit 0). Waits beyond 15 minutes and idle-thread unloading (thread_unload_delay_secs) were not probed."
+version = "0.179.0"
+date = 2026-12-21
+evidence = "hq-91c6ed files:notice-context-evidence-2.json; hq-9f547b"
+note = "On 0.179.0, with a loopback model: codex queue started a turn in an idle loaded thread, both attached to an app-server (0.2 s after the command in each of two runs) and as codex --no-daemon (about 8 s in each of two), and UserPromptSubmit fired for it with the message as an ordinary user message. A thread no client held (thread_unload_delay_secs 1, TUI closed) kept the message queued for the 3 s watched and ran it, with a second message, once codex queue --resume --remote reached the server; the TUI had supplied the hook-trust flag, so hooks on that route are unobserved. With no server, --resume exited 0 with a warning on stderr and nothing ran, so the exit status is no evidence of delivery. The rest is from 0.169.0. Sandbox: a watcher the controller starts under the default sandbox_mode workspace-write did not survive its sleep (90 s pilot: empty log, no output file, no surviving process; presumably the sandbox reaps the exec call's descendants when it returns), though the same queue command fired from outside the sandbox woke that idle session. The 900 s run used danger-full-access. Isolated interactive TUI session, small default context (about 14k tokens). The controller started a detached watcher (setsid nohup sh -c 'sleep 900; ...; codex queue --thread \"$CODEX_THREAD_ID\" --message ... --resume'), replied WAITING and ended its turn. It made no call for 15 minutes. The queued turn started within about 0.1 s of the queue command (task_started with turn_trigger queue) and its first model output came about 3 s later; the turn took two calls (reading the result file, answering). The first read 13952 of 17873 input tokens from cache: the woken turn's first call carried about 3.9k uncached input tokens in each of the three queue runs (about 4.1k for the whole wake), as the new turn resends turn-start context, where the long-shell-wait answering call carried 187. Waits beyond 15 minutes were not probed."
+
+[facts.busy-turn-delivery]
+type = "set"
+description = "Ways for another process to put a message in front of a busy interactive session's model within the turn that is running, at a request the turn makes anyway."
+probe = "harnesses/probes/notice-context-probe.py"
+
+[facts.busy-turn-delivery.harness.codex]
+status = "probed"
+value = ["turn/steer", "thread/inject_items"]
+version = "0.179.0"
+date = 2026-12-21
+evidence = "hq-91c6ed; files:notice-context-evidence-2.json"
+note = "App-server methods, sent by a second client to the app-server a TUI was attached to with --remote, while the turn was blocked in a write_stdin wait. Both returned within 0.1 s and their text was in the turn's next request. turn/steer text arrives as a user message and fires UserPromptSubmit, so hooks and the model see it as the person's own; thread/inject_items kept the developer role it was given and fired no hook. codex queue waits for the turn to end and starts another. A codex --no-daemon TUI opened no app-server socket (seen once with strace, not in the attached runs), so of the three only codex queue reached it."
+
+[facts.busy-only-send]
+type = "set"
+description = "Ways to send to a busy session that name the turn they are for and, once that turn has ended, refuse without starting a turn or reaching a later one."
+probe = "harnesses/probes/notice-context-probe.py"
+
+[facts.busy-only-send.harness.codex]
+status = "probed"
+value = ["turn/steer"]
+version = "0.179.0"
+date = 2026-12-21
+evidence = "hq-91c6ed; files:notice-context-evidence-2.json"
+note = "turn/steer requires expectedTurnId. Sent for an ended turn it returned an error both while the thread was idle (no active turn to steer) and while a newer turn ran (expected active turn id ... but found ...); no turn started and the text reached no request. thread/inject_items names no turn: sent while idle it succeeded, started nothing, and its text appeared in the next turn. codex queue started a turn. The turn was ended before the send; a send racing the settlement itself was not timed."
+
+[facts.blocked-wait-delivery]
+type = "set"
+description = "Ways to put a message in front of the model while its turn is blocked in a tool call that waits on a running command, before that call returns on its own."
+probe = "harnesses/probes/notice-context-probe.py"
+
+[facts.blocked-wait-delivery.harness.codex]
+status = "probed"
+value = []
+version = "0.179.0"
+date = 2026-12-21
+evidence = "hq-91c6ed; files:notice-context-evidence-2.json"
+note = "Tried turn/steer, thread/inject_items and codex queue about 1 s into an empty write_stdin (yield_time_ms 15000) on a 6 s command. None ended the wait: no request went out until the command exited, 5 to 6 s later, and its output was intact. No hook fired during the wait; PreToolUse fired for the exec_command, and its PostToolUse only when the wait returned. turn/interrupt, which ends the turn, and code mode's wait tool were not tried."
 
 [facts.hook-stop-continue]
 type = "boolean"
@@ -168,6 +207,22 @@ version = "1.5.13"
 date = 2026-11-19
 evidence = "hq-d1dd06; files:agy-1.5.13-hooks.json"
 note = "In an isolated interactive terminal session with a loopback model endpoint, one continue reply at executionNum 0 put its reason in the next model request. The same turn then fired Stop with executionNum 1."
+
+[facts.hook-stop-continue.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.354"
+date = 2026-12-21
+evidence = "hq-a71e96; hq-91c6ed files:notice-context-evidence-2.json"
+note = "Interactive sessions with a loopback model, relay 0.15.0's Stop presenter (relay addressed stop --include-notices). At the initial Stop (stop_hook_active false) the refusal reason was in the next model request, once as a user message and once as a system message; the Stop after that answer carried stop_hook_active true and relay allowed it. It delivered a notice that arrived in a turn's last tool call, and repeated once a mid-turn pointer that was never acknowledged. After a Stop delivery the PreToolUse presenter showed the same pointer again on the next tool call, since the notice was still unacknowledged. Whether a real model acts on the reason was not probed."
+
+[facts.hook-stop-continue.harness.codex]
+status = "probed"
+value = true
+version = "0.179.0"
+date = 2026-12-21
+evidence = "hq-91c6ed; files:notice-context-evidence-2.json"
+note = "Interactive codex --no-daemon session with a loopback model and a fixture hook returning decision block. The reason was in the next model request as a user message, and the Stop after that answer carried stop_hook_active true. relay 0.15.0 has no Codex Stop presenter, so none was tested. Whether a real model acts on the reason was not probed."
 
 [facts.hook-stop-execution-num-resets]
 type = "boolean"
@@ -911,6 +966,27 @@ version = "0.166.0"
 date = 2026-11-01
 evidence = "hq-fe672f"
 note = "run spawn (the specified probe): the exec whose loop spawns three workers failed at once with 'TypeError: tools.spawn_agent is not a function', so it started none; the direct spawn_agent started one worker, seen by one PreToolUse (collaborationspawn_agent) and one SubagentStart. Neither source saw four starts: the four-start criterion was unreachable, because exec cannot spawn on 0.166.0, so whether this answers the fact is the user's ruling. run spawn-direct: four direct spawn_agent calls gave four PreToolUse and four SubagentStart events with four distinct agent_ids. PreToolUse counts spawn attempts, not starts: in run main a denied spawn and its retry gave two spawn PreToolUse records for one SubagentStart, so a PreToolUse count is exact only when denied calls (by this hook or any other guard in the chain) are excluded; SubagentStart counted starts exactly in every run. Every observed spawn is a direct function call."
+
+[facts.hook-tool-context]
+type = "set"
+description = "Tool-boundary hook events whose additionalContext reaches the same turn's next model request, with the tool results unchanged."
+probe = "harnesses/probes/notice-context-probe.py"
+
+[facts.hook-tool-context.harness.claude-code]
+status = "probed"
+value = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PostToolBatch"]
+version = "2.1.354"
+date = 2026-12-21
+evidence = "hq-a71e96; hq-91c6ed files:notice-context-evidence-2.json"
+note = "Interactive sessions with a loopback model that saves each request. Each context arrived as a system message at the end of the request that followed the tool batch, and the tool results in it were unchanged. One turn of three Bash calls (two overlapping, one failing) ran one PostToolBatch hook after the last result, and one PostToolUse or PostToolUseFailure hook per call; no request goes out until the whole batch ends, so the per-call events deliver no sooner and repeat the context once per call. A notice that arrives while a call is running is in time for that batch's PostToolBatch. PreToolUse (tested with relay 0.15.0's notice presenter) runs only when a call starts: a later call of the same batch puts it in the same request as PostToolBatch would, and a notice that arrives after the batch's last call has started waits for the next batch, one model request later. A background subagent's calls fire the same hooks with agent_id set, and their PreToolUse and PostToolBatch context goes to the subagent's next request, not the root's: relay's presenter spent a notice's one mid-turn slot on a subagent, and the root saw the pointer only at its Stop."
+
+[facts.hook-tool-context.harness.codex]
+status = "probed"
+value = ["PreToolUse", "PostToolUse"]
+version = "0.179.0"
+date = 2026-12-21
+evidence = "hq-91c6ed; files:notice-context-evidence-2.json"
+note = "Interactive codex --no-daemon sessions with a loopback model offering direct function tools (not code mode). Each context arrived as a developer message in the request that followed the batch, once per call, beside unchanged results; one turn of three exec_command calls (all started together, one failing) sent no request until all three returned. relay 0.15.0's PreToolUse notice presenter showed its pointer the same way, after that call had run, to the addressed session only: a bystander making the same calls and a resumed process with the same session id saw nothing. Worker threads were not probed."
 
 [facts.hook-posttooluse]
 type = "boolean"
