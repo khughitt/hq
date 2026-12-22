@@ -76,7 +76,7 @@ Consumers retain query grammar/alias policy and confirm identity from evidence.
 
 ### Path facts
 
-Discovery files/aliases and decode `file_start` also carry `path_facts`, null outside
+Discovery files/aliases and reader/index `file_start` carry `path_facts`, null outside
 Claude, agy and Pi; agy alias rows carry null `path_facts`, and alias rows carry no
 `side_inputs` or `copy`. Claude's convention object has `session` (logical filename stem), `agent`
 (one filename `agent-` prefix removed, otherwise null; empty string stays distinct),
@@ -206,7 +206,7 @@ framed; malformed requests, unknown fields and invalid states exit 2 with a stde
 line. Pass the last state to resume: `replaces: {"from_line": N}` replaces line
 objects at or after N, while `replaces: "all"` restarts after an earlier payload
 changed. Always replace the file and session aggregates by key. Incomplete tails
-are provisional and replayed. Stage 1 rereads the whole bounded prefix each time.
+are provisional and replayed. Reader mode rereads the whole bounded prefix.
 Copy marking uses root-list priority followed by logical relative path, independent
 of request file order. Outside-root explicit files have priority zero.
 The checkpoint hashes committed line objects in line/string-key order: sorted-key,
@@ -643,7 +643,7 @@ index events or their original source values.
 
 agy emits one `index_event` per transcript step, with the same object kinds, framing
 and `provenance_defaults` field set as Claude. Fields agy does not record are null and
-declare `native_paths: []` with rule `absent:<reason>` (`not_recorded`,
+declare `native_paths: []` with rule `absent:<reason>` (`not_recorded`, `not_decoded`,
 `no_turn_end_records`, `no_fork_records`, `known_after_call`); the capability view
 lists them under `harnesses.agy.index.absent`. Identity facts from an unresolved
 summary row are null with an event provenance rule `unresolved:<reason>`: unknown,

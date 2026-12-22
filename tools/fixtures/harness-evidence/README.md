@@ -1,7 +1,7 @@
 # Index evidence controls
 
 The ordinary reader catalogue remains in `../session-logs/`. `CATALOGUE.toml`
-contains only implemented index-profile controls; it does not claim reader roles.
+holds `index`, `consumer`, `wake` and relay-exception controls, not reader roles.
 All new controls here are synthetic. An original test's version comment describes
 that case's provenance, not an observed emission or support claim.
 
