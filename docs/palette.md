@@ -30,7 +30,7 @@ orange model.
 ## Looking up an identity
 
 A harness resolves by name or alias. Every other name is uncoloured, including declared
-harnesses with no entry (`opencode`, `pi-durable`).
+harnesses with no entry (`crush`, `opencode`, `pi-durable`).
 
 A raw model id, as a session store records it, resolves in this order:
 
@@ -71,11 +71,9 @@ hash or a guess, since that would claim an identity the palette does not hold.
 
 A consumer keeps a byte-identical copy (Python, Rust and TypeScript all read TOML
 natively) and tests its own reader against every `[[case]]`. It refuses a `version` it
-does not know. ops's `vendored` cannot yet publish a file owned outside ops (ops-3203a4).
-Until it can, adopters copy the file from hq's main branch by hand
-(`git -C <hq> show main:palette.toml > tools/palette.toml`), and a change here is carried
-to each adopter by a task on that adopter. obs-9521de adopts it in the obs dashboard and
-hq-1c7829 in hq's session views.
+does not know. ops's `vendored` publishes only files ops owns, so adopters copy the file
+from hq's main branch by hand (`git -C <hq> show main:palette.toml > tools/palette.toml`),
+and a change here is carried to each adopter by a task on that adopter.
 
 ## Changing the palette
 

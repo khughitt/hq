@@ -68,7 +68,7 @@ The generated global Projects block is checked by lore.
   registries, `harnesses/agy/bin/agy`, and `harnesses/agy/hook`, which heals detached `agy`
   settings files and adapts `SessionStart` notices and `Stop` guards for agy. `harnesses/claude/mods/`
   holds Claude Code function-hook plugins; `harnesses/claude/probes/` the probes behind Claude Code facts,
-  and `harnesses/probes/` those that drive several harnesses (subagent context).
+  and `harnesses/probes/` those that drive several harnesses.
 - `external/ponytail/`: external integration defaults; `defaultMode` stays `"off"`.
   Installed plugin caches remain harness-managed. `local/` is the operator's own repository.
   Reusable cutovers follow [the cutover guide](docs/rename-cutover.md).

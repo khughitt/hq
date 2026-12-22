@@ -218,7 +218,7 @@ JSON text; an expected successful command's output must belong to that call.
 
 The tool's default stores cover Claude Code and Codex. Select agy, pi,
 Crush or OpenCode explicitly with `--harness`. The measured default applies through the
-current trial period. SESSION_LOGS_CLAUDE, SESSION_LOGS_CODEX,
+flow-trial-1 readout (2027-02-16). SESSION_LOGS_CLAUDE, SESSION_LOGS_CODEX,
 SESSION_LOGS_AGY and SESSION_LOGS_PI (pi's `sessions/` directory) select isolated
 roots. A non-empty pi file without a version-3 session header first stops the run;
 an empty file holds no events; a later line that is not an entry counts as
