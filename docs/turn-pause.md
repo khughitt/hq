@@ -22,7 +22,9 @@ History/list accept --since/--until RFC 3339 timestamps with explicit UTC offset
 forming [since, until), -n from 1–1000 (default 50), and --json. Invalid ranges,
 naive timestamps, malformed state or unknown versions fail rather than yielding an
 apparently empty history. Queries read no transcripts and create no state store.
-[Pause records](turn-pause-records.md#public-history-query-envelope) lists the `--json` fields.
+Ended roots are pruned after 30 days or beyond 512 roots, so an older range can be empty
+with no truncation flag. [Pause records](turn-pause-records.md#public-history-query-envelope)
+lists the `--json` fields and the other bounds.
 
 Current defaults are 57,600 active seconds (16 hours), 2,000 root call attempts,
 60 tree spawns and two root compactions. Active/calls/spawns are enforced only
@@ -194,10 +196,11 @@ never authorizes writes or clears a pause. Allowed readers use concrete paths an
 restricted options; wrappers, redirection, glob expansion and compound actions
 are not equivalent to a validated single read.
 
-The protected paths are the pause state directory, turn limits, capabilities snapshot,
-hook wiring and the four `obs` spend files under `XDG_STATE_HOME/obs` (or the home
-`.local/state/obs` fallback): `spend-signals.json`, `spend-baseline.json`,
-`spend-state.json` and `spend.lock`.
+The protected paths are the pause state directory (`XDG_STATE_HOME/hq/pause`, or the home
+`.local/state/hq/pause` fallback), turn limits, capabilities snapshot, hook wiring and the
+four `obs` spend files under `XDG_STATE_HOME/obs` (or the home `.local/state/obs`
+fallback): `spend-signals.json`, `spend-baseline.json`, `spend-state.json` and
+`spend.lock`.
 
 A call that names a protected path without being a validated read is refused, paused
 or not. The refusal names, never repeating a path or host:
