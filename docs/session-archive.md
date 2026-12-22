@@ -99,6 +99,21 @@ in the replica and excluded from promote and prune.
 `session-archive prune` reports; only its explicit --apply form deletes.
 Deletion is a live destructive operation requiring its own approved rollout.
 
+Prune covers three live stores and leaves the other captured ones alone:
+
+| Store | Prune |
+| --- | --- |
+| Personal and work Claude Code homes (`projects/`) | Covered |
+| Personal Codex home (`sessions/`) | Covered, except segmented threads |
+| Personal Codex home (`archived_sessions/`) | Captured only |
+| Work Codex home (`sessions/`) | Captured only |
+| agy transcripts and summaries database, pi sessions | Captured only |
+| Crush and OpenCode databases | Captured only, as versioned snapshots |
+
+A Codex thread stored as several rollouts is reported as `kept:segmented-thread` and never
+deleted: `codex delete` removes the whole thread, while the deletion protocol holds one
+rollout at a time.
+
 1. Require a usable archive, inspected open-file set and, for applied Codex
    pruning, a passing delete probe for the actual installed Codex version.
 2. Discover each deletion unit and require every member to be inactive for more
