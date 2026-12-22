@@ -103,8 +103,8 @@ name v0.5.0 and its subscriber file. Each binding selects its own runtime and su
 built-in task provenance (`TASKS_AGENT`/`TASKS_MODEL`), which replaced ops
 `hooks/claude-provenance`; never wire both. In `local/harnesses/agy/hooks.json`, each relay handler
 sets `"timeout": 60` paired with `--outer-ms 60000`. The `familiar-agy` observer
-has a 2 s timeout. `tools/test_relay_wiring.py`
-holds each file's version. Keep every installation a hook image names.
+times out after 2 s. `local/tests/test_relay_wiring.py` pins the versions.
+Keep every installation a hook image names.
 
 Root retirement assumes one active Codex root per process. TUIs launched with
 `--no-daemon`, as the shell aliases for both Codex homes are, satisfy it. A Codex
@@ -117,8 +117,8 @@ From relay 0.5.0, `relay install` writes a dispatch binding only for a route its
 `--qualification` record proves, and no route is qualified yet. Until one is, hq renders the
 images from its route table: a version move changes only the runtime directory and subscriber file in
 each relay command (plus any route the move adds or retires, named in its task), and
-`tools/test_relay_wiring.py`, `tools/test_relay_subscribers.py` and `tools/test_agy_hooks.py`
-pin the result against the installed runtime. Before merging, complete the
+`local/tests/test_relay_wiring.py`, `tools/test_relay_subscribers.py` and `tools/test_agy_hooks.py`
+test bindings against the installed runtime. Before merging, run the
 reviewed deployment and preflight sequence above on every host. Record the
 prior pairs with the new relay's
 `relay pairs --harness <harness> --target <settings>`, and freeze the rollback: revert the

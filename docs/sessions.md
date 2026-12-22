@@ -268,9 +268,9 @@ Native `abort_reason` remains metadata when text is disabled. Session headers ke
 their existing child flags and add `subagent_basis` for Claude Code (native timed
 sidechain flags, conventional subagent path, or a heuristic negative) and
 `child_basis` for Codex (native parent/thread-source evidence or a heuristic
-negative). SDK and unknown headers gain no child flags. Store-placed files use the
-established root's native reader, including files without a signature; rootless
-explicit files retain signature detection, including SDK captures.
+negative). SDK and unknown headers gain no child flags. Reader mode uses the
+store format for Claude and Codex, rejects agy and Pi stores, and detects
+rootless files (including SDK captures) by signature.
 Headers also publish `recorded_identity`: the first qualifying native identity
 observation with session, physical line, ref, hash, native basis and recognition
 rule, or null. This does not replace the existing session identity. Codex's first
