@@ -3,6 +3,7 @@
 Type: guide; document types 1. Install, upgrade and recover the pinned standalone
 runtime and hook images. See [home links](../home-links.md) for launcher ownership
 and [capabilities](../harness-capabilities.md) for native/adapter/policy boundaries.
+[Hook routes](../hook-routes.md) covers the route table that selects each hook's runtime.
 
 `relay/package.json` selects v0.15.0; `relay/package-lock.json` fixes its commit to
 `80d379575a137c57c7f07df1f085eba249264b9d`. The declared home launcher resolves to
@@ -25,7 +26,9 @@ before an unreachable host can do that only with approval that names it.
 
 On each host, `just relay-subscribers` runs `tools/hook-routes deploy live`.
 It installs each subscriber file named by the live route table and its reconciliation
-file. The active hook base is `~/.config/relay/v0.5.0-<digest-prefix>`. The reconciliation
+file. Each file's base is `~/.config/relay/<runtime>-<digest-prefix>`, where the prefix is
+the first 12 hex digits of the file's SHA-256, so one host holds several at once
+([which runtime each hook uses](#which-runtime-each-hook-uses)). The reconciliation
 base is `~/.config/relay/v0.15.0-<digest-prefix>`, because the standalone v0.15.0 refuses
 the hooks' schema-2 file. Every pin move moves `reconciliation_file` to a file for the
 new runtime, and a rollback reverts both together: the file's runtime must equal the pin,
@@ -98,13 +101,41 @@ undo an upgrade. Keep the store intact and use a release that understands it.
 The standalone pin does not rewrite installed hooks: those use absolute runtime
 paths, and each harness's hook images move under their own approval. Claude Code's
 (`local/harnesses/claude/settings.json`), Codex's (`local/harnesses/codex/hooks.json`,
-`local/harnesses/codex/work/hooks.json`) and Antigravity CLI's (`local/harnesses/agy/hooks.json`) all
-name v0.5.0 and its subscriber file. Each binding selects its own runtime and subscriber file. Claude Code's SessionStart and PostModelSwitch relay routes carry relay's
+`local/harnesses/codex/work/hooks.json`) and Antigravity CLI's (`local/harnesses/agy/hooks.json`)
+name different runtimes, listed below. Claude Code's SessionStart and PostModelSwitch relay routes carry relay's
 built-in task provenance (`TASKS_AGENT`/`TASKS_MODEL`), which replaced ops
 `hooks/claude-provenance`; never wire both. In `local/harnesses/agy/hooks.json`, each relay handler
 sets `"timeout": 60` paired with `--outer-ms 60000`. The `familiar-agy` observer
-times out after 2 s. `local/tests/test_relay_wiring.py` pins the versions.
-Keep every installation a hook image names.
+times out after 2 s.
+
+### Which runtime each hook uses
+
+Each relay line in the route table selects its own runtime and subscriber file. The
+maintainer's live table uses these:
+
+| Hooks | Runtime | Subscriber file |
+| --- | --- | --- |
+| Claude Code, both homes | v0.5.0 | `shared-v0.5.0-retired-guard`; `donor-2-shared` for the personal home's SessionStart and Stop |
+| Claude Code `AskUserQuestion`, personal home | v0.7.0 (`relay ask`) | none |
+| Codex, personal home | v0.13.0 | `codex-v0.13.0` |
+| Codex, work home | v0.13.0 | `codex-work-v0.13.0` |
+| agy relay lines | v0.5.0 | `shared-v0.5.0-retired-guard` |
+| agy owner bridges | v0.6.0 at SessionStart, v0.5.0 at Stop | none |
+| Standalone launcher and reconciliation | v0.15.0 | `reconcile-v0.15.0` |
+
+Read the current selection from the table rather than from a version named in a guide. In
+`local/harnesses/hook-routes.toml`, `[runtimes]` gives each version's script and commit, a
+line's `runtime` and `subscriber_file` name its pair, `[subscriber_files]` gives each file's
+runtime and template, and `reconciliation_file` names the standalone pin's file.
+`tools/hook-routes status` lists the routes and their states, and `deploy live` prints the
+path of each file it installs or finds in place. The example table hq ships has native hooks
+only, so a new operator has no relay runtime to keep for hooks.
+
+Keep every installation and deployed file that a hook image names. Removing one breaks each
+hook that still selects it, whatever the standalone pin is.
+`local/tests/test_relay_wiring.py` pins the live versions.
+
+### Root retirement
 
 Root retirement assumes one active Codex root per process. TUIs launched with
 `--no-daemon`, as the shell aliases for both Codex homes are, satisfy it. A Codex
@@ -113,9 +144,23 @@ sessions hosted there could share its handle and retire each other's rows
 (shared-daemon retirement limitation). Look for a running `codex app-server` before a rollout and after it
 check that no registry row carries a daemon's pid.
 
-From relay 0.5.0, `relay install` writes a dispatch binding only for a route its
-`--qualification` record proves, and no route is qualified yet. Until one is, hq renders the
-images from its route table: a version move changes only the runtime directory and subscriber file in
+### Qualification and hook images
+
+Three things are easy to confuse:
+
+- **Recorded qualification** is the evidence. The schema-2 records in
+  `local/harnesses/qualification/` hold build entries for one relay commit, subscriber
+  digest and platform, and contract blocks for one harness version and session mode. Some
+  Claude Code and Codex routes have such records.
+- **Admission** is a host's answer for its installed versions. `tools/hook-routes check`,
+  `status` and `preflight` ask the standalone relay whether the evidence admits each route
+  in each session mode. A recorded route can still be refused, for example after a harness
+  upgrade, so a record promises no host a passing preflight. See
+  [qualification and host checks](../hook-routes.md#qualification-and-host-checks).
+- **`relay install`** is relay's own installer. From relay 0.5.0 it writes a dispatch binding
+  only for a route its `--qualification` record proves. hq does not use it for its images.
+
+hq renders its hook images from its route table whether or not a route is qualified: a version move changes only the runtime directory and subscriber file in
 each relay command (plus any route the move adds or retires, named in its task), and
 `local/tests/test_relay_wiring.py`, `tools/test_relay_subscribers.py` and `tools/test_agy_hooks.py`
 test bindings against the installed runtime. Before merging, run the
