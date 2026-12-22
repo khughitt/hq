@@ -4,6 +4,9 @@ Type: guide, data model; document types 1. Capability facts use schema 1. This
 covers their validated read interface, integration boundaries and re-probing.
 See [home links](home-links.md), [sessions](sessions.md), the
 [decoder protocol](harness-evidence.md) and [adding a harness](runbooks/adding-a-harness.md).
+The [relay runbook](runbooks/relay-runtime.md) covers runtime installation and hook images,
+and [shell-launched sessions](turn-pause.md#shell-launched-sessions) covers how a launched
+session is linked to its launcher.
 
 ## Three distinct layers
 
@@ -19,13 +22,24 @@ reader, refusal channel, durable runtime or automatic controller wake.
 | agy | Two home/config roots; anchored atomic-save adoption; relay translation; session adapter with store limits |
 | pi | Pinned CLI/RPC runtime and picker extension; native skill discovery |
 | pi-durable | Separate pinned SDK runtime; caller-supplied context and lifecycle |
+| crush | Session picker, transcript snapshots and opt-in episodes; no home or hook wiring |
 | opencode | Configured home surface, session picker, transcript snapshots and opt-in episodes |
 
-Crush is not currently declared in harnesses.toml. Pi CLI and pi-durable are
-separate fact columns: an SDK recovery guarantee never applies to the CLI merely
-because they share a package version. Current session adapters cover Claude,
-Codex, agy and the pi CLI (not pi-durable); parity for other stores is intended
-work. Agy transcripts lack workspace/title/parent metadata and stable call IDs;
+Pi CLI and pi-durable are separate fact columns: an SDK recovery guarantee never
+applies to the CLI merely because they share a package version. Session adapters
+(`tools/harness_stores/`) cover Claude Code, Codex, agy, the pi CLI, Crush and OpenCode;
+pi-durable has none. An adapter does not give every store the same support:
+
+- The [decoder](harness-evidence.md)'s file discovery and index decoding cover Claude Code,
+  Codex, agy and pi files. Crush and OpenCode keep SQLite databases, which hq reads through
+  its protected SQLite reader and archives as versioned snapshots.
+- `session-episodes` reads Claude Code and Codex by default. Every other store needs an
+  explicit `--harness`.
+- The picker's resume routing is qualified for Crush v0.104.0 and OpenCode v2.4.3 only
+  ([sessions](sessions.md)). Whether a resumed session behaves as expected there has not
+  been observed.
+
+Agy transcripts lack workspace/title/parent metadata and stable call IDs;
 summaries and positional pairing are required. Its archive is not a complete
 capture of every private file. A pi session file carries its own cwd, but nothing
 in it marks a headless run, and the pi archive misses spilled bash output.

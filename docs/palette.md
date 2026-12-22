@@ -4,7 +4,8 @@ Type: data model, guide; document types 1. Palette version 1. `palette.toml` at 
 repository root holds the colours the guild's pretty CLI output uses for harnesses,
 model families and status roles. hq owns it because hq declares the harnesses, just as
 tasks owns project colours. `tools/palette` is hq's reader and `tools/test_palette.py`
-is the file's own check.
+is the file's own check. hq's own readers are the [session picker](sessions.md) and
+[plan usage](usage.md).
 
 ## What the file holds
 

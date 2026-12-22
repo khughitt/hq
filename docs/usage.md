@@ -1,7 +1,9 @@
 # Plan usage
 
 Type: guide; document types 1. `hq usage` shows how much of a plan window each harness
-account has used and when that window resets.
+account has used and when that window resets. Its colours come from the
+[palette](palette.md), and its reset times use the
+age ramp of the [session picker](sessions.md).
 
 ```sh
 tools/hq usage                        # personal homes, weekly windows

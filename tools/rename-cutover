@@ -1261,8 +1261,8 @@ def verify_records(meta):
                           "--", path).splitlines()
             if changes:
                 raise Stop(f"verify: {entry['root']} has uncommitted changes under {path}: "
-                           f"{', '.join(line.strip() for line in changes)}; commit them there (the rename with "
-                           f"the line apply printed) so the other host's sync carries them")
+                           f"{', '.join(line.strip() for line in changes)}; commit them there so the other "
+                           f"host's sync carries them")
 
 
 def verify(args):

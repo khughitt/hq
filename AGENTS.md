@@ -43,10 +43,12 @@ regions with `tools/ops-docs check`, and last exports the staged tree once for t
 `tools/harness-facts check` (which also checks `harnesses.toml`) and the staged
 `tools/hook-routes validate` of the example route table ([hook routes](docs/hook-routes.md)).
 The operator's configs, route table and their checks live in `local/`, whose own pre-commit
-checks its staged bytes; `just check-local` checks this host's live state. A record
-commit that the hygiene checks refuse means a finding somewhere in the working tree, not
-in the task record (for an attach commit, its own attached file in the records directory
-can be the finding). A new attachment that carries host values follows the attachment
+checks its staged bytes; `just check-local` checks this host's live state. These checks run
+on commits to this repository only: a refused one names a finding in this working tree or its
+staged files. Task records are commits in the separate records repository, whose own
+pre-commit runs `tasks check --staged` for each project with staged files. A refused record
+commit is therefore fixed in the records directory (`tasks where`), in the record or
+attachment the refusal names. A new attachment that carries host values follows the attachment
 fallback in lore `skills/references/retained-item-records.md`: keep the raw bytes under
 WORK_ROOT and attach a portable derivative. Never widen `.ops-check.toml` for an
 attachment. `just docs` regenerates the identity and family regions.
