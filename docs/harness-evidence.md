@@ -132,9 +132,15 @@ skipped.
 `tools/harness-evidence decode` flushes framed `harness-evidence/1` objects
 through `request_end` before reading the next request. Supply an integer `id`
 and a `files` array. Each entry needs a logical `path` and a nonnegative byte
-bound `size`. An explicit `roots` array replaces the defaults. Each root takes
-`harness` and `path`. The [index profile](#native-index-extraction) also
-requires each file's device and inode.
+bound `size`. Each entry in `roots` names a `harness` and a store `path`.
+The profile determines how the decoder selects a store.
+
+- Reader and consumer modes use the discovery defaults when `roots` is
+  omitted or null. An explicit array replaces those defaults.
+- [Index](#native-index-extraction) uses only the roots you supply. Pass a
+  matching root for each file and include its device and inode.
+- [Meters](#codex-meter-readings) uses only supplied Codex roots and treats
+  unmatched paths as explicit Codex files.
 
 For example, this request reads a synthetic Claude transcript from the checkout.
 The shell supplies the file's byte length. The default reader returns the session
@@ -300,6 +306,16 @@ For harness-specific fields, see [Codex](#codex-usage-and-execution),
 
 The opt-in `extract: "index"` request selects Claude, Codex, agy or Pi native
 evidence through the adapter registered for the declared harness and place.
+For example, a Codex store at `captures/sessions` needs
+`"roots":[{"harness":"codex","path":"captures/sessions"}]` and logical file
+paths under that directory. If several roots match, the deepest one wins.
+
+With ordinary index decoding, an unmatched path uses the explicit Claude
+adapter. This includes every file when `roots` is omitted, null or empty.
+Even a Codex file can then finish with `status:"ok"` under the wrong adapter.
+Check `file_start.harness` before saving results or checkpoint state.
+[Append-only mode](#append-only-checkpoints) refuses unmatched paths.
+
 Codex supplies terminal usage and stateful native execution facts. Include each
 file's `identity: {"device": ..., "inode": ...}`, keep
 `cross_file` and `raw` false, and omit `context`. Pass a saved index `state` whole:
@@ -679,9 +695,10 @@ not absent.
 
 ### Pi CLI/RPC index events
 
-Discovery includes `~/.pi/agent/sessions`. Give `--root pi=PATH` (or a
-`{harness: "pi", path: PATH}` request root) for a different or isolated store.
-Explicit roots replace the defaults. Pi-durable stores and the transcript reader
+Discovery includes `~/.pi/agent/sessions` by default. Supply `--root pi=PATH`
+to replace the discovery defaults. For index and header requests, declare a
+`{harness: "pi", path: PATH}` root even for the default store.
+Pi-durable stores and the transcript reader
 profile are outside this adapter. The Pi header uses only the first physical
 line, which must be complete and contain a v3 session record. It reports the
 recorded session ID, start timestamp and cwd.
