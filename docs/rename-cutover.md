@@ -32,7 +32,8 @@ sandboxes, with one in-tree and one detached project:
   `apply` stopped partway.
 
 With the first blocker worked around in the sandbox, `save` through `retarget --forward` ran
-in the order below for both layouts. The other host's adoption was not rehearsed.
+in the order below for both layouts, but `--forward` had nothing to retarget, so its write
+outside the snapshot was not exercised. Neither was the other host's adoption.
 
 ## Run the cutover
 
@@ -46,15 +47,21 @@ in the order below for both layouts. The other host's adoption was not rehearsed
    project's record edits are committed for you. In an in-tree repository they are left
    uncommitted: review and commit them yourself.
 4. `link`, then `verify`. `verify` refuses uncommitted changes under the prefixes it owns in
-   a records repository; commit those there and run it again.
+   a records repository; commit those there and run it again. Go on only once `verify`
+   passes: rollback ends with the next step.
 5. On each other host, wait until sync has delivered the moved checkout and the committed
    records, then run `tasks rename OLD NEW --adopt` in the new root. No `init` follows.
-6. `retarget --forward`, only after every other host has adopted. Rollback ends at its first
-   write outside the snapshot.
+6. `retarget --forward`, only after every other host has adopted. It prints each project it
+   changed. Commit an in-tree project's record edits yourself, and check that a detached
+   project's were committed (`git status` in the records repository): the command does not
+   report a commit that was deferred or failed, and no later step checks.
 
-Until that write, `rollback` is the way back from any step. It stops at the first check that
-fails and leaves the state for a person. A failed step is not retried blindly: read
-[failure diagnosis](#failure-diagnosis) first.
+`rollback` is the way back from steps 2 to 4. It stops at the first check that fails and
+leaves the state for a person. Do not run it once any other host has adopted: it would
+restore the old names here while that host keeps the new ones. The tool cannot see the
+adoption and refuses only after `retarget --forward` first writes, so a failure from step 5
+on goes to a person. With no other host, rollback ends at that first write. Never retry a
+failed step blindly: read [failure diagnosis](#failure-diagnosis) first.
 
 ## Command contracts
 
@@ -65,7 +72,7 @@ fails and leaves the state for a person. A failed step is not retried blindly: r
 | retarget --repo | Repair references in a named snapshot participant; refuse deferred record commits |
 | link | Apply declared home links from the renamed main checkout |
 | verify | Check names, owner paths, links and absence of an unfinished rename receipt |
-| retarget --forward | Update projects outside the rollback set, after the other hosts adopt; its first write ends rollback |
+| retarget --forward | Update projects outside the rollback set, after the other hosts adopt; the tool refuses rollback after its first write |
 | rollback | Restore only the recorded owned state, stopping at the first failed guard |
 
 Tasks owns alias registration, receipt validation/consumption and record-commit
@@ -98,8 +105,8 @@ Rollback reverses the tasks rename and restores original code/config through the
 saved ownership map. It can recreate empty owned directories and restore captured
 records without touching detached participant code checkouts unnecessarily.
 A guard failure leaves a partial state for inspection; do not report completion
-or run an automatic new apply. After forward retargeting, use a fresh reviewed
-recovery decision rather than claiming the original bounded rollback still applies.
+or run an automatic new apply. After another host adopts or forward retargeting
+writes, use a fresh reviewed recovery decision rather than claiming the original bounded rollback still applies.
 
 ## Failure diagnosis
 
