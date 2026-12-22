@@ -5,7 +5,39 @@ maintainer's route table, how each rolls back, and the tools that qualify a cand
 before a cutover: donor policy equivalence and the quiet-host and addressed Stop
 candidate generators. The route table, its checks and the cutover mechanics are in
 [hook routes](hook-routes.md); runtime installation is in the
-[relay runbook](runbooks/relay-runtime.md).
+[relay runbook](runbooks/relay-runtime.md); the holds the quiet-host candidate serves are
+in [quiet-host holds](quiet-host.md).
+
+## Rolling back a cutover
+
+Roll back by editing the live route table, not by reverting the cutover's merge. Later
+changes build on those merges, the operator tree has its own history, and some of the
+commands the old hooks ran are gone. Each cutover below says what its rollback restores and
+what it cannot. A rollback changes live hooks on every host that shares the tree, so get
+approval first.
+
+1. Run `tools/hook-routes preflight` and keep its findings for comparison. Copy
+   `local/harnesses/hook-routes.toml` aside: it can hold uncommitted edits of its own.
+2. Edit the home's bindings in `local/harnesses/hook-routes.toml` as the cutover's section
+   says, then run `tools/hook-routes validate`.
+3. Run `tools/hook-routes deploy live` on every host that shares the tree. It reads the
+   table, so it works before the render, and the subscriber files must be in place before
+   any hook names them.
+4. Run `tools/hook-routes render`. This rewrites the settings that the home links resolve to,
+   so new sessions use the restored hooks from here on.
+5. Run `tools/hook-routes check`, and `tools/hook-routes preflight` on each host. Accept
+   only findings that step 1 already showed.
+6. Update the operator tests in `local/tests/` that pin the changed wiring, and commit them
+   with the table and the rendered files in `local/`. Review the diff and stage only this
+   change: the tree can hold unrelated picks and edits.
+7. Restart the harness's sessions. Codex needs the stop and re-trust procedure in the
+   [relay runbook](runbooks/relay-runtime.md#qualification-and-hook-images).
+
+If step 3, 4 or 5 fails, put back the table copied in step 1 and render again.
+Deployed subscriber files can stay: each has its own digest-addressed path.
+
+These edits were rehearsed on 2026-12-22 against private copies of the operator tree:
+each rendered, passed `check` and added no preflight finding. None was run in a live session.
 
 ## agy owner bridges
 
@@ -14,9 +46,20 @@ bindings use v0.5.0 and the digest-addressed file shared with Claude Code. Recon
 selects the same subscribers in `reconcile-v0.15.0`, except the OpenCode one, which v0.15.0
 refuses.
 
-To roll back the owner activation (`hq-a83688:agy-owner-activation`), revert its merge
-with `git revert -m 1 <merge>` and restart agy sessions: running sessions cache command
-strings for the retired invocation forms.
+The hooks from before the owner activation (`hq-a83688:agy-owner-activation`) cannot be
+restored: `agy-hook SessionStart` and `Stop` now require `--runtime` with `--delegate` or
+`--guard`, and the ops capture notice they called is retired. The
+[rollback](#rolling-back-a-cutover) removes the bridges instead:
+
+- Delete the SessionStart binding whose command is `agy-hook`. This loses the profile and
+  capture notices, and settings no longer heal at session start.
+- Replace the Stop binding whose command is `agy-hook` with a native line for the
+  `claim-guard` policy that runs ops's `hooks/claim-guard --harness agy`.
+
+Leave the relay lines and the other native lines alone; settings still heal before
+run_command and at Stop. The native claim guard has not been tried in a live agy session, so
+check that it can refuse a Stop before relying on it. Restart agy sessions, because running
+ones cache the old command strings.
 
 ## Claude Code donor cutover
 
@@ -40,9 +83,22 @@ Claude Code home unchanged.
 hq-fe88ef owns the Codex claim guard, the work Claude Code profile line, and the
 placement of `tasks notices` once a later candidate replaces donor-2.
 
-To roll back (`hq-a83688:claude-donor-activation`), revert the merge with
-`git revert -m 1 <merge>` and restart Claude Code sessions. The digest-addressed file
-can stay deployed.
+To [roll back](#rolling-back-a-cutover) (`hq-a83688:claude-donor-activation`), edit the
+personal home's two `donor-2-shared` lines:
+
+- SessionStart: set `subscriber_file = "shared-v0.5.0-retired-guard"`, reduce `policies` to
+  `relay-provenance` and `familiar`, and drop the line's `states`. Before it, add a line
+  for the `claude-profile` policy that runs lore's `hooks/claude-profile`, with a `native`
+  state on that line.
+- Stop: replace it with three bindings in this order: ops's
+  `hooks/claim-guard --harness claude-code` (`claim-guard`),
+  `~/.local/bin/harness-state-refresh` (`harness-state-refresh`), and a `turn-end` relay
+  line on v0.5.0 with `shared-v0.5.0-retired-guard` (`relay-hooks`, `familiar`).
+
+Keep the original matcher and timeouts. The halt, stale-instructions, index-repair and
+capture notices are lost: the ops hooks that printed them were deleted, and the commands
+that replaced them read relay's envelope. `lore hook checkout-rules` and
+`tasks notices --pretty` stay.
 
 ## Codex cutover
 
@@ -69,9 +125,19 @@ added and replayed on hq-b65c94). `familiar` cannot prove ownership in the repla
 full composition rests on live-session evidence. The Codex claim guard and state refresh
 stay native.
 
-To roll back (`hq-2e7bf4:codex-activation`), revert its merge in hq and in `local/` with
-`git revert -m 1 <merge>`, run `just relay-subscribers` and restart Codex sessions. The
-digest-addressed files can stay deployed.
+To [roll back](#rolling-back-a-cutover) (`hq-2e7bf4:codex-activation`), edit both Codex
+homes:
+
+- On all seven relay lines, set `runtime = "v0.5.0"` and
+  `subscriber_file = "shared-v0.5.0-retired-guard"`.
+- On SessionStart, also reduce `policies` to `relay-hooks` and `familiar`, and drop the
+  line's `states`. Before it, add a line for the `claude-profile` policy that runs lore's
+  `hooks/claude-profile`, with a `native` state on that line.
+
+The personal home loses the halt, stale-instructions, index-repair and capture notices, for
+the reason given above for Claude Code. The SessionEnd relay line stays dropped, as the
+user ruled. The standalone pin and `reconciliation_file` do not move. Every changed hook
+needs trusting again in both homes.
 
 ## Claude Code AskUserQuestion route
 
@@ -85,8 +151,10 @@ upgrade until `relay`'s answer-route probes re-prove the new version or the rout
 removed. On a host where `relay-serve.service` is absent or stopped, `relay ask`
 exits 0 with empty output (`SERVE_UNAVAILABLE`) and leaves `AskUserQuestion` native.
 
-To roll back (`ops-764942:claude-ask-activation`), revert the merge with
-`git revert -m 1 <merge>` and restart Claude Code sessions.
+To [roll back](#rolling-back-a-cutover) (`ops-764942:claude-ask-activation`), delete the
+personal home's two bindings with `matcher = "AskUserQuestion"`. Claude Code then shows its
+own question prompt; no native hook replaces them. The same edit clears the `qualification`
+drift that a Claude Code upgrade causes.
 
 ## Donor policy equivalence
 
