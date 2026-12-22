@@ -169,6 +169,14 @@ date = 2026-11-19
 evidence = "hq-d1dd06; files:agy-1.5.13-hooks.json"
 note = "In an isolated interactive terminal session with a loopback model endpoint, one continue reply at executionNum 0 put its reason in the next model request. The same turn then fired Stop with executionNum 1."
 
+[facts.hook-stop-continue.harness.claude-code]
+status = "probed"
+value = true
+version = "2.1.354"
+date = 2026-12-21
+evidence = "hq-a71e96; files:claude-notice-context.json"
+note = "Interactive sessions with a loopback model, relay 0.15.0's Stop presenter (relay addressed stop --include-notices). At the initial Stop (stop_hook_active false) the refusal reason was in the next model request, once as a user message and once as a system message; the Stop after that answer carried stop_hook_active true and relay allowed it. It delivered a notice that arrived in a turn's last tool call, and repeated once a mid-turn pointer that was never acknowledged. Whether a real model acts on the reason was not probed."
+
 [facts.hook-stop-execution-num-resets]
 type = "boolean"
 description = "After a Stop continuation, the next human turn in the same conversation starts its Stop execution counter at zero."
@@ -911,6 +919,19 @@ version = "0.166.0"
 date = 2026-11-01
 evidence = "hq-fe672f"
 note = "run spawn (the specified probe): the exec whose loop spawns three workers failed at once with 'TypeError: tools.spawn_agent is not a function', so it started none; the direct spawn_agent started one worker, seen by one PreToolUse (collaborationspawn_agent) and one SubagentStart. Neither source saw four starts: the four-start criterion was unreachable, because exec cannot spawn on 0.166.0, so whether this answers the fact is the user's ruling. run spawn-direct: four direct spawn_agent calls gave four PreToolUse and four SubagentStart events with four distinct agent_ids. PreToolUse counts spawn attempts, not starts: in run main a denied spawn and its retry gave two spawn PreToolUse records for one SubagentStart, so a PreToolUse count is exact only when denied calls (by this hook or any other guard in the chain) are excluded; SubagentStart counted starts exactly in every run. Every observed spawn is a direct function call."
+
+[facts.hook-tool-context]
+type = "set"
+description = "Tool-boundary hook events whose additionalContext reaches the same turn's next model request, with the tool results unchanged."
+probe = "harnesses/probes/notice-context-probe.py"
+
+[facts.hook-tool-context.harness.claude-code]
+status = "probed"
+value = ["PreToolUse", "PostToolUse", "PostToolUseFailure", "PostToolBatch"]
+version = "2.1.354"
+date = 2026-12-21
+evidence = "hq-a71e96; files:claude-notice-context.json"
+note = "Interactive sessions with a loopback model that saves each request. Each context arrived as a system message at the end of the next request. One turn of three Bash calls (two overlapping, one failing) ran one PostToolBatch hook after the last result, and one PostToolUse or PostToolUseFailure hook per call; no request goes out until the whole batch ends, so the per-call events deliver no sooner and repeat the context once per call. PreToolUse context, from relay 0.15.0's notice presenter, arrives only after that call has run, one model request later than PostToolBatch would show it. A background subagent's calls fire the same hooks with agent_id set, and their context goes to the subagent's next request, not the root's. The same hooks returning nothing left no trace in any request."
 
 [facts.hook-posttooluse]
 type = "boolean"

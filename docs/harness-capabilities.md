@@ -211,6 +211,26 @@ and the launcher root's spawn count can be read from the temporary state. Seed t
 launcher's root there first with one `UserPromptSubmit` call of the same entry
 carrying the launching session's id. Never point this check at the live state.
 
+## Re-probing hook context and notice delivery
+
+`hook-tool-context` and Claude Code's `hook-stop-continue` entry come from one driver.
+It runs real interactive sessions against a scripted loopback model and saves every
+model request, so it shows what the model is sent and when, not how a model acts on it:
+
+```text
+harnesses/probes/notice-context-probe.py run claude-code CASE OUT-DIR
+harnesses/probes/notice-context-probe.py report OUT-DIR
+```
+
+Each run takes a few seconds, uses fresh homes, a private tmux server and a network
+namespace that holds only loopback, and needs no account or key. The cases `batch`,
+`each` and `silent` use fixture hooks. The cases `presenter`, `fallback`, `replaced`
+and `child` also run a disposable relay service with notice admission on; they need
+`RELAY_ENTRY` set to the `bin/relay.js` of the relay version under test. Cases may run
+at the same time in separate output directories. The driver exits nonzero when a
+session does not reach its scripted end, and `errors` in the report must be empty. The
+driver's docstring describes each case. Keep the raw requests out of the repository.
+
 ## Re-probing Crush
 
 HQ's version check reads `crush --version` in the form `crush version vX.Y.Z`.
