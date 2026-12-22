@@ -1,8 +1,9 @@
 # Harness quarters
 
 Type: guide; document types 1. Hq owns harness homes, declared links, settings,
-capability facts and session-state hygiene. Start with [home links](home-links.md),
-[sessions](sessions.md) for operational detail.
+capability facts and session-state hygiene. Start with [home links](home-links.md)
+and [sessions](sessions.md) for operations or the [decoder protocol](harness-evidence.md)
+for programmatic access to transcript files.
 
 ## Responsibilities
 

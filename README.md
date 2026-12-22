@@ -95,11 +95,10 @@ See how much of each account's weekly (or `--time-window 5h`) quota is used, and
 tools/hq usage
 ```
 
-The standalone `tools/harness-evidence` interface discovers and decodes transcript
-evidence, including the opt-in native index profile. Its formats and replay
-contract are documented in [sessions](docs/sessions.md#standalone-transcript-decoder);
-[capabilities](docs/harness-capabilities.md) distinguishes synthetic conformance
-from observed emission.
+Use `tools/harness-evidence` to discover and decode transcript files. The
+[decoder protocol](docs/harness-evidence.md) covers formats, replay and the
+opt-in native index. The [capability guide](docs/harness-capabilities.md#decoder-capability-evidence)
+distinguishes synthetic conformance from observed emission.
 
 Session capture, pruning and optional replica operations use `tools/session-archive`.
 They need the configured archive/backup destinations and the stated readiness
@@ -149,7 +148,8 @@ desktop use and paid capability probes retain their own authorization boundaries
 | Home routing and adoption | [Home links](docs/home-links.md) |
 | Hook wiring and live cutovers | [Hook routes](docs/hook-routes.md), [hook cutovers](docs/hook-cutovers.md) |
 | Operator configs, setup and checks | [Home links](docs/home-links.md#operator-configs-in-local) |
-| Session search and transcript evidence | [Sessions](docs/sessions.md) |
+| Session search, resume and episode extraction | [Sessions](docs/sessions.md) |
+| Transcript discovery, decoding and replay | [Decoder protocol](docs/harness-evidence.md) |
 | Synthetic acceptance cases | [Session-log cases](docs/session-log-cases.md) |
 | Transcript custody and recovery | [Session archive](docs/session-archive.md) |
 | Turn limits and diagnostics | [Turn pause](docs/turn-pause.md) |

@@ -2,8 +2,8 @@
 
 Type: guide, data model; document types 1. Capability facts use schema 1. This
 covers their validated read interface, integration boundaries and re-probing.
-See [home links](home-links.md),
-[sessions](sessions.md) and [adding a harness](runbooks/adding-a-harness.md).
+See [home links](home-links.md), [sessions](sessions.md), the
+[decoder protocol](harness-evidence.md) and [adding a harness](runbooks/adding-a-harness.md).
 
 ## Three distinct layers
 

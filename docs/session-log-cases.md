@@ -1,8 +1,9 @@
 # Session-log fixture cases
 
 Type: guide; document types 1. Replay synthetic SL1–SL11 cases to verify transcript
-readers and evidence interpretation. [Sessions](sessions.md) describes current
-commands; these cases preserve distinctions beyond what the session picker exposes.
+readers and evidence interpretation. [Sessions](sessions.md) covers the picker
+and episode extraction. The [decoder protocol](harness-evidence.md) describes
+the records behind the cases, including evidence the picker omits.
 The detailed case tables are intentionally longer than the general guide limit.
 
 ## Fixtures and replay
