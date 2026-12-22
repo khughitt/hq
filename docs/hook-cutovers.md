@@ -23,24 +23,22 @@ strings for the retired invocation forms.
 The personal Claude Code home's SessionStart and Stop relay lines use the live
 `donor-2-shared` subscriber file. Its template is
 `local/relay/subscribers.donor-2.template.json`. Its expanded bytes match the frozen donor-2
-candidate's `v0.5.0-19b427ac306a/relay/subscribers.json`. The native ops and lore
-SessionStart lines and the native Stop claim guard and state refresh lines are
-gone from that home. Their policies are `relay` states on the two lines and cite
+candidate's `v0.5.0-19b427ac306a/relay/subscribers.json`. The native ops notice and
+capture lines, the lore profile line, and the native Stop claim guard and state refresh
+lines are gone from that home. Their policies are `relay` states on the two lines and cite
 the schema-2 `claude-code.json` record, which admits each session mode on its own.
 At Claude Code 2.1.335 both lines are admitted on decode carried from 2.1.331 (a
 `qualification-carried` finding), and Stop's retry flag was observed at 2.1.335 itself,
-as a fail-closed Stop route requires. A native SessionStart
-line runs `tasks notices --pretty` before the relay line. The ops hook gained that
-notice after donor-2 was frozen, and donor-2 has no subscriber for it. The line
-has a 5 second timeout. Relay's latency support covers only the measured native
-entries, so with this extra line SessionStart latency is unknown by relay's rule.
-The user accepted this limitation on hq-8185d3. Stop is unaffected. Every other Claude
-Code relay line keeps the shared file. The work Claude Code home is unchanged.
+as a fail-closed Stop route requires. Two native SessionStart lines come before the
+relay line, each with a 5 second timeout: `lore hook checkout-rules` and
+`tasks notices --pretty`, which has no donor-2 subscriber. Relay's latency support
+covers only the measured native entries, so SessionStart latency is unknown by relay's
+rule. The user accepted this for the notices line on hq-8185d3. Stop is unaffected.
+Every other Claude Code relay line keeps the shared file. This cutover left the work
+Claude Code home unchanged.
 
-Its remaining donor lines stay `native` and are not delivered. Each `owner` names
-the open task responsible for its later activation. hq-fe88ef owns the Codex claim guard, the
-work Claude Code profile line, and the placement of `tasks notices` once a later
-candidate replaces donor-2.
+hq-fe88ef owns the Codex claim guard, the work Claude Code profile line, and the
+placement of `tasks notices` once a later candidate replaces donor-2.
 
 To roll back (`hq-a83688:claude-donor-activation`), revert the merge with
 `git revert -m 1 <merge>` and restart Claude Code sessions. The digest-addressed file
@@ -64,8 +62,7 @@ its Stop `privateFields` against the harnesses it selects. The SessionStart noti
 policies (`claude-sessionstart`, `claude-profile`, `capture-notice`) are `relay` states
 citing `codex.json` from relay v0.14.0 (`c78a6451bf8f559a466dbed8934e5c244491edb1`),
 which carries both v0.13.0 Codex build entries (relay `166347d9`, personal `334812c5...`
-and work `8f762e62...`, linux; activation `hq-2e7bf4:codex-activation`, restored from the
-temporary 2026-12-13 existing-state grant by hq-b186a6). Policy equivalence passed for
+and work `8f762e62...`, linux; activation `hq-2e7bf4:codex-activation`). Policy equivalence passed for
 the capture, halt, index, profile and stale notices at Codex 0.168.0 and 0.177.4,
 interactive and non-interactive (capture, index, profile and stale on hq-2e7bf4; halt
 added and replayed on hq-b65c94). `familiar` cannot prove ownership in the replay, so
@@ -80,7 +77,7 @@ digest-addressed files can stay deployed.
 
 The personal Claude Code home's `AskUserQuestion` `PreToolUse` (`handback = true`,
 86400 s timeout) and `PostToolUse` (10 s timeout) lines run `relay ask` from the
-`v0.7.0` runtime, the standalone pin's predecessor. Their `claude-ask` `ask` state
+`v0.7.0` runtime. Their `claude-ask` `ask` state
 cites the exact probed Claude Code version in `evidence` (`<source>@<version>`). Static
 `check` validates the `@<version>` citation portably; `status` and `preflight` compare it against the
 installed `claude` version and report `qualification` drift after a Claude Code

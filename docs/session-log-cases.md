@@ -56,10 +56,10 @@ hide from git.
 
 `turns/` is a third home, with `.claude/projects` and `.codex/sessions` only. Its records
 use the record shapes of Claude Code 2.1.304 and Codex CLI 0.164.0, with synthetic
-values. These versioned fixtures do not claim to describe every later native schema. That covers the `system` `local_command`, `stop_hook_summary`, `turn_duration` and
+values, including the `system` `local_command`, `stop_hook_summary`, `turn_duration` and
 `scheduled_task_fire` records and the `queued_command` and `hook_blocking_error`
-attachments. Every `turn_duration` follows a `stop_hook_summary` with empty `hookErrors`,
-as in live files, except `CM:59`: live files write none between a `<synthetic>` message
+attachments. They do not claim to describe every later native schema. Every
+`turn_duration` follows a `stop_hook_summary` with empty `hookErrors`, as in live files, except `CM:59`: live files write none between a `<synthetic>` message
 and its `turn_duration`. Codex `ordinal`s count from 0, as live ones do. TD is the output
 of the real `tasks` CLI (`tasks 0.4.0`) over a scratch registry holding a `zz` project,
 with the task's id and times then set to the fixture's. Its field paths are therefore the
@@ -81,9 +81,9 @@ under test. For `degraded/`, also `chmod 000` CU in the copy, because git cannot
 unreadable file. In shell:
 
     scratch=$(mktemp -d)
-    cp -r tools/fixtures/session-logs/home tools/fixtures/session-logs/degraded "$scratch"/
+    cp -r tools/fixtures/session-logs/{home,degraded,turns} "$scratch"/
     chmod 000 "$scratch"/degraded/.claude-work/projects/-w-delta/*.jsonl
-    HOME="$scratch"/home <reader> …      # SL1–SL8; SL10 uses "$scratch"/degraded
+    HOME="$scratch"/home <reader> …      # SL1–SL8; SL10 uses "$scratch"/degraded, SL11 "$scratch"/turns
 
 `materialize()` in `tools/test_session_log_cases.py` does the same in Python. That module
 also proves every expected fact and negative below from the fixture bytes alone, with
@@ -201,7 +201,7 @@ For the Claude child AG, which model ran it?
 - XC has one `session_meta`, as an unforked child does.
 
 **Fork control.** SL11's existing XK fixture carries a second `session_meta` with the
-parent's id, plus copied parent history . A reader that takes the last or every
+parent's id, plus copied parent history. A reader that takes the last or every
 `session_meta` gives it its parent's identity. Its missing-parent and copy-boundary
 limits remain stated in SL11; no duplicate fork fixture is needed here.
 
@@ -314,7 +314,7 @@ before it was queued.
 - `turn_attribution.parent_turn_id` at `XC:2` is a turn pointer, not a session link.
 - XP's `session_meta` has no `parent_thread_id`: it is a root.
 
-A parent pointer printed in a tool output is likewise text, not a recorded link .
+A parent pointer printed in a tool output is likewise text, not a recorded link.
 
 ### SL9 — SDK dispatch links
 
@@ -434,9 +434,8 @@ in the forks it checked whose parent was present, the key named the record just 
 the fork's first own `task_started`. That makes it a native copy boundary, which the conservative absent-parent copy rule does not use. The value here says the whole file is copied history. A reader that
 follows the conservative rule and one that honours the key agree that `XK:6` is never XK's final.
 They differ on the copy label: a reader that honours the key would label `XK:3`–`XK:7`
-`fork_history` instead of `copy: ambiguous`. This case follows that conservative copy rule. Whether the
-reader honours the key is open with the obs implementation task. Older forks mostly lack
-the key: none from 0.110 to 0.139 and about 40% from 0.140 to 0.149 carry it.
+`fork_history` instead of `copy: ambiguous`. This case follows that conservative copy rule, and the
+reader does not use the key. Older forks mostly lack the key: none from 0.110 to 0.139 and about 40% from 0.140 to 0.149 carry it.
 
 **Hard negatives.**
 - `XE:35` is a `final_answer` message but not `te6`'s final: the turn has no
