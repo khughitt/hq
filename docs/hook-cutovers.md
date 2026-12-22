@@ -16,22 +16,27 @@ commands the old hooks ran are gone. Each cutover below says what its rollback r
 what it cannot. A rollback changes live hooks on every host that shares the tree, so get
 approval first.
 
-1. Run `tools/hook-routes preflight` and keep its findings for comparison. Copy
-   `local/harnesses/hook-routes.toml` aside: it can hold uncommitted edits of its own.
+1. Run `tools/hook-routes preflight` on every host that shares the tree and keep each
+   host's findings for comparison. Copy `local/harnesses/hook-routes.toml` aside: it can
+   hold uncommitted edits of its own.
 2. Edit the home's bindings in `local/harnesses/hook-routes.toml` as the cutover's section
    says, then run `tools/hook-routes validate`.
-3. Run `tools/hook-routes deploy live` on every host that shares the tree. It reads the
+3. Run `tools/hook-routes deploy live` on each of those hosts. It reads the
    table, so it works before the render, and the subscriber files must be in place before
    any hook names them.
-4. Run `tools/hook-routes render`. This rewrites the settings that the home links resolve to,
-   so new sessions use the restored hooks from here on.
+4. For a Codex rollback, first stop Codex on every one of those hosts, as the
+   [relay runbook](runbooks/relay-runtime.md#qualification-and-hook-images) describes, and
+   keep it stopped until step 7. Then run `tools/hook-routes render`. This rewrites the
+   settings that the home links resolve to, so new Claude Code and agy sessions use the
+   restored hooks from here on.
 5. Run `tools/hook-routes check`, and `tools/hook-routes preflight` on each host. Accept
-   only findings that step 1 already showed.
+   only findings that step 1 already showed there. Compare them without the bracketed
+   binding number, which shifts when a binding is added or removed.
 6. Update the operator tests in `local/tests/` that pin the changed wiring, and commit them
    with the table and the rendered files in `local/`. Review the diff and stage only this
    change: the tree can hold unrelated picks and edits.
-7. Restart the harness's sessions. Codex needs the stop and re-trust procedure in the
-   [relay runbook](runbooks/relay-runtime.md#qualification-and-hook-images).
+7. Restart the harness's sessions. For Codex, review and trust each changed hook in both
+   homes and commit the new hashes, as the same runbook section describes.
 
 If step 3, 4 or 5 fails, put back the table copied in step 1 and render again.
 Deployed subscriber files can stay: each has its own digest-addressed path.

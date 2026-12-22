@@ -150,24 +150,29 @@ Three things are easy to confuse:
 
 - **Recorded qualification** is the evidence. The schema-2 records in
   `local/harnesses/qualification/` hold build entries for one relay commit, subscriber
-  digest and platform, and contract blocks for one harness version and session mode. Some
-  Claude Code and Codex routes have such records.
-- **Admission** is a host's answer for its installed versions. `tools/hook-routes check`,
-  `status` and `preflight` ask the standalone relay whether the evidence admits each route
-  in each session mode. A recorded route can still be refused, for example after a harness
+  digest and platform, and contract blocks for one harness version and session mode. The
+  shared observations file beside each record and the host's own contract store add to it.
+  Some Claude Code and Codex routes have such records.
+- **Admission** is the standalone relay's answer on whether that evidence admits each route
+  in each session mode. `tools/hook-routes preflight` and the default `status` ask it about
+  the harness versions installed on this host. `check` does not look at installed versions:
+  it asks about the newest version that has evidence, so a passing `check` says nothing
+  about this host. A recorded route can still be refused, for example after a harness
   upgrade, so a record promises no host a passing preflight. See
   [qualification and host checks](../hook-routes.md#qualification-and-host-checks).
 - **`relay install`** is relay's own installer. From relay 0.5.0 it writes a dispatch binding
   only for a route its `--qualification` record proves. hq does not use it for its images.
 
-hq renders its hook images from its route table whether or not a route is qualified: a version move changes only the runtime directory and subscriber file in
-each relay command (plus any route the move adds or retires, named in its task), and
+hq renders its hook images from its route table whether or not a route is qualified: a
+version move changes only the runtime directory and subscriber file in each relay command (plus any route the move adds or retires, named in its task), and
 `local/tests/test_relay_wiring.py`, `tools/test_relay_subscribers.py` and `tools/test_agy_hooks.py`
 test bindings against the installed runtime. Before merging, run the
 reviewed deployment and preflight sequence above on every host. Record the
 prior pairs with the new relay's
-`relay pairs --harness <harness> --target <settings>`, and freeze the rollback: revert the
-image commit, which restores the prior runtime and subscriber paths, both still in place.
+`relay pairs --harness <harness> --target <settings>`, and freeze the rollback: the
+table edit that restores those pairs, following
+[rolling back a cutover](../hook-cutovers.md#rolling-back-a-cutover). The prior runtime and
+subscriber files must both still be in place.
 
 Land the images with no Codex process running. Close every session, run
 `codex app-server daemon stop` for the personal home (`CODEX_HOME` unset) and
@@ -181,14 +186,13 @@ Codex then asks to re-trust each changed hook. Review it in each home from a
 `--dangerously-bypass-hook-trust`): `codex --no-daemon` for the personal home
 (`CODEX_HOME` unset), `cow` for the work home. Codex writes its own trust and nobody
 edits trust hashes. The new `[hooks.state]` hashes land in `local/harnesses/codex/config.toml`
-and `local/harnesses/codex/work/config.toml`; commit them in `local/` after the review. A rollback stops Codex the same way
-and reverts the images commit (or runs `git revert -m 1 <merge>`, noting that a
-whole-merge revert also reverts any runbook and task-record changes in the merge),
-which returns the images to their previous runtime and subscriber file. The CLI pin and
-`reconciliation_file` move in their own commit and stay where they are, and the restored
-hook bindings select their previous subscriber files; Codex then
-asks again, and the same review writes the old hashes back in both homes. Commit the
-restored `[hooks.state]` hashes in `local/` too.
+and `local/harnesses/codex/work/config.toml`; commit them in `local/` after the review.
+
+A rollback of the images edits the route table as in
+[rolling back a cutover](../hook-cutovers.md#rolling-back-a-cutover), with Codex stopped the
+same way before the render. The CLI pin and `reconciliation_file` stay where they are.
+Codex then asks again, and the same review writes the restored definitions' hashes in both
+homes. Commit those `[hooks.state]` hashes in `local/` too.
 Restore no trust from a copy: the work file holds other live settings.
 
 ### Addressed notices
