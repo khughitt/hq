@@ -6,9 +6,9 @@ the hook that repository installs with `git config core.hooksPath .githooks`. It
 directory whose index holds files but no `tasks/.config.toml`.
 
 `tools/test_rename_cutover.py` installs a copy of it in each sandbox's records
-repository (through `core.hooksPath`), so every record commit a test makes, whether
-tasks makes it or a test runs the commit `rename-cutover apply` prints, meets the
-refusal the live repository makes. Tests never read the live file: they share no state
+repository (through `core.hooksPath`), so every record commit a test makes meets the
+refusal the live repository makes. `rename-cutover apply` commits the rename and a detached
+project's new checkout path itself, so those commits meet it too. Tests never read the live file: they share no state
 with the host.
 
 Whoever changes the records repository's hook copies it here again, with its mode

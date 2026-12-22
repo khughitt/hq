@@ -18,16 +18,54 @@ records ownership/cleanliness, host resource state and an approved recovery wind
 before apply. A missing tasks checkout/registry or ambiguous records layout stops
 rather than falling back to code-root records.
 
-## Command sequence
+## Current blockers
+
+Do not start a live cutover until both are fixed. Observed 2026-12-22 in disposable
+sandboxes, with one in-tree and one detached project:
+
+- `tasks rename` writes `format: "3"` into the renamed records, which tasks then refuses
+  (tasks-66e63b). An in-tree cutover stops at `retarget` and again at `verify`; a detached
+  one stops inside `apply`, when the rename commit is refused.
+- `rollback` refuses once `apply` has completed, with `guard: … changed outside <old>/<new>:
+  timing/record-writes.jsonl`. tasks appends to that log on every record write, and the
+  guard reads it as someone else's change (hq-e4fb7a). The same refusal can stop a rollback after
+  `apply` stopped partway.
+
+With the first blocker worked around in the sandbox, `save` through `retarget --forward` ran
+in the order below for both layouts. The other host's adoption was not rehearsed.
+
+## Run the cutover
+
+1. `save`, from the checkout being renamed, with `--snapshot` on task-owned persistent
+   storage and one `--repo` for each repository to retarget. It copies the tool into the
+   snapshot. Run every later command as `<snapshot>/rename-cutover <command> --snapshot
+   <snapshot>`, because `apply` moves the checkout.
+2. `apply`. It commits the rename through the tasks receipt, moves the checkout, and commits
+   a detached project's new checkout path. There is no commit for you to make here.
+3. `retarget --repo <repository>`, once for each `--repo` given to `save`. A detached
+   project's record edits are committed for you. In an in-tree repository they are left
+   uncommitted: review and commit them yourself.
+4. `link`, then `verify`. `verify` refuses uncommitted changes under the prefixes it owns in
+   a records repository; commit those there and run it again.
+5. On each other host, wait until sync has delivered the moved checkout and the committed
+   records, then run `tasks rename OLD NEW --adopt` in the new root. No `init` follows.
+6. `retarget --forward`, only after every other host has adopted. Rollback ends at its first
+   write outside the snapshot.
+
+Until that write, `rollback` is the way back from any step. It stops at the first check that
+fails and leaves the state for a person. A failed step is not retried blindly: read
+[failure diagnosis](#failure-diagnosis) first.
+
+## Command contracts
 
 | Command | Contract |
 | --- | --- |
 | save | Snapshot original code/records state, live unfiltered configuration, private selections and required ownership metadata; refuse existing conflicting rename receipt |
 | apply | Run tasks rename, commit through its receipt before moving the checkout, then move/repoint storage and commit detached config relocation |
 | retarget --repo | Repair references in a named snapshot participant; refuse deferred record commits |
-| retarget --forward | Update projects outside the rollback set; ends the bounded rollback window |
 | link | Apply declared home links from the renamed main checkout |
 | verify | Check names, owner paths, links and absence of an unfinished rename receipt |
+| retarget --forward | Update projects outside the rollback set, after the other hosts adopt; its first write ends rollback |
 | rollback | Restore only the recorded owned state, stopping at the first failed guard |
 
 Tasks owns alias registration, receipt validation/consumption and record-commit
@@ -37,9 +75,7 @@ config commit failure stops after moving/repointing, preserving the recoverable
 state and printing the actual failed boundary. Successful command warnings remain
 visible; malformed JSON/warnings output is a failure to establish completion.
 
-The other host adopts only after sync has delivered the renamed checkout and
-committed records: use tasks rename OLD NEW --adopt in the new checkout. Do not
-substitute an init call for adoption. Host-local storage links need their own
+Do not substitute an init call for adoption on another host. Host-local storage links need their own
 registered route and actual target; inspect the packet instead of assuming every
 host has the same physical path.
 
