@@ -65,8 +65,9 @@ while True:
 VALIDATOR = '''
 import { readFileSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-const [holdPath, repliesPath] = process.argv.slice(2);
-const { holdFields, holdExemption, validObservation, validCoverage } = await import(holdPath);
+const [tree, repliesPath] = process.argv.slice(2);
+const { holdFields } = await import(`${tree}/src/interaction/shape.js`);
+const { holdExemption, validObservation, validCoverage } = await import(`${tree}/src/interaction/hold.js`);
 let ok = 0, bad = 0;
 for (const line of readFileSync(repliesPath, 'utf8').split('\\n').filter(Boolean)) {
   const { request, reply, exemption } = JSON.parse(line);
@@ -269,7 +270,7 @@ def validate(box: SmokeHarness, coverage: str, replies: str) -> None:
         reply = verifier.answer(request, paths, box.env, int(time.time() * 1000))
         f.write(json.dumps({'request': request, 'reply': reply}) + '\n')
         f.write(json.dumps({'exemption': exemption}) + '\n')
-    out = subprocess.run(['node', '--input-type=module', '-', f'{box.tree}/src/interaction/hold.js', combined],
+    out = subprocess.run(['node', '--input-type=module', '-', box.tree, combined],
                          input=VALIDATOR, capture_output=True, text=True, timeout=60)
     box.check("recorded verifier replies pass Relay's validators", out.returncode == 0, out.stdout + out.stderr)
     print(out.stdout.strip().splitlines()[-1] if out.stdout.strip() else out.stderr, flush=True)

@@ -76,7 +76,7 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 const [tree, exchange, dirsJson, deadlineText] = process.argv.slice(2);
-const { validBroadcastObservation } = await import(`${tree}/src/interaction/hold.js`);
+const { validBroadcastObservation } = await import(`${tree}/src/interaction/broadcast.js`);
 const { applyObservation } = await import(`${tree}/src/serve/broadcast/evidence.js`);
 const cases = Object.fromEntries(JSON.parse(readFileSync(exchange, 'utf8')).cases.map(c => [c.case, c]));
 const dirs = JSON.parse(dirsJson), deadline = Number(deadlineText);
