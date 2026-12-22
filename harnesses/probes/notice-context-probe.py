@@ -16,7 +16,6 @@ Fixture-hook cases (one turn of three concurrent tool calls, one of which fails)
   pre        PreToolUse returns additionalContext for each call (codex)
   each       PostToolUse and PostToolUseFailure return additionalContext for each call
   stop       the initial Stop refuses with a reason (codex)
-  silent     the same hooks run and return nothing (the negative control)
 Relay cases (a disposable relay service and state directory; RELAY_ENTRY names relay.js):
   presenter  a sender's notice arrives while the recipient's tool runs; the PreToolUse
              presenter shows its pointer at the next call, and the recipient reads and
@@ -60,8 +59,8 @@ import time
 import uuid
 
 SELF = pathlib.Path(__file__).resolve()
-FIXTURE_CASES = {"claude-code": {"batch": ["PostToolBatch"], "each": ["PostToolUse", "PostToolUseFailure"], "silent": []},
-                 "codex": {"pre": ["PreToolUse"], "each": ["PostToolUse"], "stop": ["Stop"], "silent": []}}
+FIXTURE_CASES = {"claude-code": {"batch": ["PostToolBatch"], "each": ["PostToolUse", "PostToolUseFailure"]},
+                 "codex": {"pre": ["PreToolUse"], "each": ["PostToolUse"], "stop": ["Stop"]}}
 RELAY_CASES = {"claude-code": ("presenter", "replaced", "fallback", "child"), "codex": ("presenter", "replaced")}
 MESSAGE_CASES = {"claude-code": (), "codex": ("wait-steer", "wait-inject", "wait-queue", "wait-queue-embedded", "settled",
                                               "idle-queue", "idle-queue-embedded", "unloaded")}
@@ -152,6 +151,13 @@ def first_seen(requests, needle):
         if where:
             return {"request": request["n"], "t": request["t"], "places": where}
     return None
+
+
+def newly_shown(requests, needle):
+    """The numbers of the requests that hold NEEDLE in more places than the one before:
+    every later request repeats the history, so holding it alone shows no new delivery."""
+    counts = [0, *(len(places(request["body"], needle)) for request in requests)]
+    return [request["n"] for request, before, now in zip(requests, counts, counts[1:]) if now > before]
 
 
 def read_lines(path):
@@ -443,14 +449,23 @@ show_tooltips = false
         (self.out / "marks" / name).touch()
 
     def close(self):
+        """Stop everything this run started. Returns the errors met, so that a session slow
+        to exit costs neither the captures nor the rest of the cleanup."""
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # a second TERM must not cut the cleanup short
-        pids = self.tmux("list-panes", "-a", "-F", "#{pane_pid}").stdout.split()
+        pids, errors = [int(pid) for pid in self.tmux("list-panes", "-a", "-F", "#{pane_pid}").stdout.split()], []
+        alive = lambda: [pid for pid in pids if pathlib.Path("/proc", str(pid)).exists()]
         try:
             for name in self.tmux("list-sessions", "-F", "#{session_name}").stdout.split():
                 (self.out / f"pane-{name}.txt").write_text(self.pane(name))
             self.tmux("kill-server")
             # A closing session still runs its SessionEnd hook, which writes the relay state directory.
-            wait_for("the sessions to exit", lambda: not any(pathlib.Path("/proc", pid).exists() for pid in pids), limit=10)
+            try:
+                wait_for("the sessions to exit", lambda: not alive(), limit=10)
+            except RuntimeError as error:
+                errors.append(f"{error}; killed {alive()}")
+                for pid in alive():
+                    os.killpg(pid, signal.SIGKILL)  # a pane's process leads its own group
+                wait_for("the killed sessions to go", lambda: not alive(), limit=5)
         finally:
             for process in [*self.servers, *([self.service] if self.service else [])]:
                 process.terminate()
@@ -458,8 +473,14 @@ show_tooltips = false
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:
                     process.kill()
+                    process.wait()
+            # A killed app-server leaves its socket and lock in Codex's shared directory; ours is a link to it.
+            for link in self.short.glob("*.sock"):
+                for path in (os.path.realpath(link), f"{os.path.realpath(link)}.lock"):
+                    pathlib.Path(path).unlink(missing_ok=True)
             self.stub.server.shutdown()
             shutil.rmtree(self.short)
+        return errors
 
 
 class AppServer:
@@ -809,7 +830,7 @@ def report(out):
     result["tool_results"] = {name: tool_results(rows[-1]["body"]) for name, rows in requests.items() if rows}
     notices = out / "notices.json"
     result["notices"] = [{"label": row["label"], "id": row["id"], "submitted": clock(row["submitted"]),
-                          "pointer_requests": {name: [r["n"] for r in rows if places(r["body"], row["id"])] for name, rows in requests.items()},
+                          "pointer_shown": {name: newly_shown(rows, f"{row['id']} from") for name, rows in requests.items()},
                           "pointer_first": {name: seen(name, f"{row['id']} from") for name in requests},
                           "status": row["status"]}
                          for row in (json.loads(notices.read_text()) if notices.exists() else [])]
@@ -858,8 +879,8 @@ def run(harness, case, out):
     except RuntimeError as error:
         failure = str(error)
     finally:
-        lab.close()
-    problems = [failure] if failure else lab.check()
+        slow = lab.close()
+    problems = [*([failure] if failure else lab.check()), *slow]
     relay = json.loads((lab.entry.parent.parent / "package.json").read_text())["version"] if lab.service else None
     (out / "run.json").write_text(json.dumps({"harness": harness, "case": case, "version": version, "relay": relay, "started": started,
         "seconds": round(time.time() - started, 1), "errors": [*lab.stub.errors, *problems]}, indent=2) + "\n")

@@ -60,6 +60,12 @@ def test_first_seen_returns_the_earliest_request_or_none(probe):
     assert probe.first_seen(requests, "ABSENT") is None
 
 
+def test_newly_shown_ignores_history_and_counts_a_repeat(probe):
+    held = {"role": "system", "content": [{"type": "text", "text": "NONCE"}]}
+    requests = [{"n": n, "body": {"messages": [{"role": "user", "content": "go"}, *[held] * count]}} for n, count in enumerate((0, 1, 1, 2), 1)]
+    assert probe.newly_shown(requests, "NONCE") == [2, 4]
+
+
 def test_only_an_opening_message_marks_a_child_request(probe):
     marked = {"role": "user", "content": [{"type": "text", "text": f"{probe.CHILD_MARK}: go"}]}
     assert probe.from_child({"messages": [{"role": "user", "content": "context"}, marked]})
