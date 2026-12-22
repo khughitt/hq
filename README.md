@@ -153,6 +153,7 @@ desktop use and paid capability probes retain their own authorization boundaries
 | Synthetic acceptance cases | [Session-log cases](docs/session-log-cases.md) |
 | Transcript custody and recovery | [Session archive](docs/session-archive.md) |
 | Turn limits and diagnostics | [Turn pause](docs/turn-pause.md) |
+| Pause history and state fields | [Pause records](docs/turn-pause-records.md) |
 | Plan quota and reset times | [Plan usage](docs/usage.md) |
 | Shared output colours | [Palette](docs/palette.md) |
 | Observations and re-probing | [Harness capabilities](docs/harness-capabilities.md) |

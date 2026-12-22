@@ -1,9 +1,9 @@
 # Turn accounting and pause diagnostics
 
-Type: guide, data model; document types 1. The public history envelope and durable
-root records use version 1; the reader/converter also handles the original version-0
-active-state form. This describes current code, not every host's activation state.
-See [capabilities](harness-capabilities.md) for hook coverage and
+Type: guide; document types 1. This covers turn limits and budgets, shell-launched
+sessions, spend signals, refusals and replay. It describes current code, not every
+host's activation state. See [pause records](turn-pause-records.md) for the history and
+state fields, [capabilities](harness-capabilities.md) for hook coverage and
 [test execution](test-execution.md) for the verification route. Quiet-host holds keep
 separate state, and their release never resets a pause ([quiet-host holds](quiet-host.md)).
 
@@ -18,6 +18,11 @@ hq pause list [--session ROOT] [--harness claude-code|codex]
 
 History and list show coverage, records and diagnostics in separate sections.
 The text wraps at the available width and uses 100 columns when it is unknown.
+History/list accept --since/--until RFC 3339 timestamps with explicit UTC offsets,
+forming [since, until), -n from 1–1000 (default 50), and --json. Invalid ranges,
+naive timestamps, malformed state or unknown versions fail rather than yielding an
+apparently empty history. Queries read no transcripts and create no state store.
+[Pause records](turn-pause-records.md#public-history-query-envelope) lists the `--json` fields.
 
 Current defaults are 57,600 active seconds (16 hours), 2,000 root call attempts,
 60 tree spawns and two root compactions. Active/calls/spawns are enforced only
@@ -41,6 +46,12 @@ unnamed counts; explicit counts override that scaling. Preserve exact prompt
 syntax and unknown counters; do not edit state/limits or start another controller
 to avoid a crossed limit. Actual policy decisions belong to the governing global
 instructions, not to inference from a warning message.
+
+Late tool calls on an ended root are refused, except the
+[bookkeeping class](#diagnosis-and-protected-reads) (so a wrong refusal can be reported).
+A session resumed in a second process has one root in both, sharing its turn,
+counters and any pause. The root keeps the live processes with a genuine prompt in
+it, and one's SessionEnd ends the root only when no other is left running.
 
 To set a turn budget, put this on its own first line of your human prompt:
 
@@ -174,113 +185,6 @@ switch — the file turns stale within `stale_after_ms`, alerting once and pausi
 nothing — whereas reverting code is unsupported once `spend` fields or history
 reasons have been written, so defects are fixed forward.
 
-## Public history query envelope
-
-History/list accept --since/--until RFC 3339 timestamps with explicit UTC offsets,
-forming [since, until), -n from 1–1000 (default 50), and --json. Invalid ranges,
-naive timestamps, malformed state or unknown versions fail rather than yielding an
-apparently empty history. Queries read no transcripts and create no state store.
-
-| Field | Meaning |
-| --- | --- |
-| version | Integer 1 |
-| observed_at | Observation time as UTC epoch seconds |
-| host | Executing host |
-| coverage | Status available/partial/unavailable, local_store scope, per_root_atomic observation, root/event bounds, dropped events, unobserved roots and disappeared files |
-| window | Applied filters and requested range |
-| events or summaries | Bounded matching transition records or derived per-turn rows |
-| truncated | Whether retained data/limits truncate the answer |
-| retention | Store bounds: 30 days, 512 ended roots, 128 events, 131072 bytes and 32 maintenance mutations |
-| cleanup_debt | Remaining bounded-maintenance work |
-| diagnostics | Explicit limits/errors in the observation |
-
-A missing store reports unavailable coverage, not zero interruptions. Events order
-newest first by time/harness/root/generation/turn/sequence. Summaries order by last
-retained event and identify incomplete or unobserved roots explicitly.
-
-## Transition records and snapshots
-
-Each event has exactly version, harness, root, generation, turn, sequence, host,
-at, kind, reason, snapshot, notification and source. Version is 1; source is hook;
-turn and sequence are positive integers; time is finite nonnegative epoch seconds.
-Identity strings are nonempty and bounded. Accepted transitions are turn_start,
-warning, enforced_pause, notification, turn_reset, turn_resume and session_end;
-each permits only its declared reasons, not arbitrary event text. `enforced_pause`
-(and snapshot `paused` when non-null) permits `active`, `calls`, `spawns`,
-`compactions`, `limits-changed` and `spend`; `warning` permits `active`, `calls`,
-`spawns`, `compactions` and `spend`, where `spend` is used only for prompt
-injections of a due, not pending, episode on the receiving turn.
-
-A snapshot is null or has active/calls/spawns/compactions `{used,limit}` pairs,
-limits_sha, paused, counted and scopes. Counted metrics have finite nonnegative
-usage; uncounted usage must be null. Counts/limits use integer values except active
-time usage. Scope labels distinguish tree_active_seconds, root_attempts,
-tree_started and root compactions. Compaction countability is a recorded boolean.
-
-Notification is null or has outcome, error_code, desktop, relay, receipt and
-pause_sequence. Outcomes are pending/attempted/error/unknown; error_code is null or
-notify_failed. Desktop/relay/receipt are unknown: a committed notification attempt
-is never a delivery acknowledgement. pause_sequence binds the attempt to its event.
-
-Summaries identify harness/root/generation/turn and report nullable start/end,
-origin, ending kind/reason, event counts/kinds, warnings, enforced pause,
-notification, snapshot, root-active/ended metadata and truncation. A summary is
-built only from observed transitions; it fabricates no turn for an unobserved root.
-
-## Private durable state
-
-State lives below XDG_STATE_HOME/hq/pause, or the home .local/state fallback,
-with private directory/file permissions and locked atomic writes. Version 1 roots
-hold version, harness, root, generation, created_at, turn_serial, event_serial,
-state, ended_at, events, dropped_count, dropped_through, prompt_guards and
-optional `spend` (`{episode, seen_value, delivered_value, acked_value}`). `spend`
-is serialized immediately before `prompt_guards` and omitted when null, keeping
-version 1 compatible with pre-spend records and preserving the
-`prompt_guards`-immediately-before-`events` splice marker that `_LazyEvents` uses
-to avoid parsing historical events on hot calls. Generation distinguishes
-root-store lifetimes; serials order turns/events; dropped metadata records
-truncation instead of pretending full retention. The `links/` directory holds one
-version-1 link per session seen (`harness`, `session`, the harness `pid` the decision
-was made for, `root` as `[harness, session]` or null, and `via`: `environ`,
-`hook-env` or `ancestry`, null without a root); links unwritten for 30 days are
-removed at a root's session end, at most 32 per pass, and root listing skips the
-directory. Beside the root records, the
-dot-prefixed `.spend-host.json` (locked via `.spend-host.lock`) holds host-level
-`seen_fresh` and the active `outage` latch (`{state, alerted_at, outcome, error}`
-or null); root listing, pruning and `history`/`list` skip dot-prefixed entries.
-
-Active state contains harness/root, current turn, paused reason, grace usage,
-worker IDs/names, scheduled cron/wakeup state, harness pid/cwd, notification
-status, budget note, and optional `spend_cache` (cached signal plus
-`(st_mtime_ns, st_size, st_ino)` identity) and `spend_snapshot` (the paused
-turn's spend entry snapshot, cleared when the next turn starts), both omitted
-when null, and `other_pids` (live prompting processes beside the harness pid),
-omitted when empty. A turn records started/last time, limits/digest, active/call/spawn/
-compaction usage, in-flight calls/tools, spawn keys and warned metrics. Alongside
-the pause state directory, turn limits, capabilities snapshot and hook wiring,
-the four `obs` spend files under `XDG_STATE_HOME/obs` (or the home
-`.local/state/obs` fallback) — `spend-signals.json`, `spend-baseline.json`,
-`spend-state.json` and `spend.lock` — are protected paths. These private
-implementation records are validated by tools/turn_pause/state.py; public
-history omits cwd, private schedule material, `spend`, `spend_cache`,
-`spend_snapshot` and `.spend-host.json`.
-
-prompt_guards has cron digests and wake rows `[digest,not_before,not_after]`.
-Digests are SHA-256 fingerprints of stripped prompt text, not anonymization.
-Ending/idle clearing retains known guards; a genuine resume clears them until
-fresh schedule evidence arrives. Late tool calls on an ended root are refused,
-except the bookkeeping class below (so a wrong refusal can be reported).
-A session resumed in a second process has one root in both, sharing its turn,
-counters and any pause. The root keeps the live processes with a genuine prompt in
-it, and one's SessionEnd ends the root only when no other is left running.
-Expired windows/evicted records cannot establish historical provenance.
-
-Ended roots expire lazily after 30 days or beyond 512 roots, with at most 32
-maintenance mutations per pass. An individual root retains at most 128 events
-and 131072 encoded bytes. Seven-day idle clearing ends abandoned active state;
-maintenance does not make an old end look recent. Repeated/malformed JSON keys,
-invalid types, private metadata leaks and unsupported versions are errors.
-
 ## Diagnosis and protected reads
 
 A recorded pause proves a prepared refusal, not that an unhooked tool obeyed it.
@@ -289,6 +193,11 @@ read grace (25), as do permitted literal filesystem inspections. Read-only acces
 never authorizes writes or clears a pause. Allowed readers use concrete paths and
 restricted options; wrappers, redirection, glob expansion and compound actions
 are not equivalent to a validated single read.
+
+The protected paths are the pause state directory, turn limits, capabilities snapshot,
+hook wiring and the four `obs` spend files under `XDG_STATE_HOME/obs` (or the home
+`.local/state/obs` fallback): `spend-signals.json`, `spend-baseline.json`,
+`spend-state.json` and `spend.lock`.
 
 A call that names a protected path without being a validated read is refused, paused
 or not. The refusal names, never repeating a path or host:
