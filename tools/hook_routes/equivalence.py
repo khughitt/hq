@@ -46,19 +46,22 @@ ADDRESS = re.compile(r"(v[0-9]+\.[0-9]+\.[0-9]+)-([0-9a-f]{12})/relay/subscriber
 class EvidenceLine:
     binding: str
     policy: str
-    status: Literal["passed", "failed"]
+    status: Literal["passed", "failed", "external"]
     line: str
 
 
 def _corpus(path):
     identity = ("harness", "version", "sessionMode", "event")
     templates = (FIXTURES / "events.json").read_bytes()
-    events = {tuple(event[key] for key in identity): event for event in json.loads(templates)}
+    # A session starts by startup or /clear, whose payloads differ, so a SessionStart row names which.
+    events = {(*(event[key] for key in identity), event["payload"].get("source")): event for event in json.loads(templates)}
     rows = json.loads((path / "cases.json" if path.is_dir() else path).read_bytes())
     if not isinstance(rows, list) or not rows:
         raise ValueError("empty or invalid replay corpus")
     for row in rows:
         fields = {"case", "harness", "event", "version", "sessionMode", "source"}
+        if row.get("event") == "SessionStart":
+            fields.add("start")
         if set(row) != fields or any(not isinstance(v, str) or not v.strip() for v in row.values()):
             raise ValueError(f"invalid fixture descriptor: {row!r}")
         if row["case"] not in CASES:
@@ -68,7 +71,7 @@ def _corpus(path):
                 or row["sessionMode"] not in {"interactive", "non-interactive"}
                 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", row["version"])):
             raise ValueError(f"unknown fixture target: {row!r}")
-        target = tuple(row[key] for key in identity)
+        target = (*(row[key] for key in identity), row.get("start"))
         if target not in events:
             raise ValueError(f"unrecorded fixture identity: {target}")
         row["payload"] = events[target]["payload"]
@@ -365,19 +368,36 @@ def _sandbox(tree, binds, action, payload=None):
     return json.loads(result.stdout)
 
 
-def run(table, next_dir: Path, cases: Path, *, scratch: Path, path_env: str) -> list[EvidenceLine]:
+def _external_evidence(table, bindings, owner_evidence):
+    """A line for each binding of a policy whose own project replays it, naming that record."""
+    replayable = set().union(*CASES.values())
+    for policy, reference in owner_evidence.items():
+        if policy in replayable:
+            raise ValueError(f"owner evidence cannot stand in for a replay: the fixture cases replay {policy}")
+        selecting = [binding for binding in bindings if policy in binding[-1].values()]
+        if not selecting:
+            raise ValueError(f"owner evidence: no candidate binding selects {policy}")
+        for key, harness, event, version, _package, _budget, data, _selected in selecting:
+            yield EvidenceLine(f"{key}/{event}", policy, "external",
+                               f"policyEquivalence external {key}/{event} {harness} policy={policy} "
+                               f"relayCommit={table.runtimes[version].commit} configDigest={sha256(data).hexdigest()} "
+                               f"evidence={reference}")
+
+
+def run(table, next_dir: Path, cases: Path, *, scratch: Path, path_env: str,
+        owner_evidence: dict[str, str] | None = None) -> list[EvidenceLine]:
     corpus = _corpus(cases)
     home = Path.home()
     scratch.mkdir(parents=True, exist_ok=True)
     bindings = list(_bindings(table, _reviewed(next_dir), home, scratch))
-    mapped = {policy for policy, _ in POLICIES.values()}
+    lines = list(_external_evidence(table, bindings, owner_evidence or {}))
+    mapped = {policy for policy, _ in POLICIES.values()} - {line.policy for line in lines}
     for key, harness, event, _version, _package, _budget, _data, selected in bindings:
         relevant = {p for p in selected.values() if p in mapped}
         covered = {p for row in corpus if (row["harness"], row["event"]) == (harness, event)
                    for p in relevant & CASES[row["case"]]}
         if relevant - covered:
             raise ValueError(f"{key}/{event}: missing fixture coverage for {sorted(relevant - covered)}")
-    lines = []
     for key, harness, event, version, package, budget, data, selected in bindings:
         relevant = {p for p in selected.values() if p in mapped}
         for row in corpus:
@@ -418,7 +438,8 @@ def run(table, next_dir: Path, cases: Path, *, scratch: Path, path_env: str) -> 
                     results[side] = _sandbox(tree, binds + listed if side == "relay" else binds, side)
                     shutil.rmtree(tree)
             # Case provenance is shared; a policy's own observations stay on its line.
-            provenance = (f"case={row['case']} source={row['source']} template=tools/fixtures/hook-equivalence/events.json "
+            start = f"start={row['start']} " if "start" in row else ""
+            provenance = (f"case={row['case']} {start}source={row['source']} template=tools/fixtures/hook-equivalence/events.json "
                           f"templateSha256={row['templateSha256']} payloadSha256={digest} upstream={row['upstream']} "
                           f"changes={json.dumps(row['changes'])} fixture replay")
             for policy in sorted(policies):

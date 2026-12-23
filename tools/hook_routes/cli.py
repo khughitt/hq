@@ -5,6 +5,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 
@@ -24,6 +25,13 @@ __all__ = ["main"]
 
 # Commands whose output depends on the launch path @HQ@ expands to.
 _RENDERING = {"render", "check", "validate", "verify-live", "deploy", "preflight"}
+
+
+def _owner_evidence(text):
+    match = re.fullmatch(r"([a-z]+)=([a-z0-9][a-z0-9-]*-[0-9a-f]{6}:[^/\s]+)", text)
+    if match is None:
+        raise argparse.ArgumentTypeError("expected policy=TASK:ATTACHMENT")
+    return match.groups()
 
 
 def _report(findings):
@@ -137,6 +145,8 @@ def main(argv):
     replay.add_argument("--next", required=True, type=Path)
     replay.add_argument("--out", required=True, type=Path)
     replay.add_argument("--candidate", type=Path, help="the slice the review directory was rendered from")
+    replay.add_argument("--owner-evidence", type=_owner_evidence, action="append", default=[], metavar="policy=TASK:ATTACHMENT",
+                        help="the record of a policy its own project replays, for one the fixture cases do not cover")
     status = commands.add_parser("status", help="show route states, donor references or changed Codex trust keys")
     modes = status.add_mutually_exclusive_group()
     modes.add_argument("--donor", metavar="PATH")
@@ -188,7 +198,8 @@ def main(argv):
                 table = load_candidate(table, args.candidate)
             with tempfile.TemporaryDirectory(prefix="hook-equivalence-") as scratch:
                 rows = equivalence.run(table, args.next, equivalence.DEFAULT_CASES,
-                                       scratch=Path(scratch), path_env=os.environ.get("PATH", os.defpath))
+                                       scratch=Path(scratch), path_env=os.environ.get("PATH", os.defpath),
+                                       owner_evidence=dict(args.owner_evidence))
             with args.out.open("x") as evidence:
                 for row in rows:
                     print(row.line, file=evidence)
