@@ -49,6 +49,13 @@ def run_hook(args, payload, cwd: Path, **env_overrides):
     ["SessionStart", "retired-profile", "retired-capture"],
     ["Stop"],
     ["Stop", "--tasks", "retired-tasks", "--facts-file", "retired-facts"],
+    # The form before the host list: the bridge never falls back to the inherited PATH.
+    ["SessionStart", "--runtime", "/absent", "--delegate", "retired-profile"],
+    ["Stop", "--runtime", "/absent", "--guard", "tasks"],
+    # A list relay would refuse.
+    ["Stop", "--runtime", "/absent", "--search-path", "", "--guard", "tasks"],
+    ["Stop", "--runtime", "/absent", "--search-path", "bin:/usr/bin", "--guard", "tasks"],
+    ["Stop", "--runtime", "/absent", "--search-path", "/usr/bin:", "--guard", "tasks"],
 ])
 def test_retired_bridge_modes_return_usage_before_dispatch(tmp_path, arguments):
     binaries = tmp_path / "bin"
@@ -239,7 +246,7 @@ def notice_runtime():
 
 def notice_argv(repo, delegate):
     return [repo / "harnesses/agy/hook", "SessionStart", "--runtime", notice_runtime(),
-            "--delegate", delegate.name]
+            "--search-path", str(delegate.parent), "--delegate", delegate.name]
 
 
 AGY_LINKS = """

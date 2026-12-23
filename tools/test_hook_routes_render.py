@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from hook_routes.render import render_live, render_next, splice_claude_hooks, subscriber_bytes
-from hook_routes.table import TargetSubscriberFile, load
+from hook_routes.render import render_live, render_next, settings_files, splice_claude_hooks, subscriber_bytes
+from hook_routes.table import Line, TargetSubscriberFile, load
 from test_hook_routes_relay import PIN, runtime, shared_table  # noqa: F401  (runtime is a pytest fixture)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +44,45 @@ def schema_3(table, search_path=('~/.local/bin', '/usr/bin')):
     return replace(table, runtimes=runtimes, search_path=search_path)
 
 
+def compact_profile(command):
+    """The table whose first personal Claude line is this native command, and that rendered command."""
+    table = schema_3(load(TABLE))
+    claude = table.homes['claude']
+    first = claude.bindings[0]
+    line = Line(('tasks-notices',), command=command, timeout=5)
+    bindings = (replace(first, lines=(line,)), *claude.bindings[1:])
+    return replace(table, homes={'claude': replace(claude, bindings=bindings)}), first
+
+
+def rendered_command(command, home=Path('/h'), **changes):
+    table, first = compact_profile(command)
+    settings = json.loads(settings_files(replace(table, **changes), home)[CLAUDE])
+    return settings['hooks'][first.event][0]['hooks'][0]['command']
+
+
+def test_a_native_command_takes_the_search_path_as_one_quoted_argument():
+    # relay's commandWords refuses a bare '=', so the whole assignment is quoted.
+    assert rendered_command('/usr/bin/env -u SECRET PATH=@SEARCH_PATH@ /usr/bin/python3 ~/hook') == (
+        "/usr/bin/env -u SECRET 'PATH=/h/.local/bin:/usr/bin' /usr/bin/python3 ~/hook")
+
+
+def test_a_native_command_takes_the_launch_checkout():
+    assert rendered_command('@HQ@/tools/run', launch=Path('/a b')) == "'/a b'/tools/run"
+    with pytest.raises(ValueError, match='no launch path'):
+        rendered_command('@HQ@/tools/run')
+
+
+@pytest.mark.parametrize('command, changes', [
+    ('/usr/bin/env PATH=@SEARCH_PATH@ run', {'search_path': ()}),
+    ('/usr/bin/env PATH=@SEARCH_PATH@:/opt/bin run', {}),
+    ("/usr/bin/env 'PATH=@SEARCH_PATH@' run", {}),
+    ('run --path @SEARCH_PATH@', {}),
+])
+def test_a_search_path_argument_the_renderer_cannot_fill_is_refused(command, changes):
+    with pytest.raises(ValueError, match='SEARCH_PATH'):
+        rendered_command(command, **changes)
+
+
 @pytest.mark.parametrize('home, listed', [(None, '@HOME@/.local/bin'), (Path('/h'), '/h/.local/bin')])
 def test_schema_3_runtime_renders_the_search_path(home, listed):
     table = shared_table()
@@ -55,6 +94,31 @@ def test_schema_3_runtime_renders_the_search_path(home, listed):
     # The same list says nothing to a runtime that reads schema 2.
     assert json.loads(subscriber_bytes(replace(table, search_path=('/usr/bin',)), source, home)) == before
     assert before['schema'] == 2 and 'searchPath' not in before
+
+
+def renamed(table, argv, subscriber='familiar'):
+    """The reconciliation file with one selection running `argv` instead of the subscriber's own command."""
+    source = table.subscriber_files[table.reconciliation_file]
+    return replace(source, subscribers=tuple(
+        replace(entry, argv=argv) if entry.name == subscriber else entry for entry in source.subscribers))
+
+
+def test_a_selection_replaces_its_subscribers_command_in_that_file_only():
+    table = schema_3(shared_table())
+    source = table.subscriber_files[table.reconciliation_file]
+    before = json.loads(subscriber_bytes(table, source))
+    after = json.loads(subscriber_bytes(table, renamed(table, ['~/bin/familiar', 'observe'])))
+    changed, = (new for old, new in zip(before['subscribers'], after['subscribers'], strict=True) if old != new)
+    old, = (entry for entry in before['subscribers'] if entry['name'] == 'familiar')
+    assert changed == {**old, 'argv': ['@HOME@/bin/familiar', 'observe']} and list(changed) == list(old)
+    assert json.loads(subscriber_bytes(table, source)) == before
+
+
+@pytest.mark.parametrize('argv', ['[]', '"familiar"', '["familiar", 1]', '[""]'])
+def test_a_selection_command_that_is_not_an_argument_list_is_refused(tmp_path, argv):
+    path = edited_table(tmp_path, ('{ name = "familiar", harnesses', f'{{ name = "familiar", argv = {argv}, harnesses'))
+    with pytest.raises(ValueError, match='familiar: argv'):
+        load(path)
 
 
 def test_a_target_file_keeps_its_runtimes_schema(tmp_path):
@@ -100,8 +164,10 @@ def test_a_schema_3_runtime_needs_a_search_path(tmp_path):
     path = edited_table(tmp_path, (RUNTIME, RUNTIME + 'subscriber_schema = 3\n'), (current, removed))
     with pytest.raises(ValueError, match='search_path'):
         load(path)
+    # Schema 2 files need none, but the agy bridges look their delegates up in it.
     path.write_text(path.read_text().replace('subscriber_schema = 3\n', ''))
-    load(path)
+    with pytest.raises(ValueError, match='homes.agy:SessionStart.*bridge needs a search_path'):
+        load(path)
 
 
 @pytest.mark.parametrize('entries', [
@@ -134,6 +200,15 @@ def test_a_path_file_cannot_bind_a_schema_3_runtime(tmp_path):
     load(edited_table(tmp_path / 'schema-2', (pinned, by_path)))
     path = edited_table(tmp_path / 'schema-3', (pinned, by_path), (RUNTIME, RUNTIME + 'subscriber_schema = 3\n'))
     with pytest.raises(ValueError, match='schema 3'):
+        load(path)
+
+
+@pytest.mark.parametrize('event', ['SessionStart', 'Stop'])
+def test_an_agy_matcher_that_would_not_render_is_refused(tmp_path, event):
+    # agy matches only tool events; the renderer would write the line for every start or stop.
+    binding = f'[[homes.agy.bindings]]\nevent = "{event}"\nlines = '
+    path = edited_table(tmp_path, (binding, binding.replace('lines', 'matcher = "startup"\nlines')))
+    with pytest.raises(ValueError, match=f'homes.agy:{event}.*matcher'):
         load(path)
 
 

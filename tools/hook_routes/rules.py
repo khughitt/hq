@@ -15,6 +15,7 @@ __all__ = [
 ]
 
 _NOTIFICATION_MATCHERS = {"idle_prompt", "permission_prompt"}
+_SESSION_SOURCES = frozenset({"startup", "resume", "clear", "compact"})
 _HOME_PREFIXES = ("~/", "@HOME@/", "$HOME/", "${HOME}/")
 _AGY_BRIDGE = "d/hq/harnesses/agy/hook"
 _ASK_EVIDENCE = re.compile(r"\S+@(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)\Z")
@@ -94,9 +95,18 @@ def _declared_policies(table, line, entries):
     return dict.fromkeys((*line.policies, *(table.subscribers[entry.name].policy for entry in entries)))
 
 
+def _session_sources(matcher):
+    """The sources a SessionStart matcher names, or None when it is not a plain list of them."""
+    sources = frozenset((matcher or "").split("|"))
+    return sources if sources <= _SESSION_SOURCES else None
+
+
 def _overlap(event, left, right):
     if event == "Notification" and {left, right} == _NOTIFICATION_MATCHERS:
         return False
+    if event == "SessionStart":
+        sources = _session_sources(left), _session_sources(right)
+        return None in sources or not sources[0].isdisjoint(sources[1])
     return True
 
 
@@ -196,7 +206,7 @@ def _check_subscriber_paths(table, render_home, *, target):
     for source in sorted(used):
         for entry in files[source].subscribers:
             subscriber = table.subscribers[entry.name]
-            path = next((arg for arg in subscriber.argv if _repository_paths(arg, render_home)), None)
+            path = next((arg for arg in table.selected_argv(entry) if _repository_paths(arg, render_home)), None)
             if path is None:
                 continue
             policy = subscriber.policy
@@ -500,6 +510,10 @@ def checkout_path_findings(
         for token in _checkout_tokens(subscriber.argv, render_home, normalized_roots):
             findings.append(Finding("checkout-path", f"subscribers.{name}",
                                     f"checkout path in subscriber argv: {token}"))
+    for name, entry in table.replaced_commands():
+        for token in _checkout_tokens(entry.argv, render_home, normalized_roots):
+            findings.append(Finding("checkout-path", f"subscriber_files.{name}:{entry.name}",
+                                    f"checkout path in selection argv: {token}"))
     if settings_paths is None:
         discovered = []
         for settings in table.homes.values():

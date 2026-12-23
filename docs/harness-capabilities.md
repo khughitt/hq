@@ -59,10 +59,10 @@ foreign closure authority. After a definition change, inspect and trust the exac
 definition through native /hooks in each home. Trust restoration follows the
 [runtime upgrade procedure](runbooks/relay-runtime.md).
 
-The personal Claude Code home runs SessionStart and Stop through relay v0.5.0 with
-the donor-2 subscriber file. SessionStart runs the tasks halt notice, lore's stale and
+The personal Claude Code home runs SessionStart and Stop through relay v0.16.0 with
+its own subscriber file, `claude-v0.16.0`. SessionStart runs the tasks halt notice, lore's stale and
 profile notices, the git index repair and the mindful capture notice. Stop runs the
-tasks claim guard and the harness state refresh. The owner commands resolve on PATH.
+tasks claim guard and the harness state refresh. The owner commands resolve in that file's search path.
 A native SessionStart line runs `tasks notices --pretty` for unregistered synced projects
 and unadopted renames.
 The work Claude Code home still runs its profile notice and state refresh natively.

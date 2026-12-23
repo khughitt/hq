@@ -64,7 +64,8 @@ def invoke(runtime, sandbox, payload, *, command=None):
     workspace, env = sandbox
     raw = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
     if command is None:
-        command = [HOOK, "Stop", "--runtime", runtime, "--guard", "tasks hook claim-guard"]
+        command = [HOOK, "Stop", "--runtime", runtime, "--search-path", env["PATH"],
+                   "--guard", "tasks hook claim-guard"]
     result = subprocess.run(command,
                             input=raw, cwd=workspace, env=env, capture_output=True, timeout=35)
     assert result.returncode == 0, result.stderr
@@ -81,9 +82,23 @@ def test_guard_allow_becomes_empty(runtime, sandbox):
     assert invoke(runtime, sandbox, {"executionNum": 0}) == {}
 
 
+def decoys(directory, *names):
+    """Commands that record their use, for a PATH the bridge must not search."""
+    directory.mkdir()
+    touched = directory.with_name(f"{directory.name}-ran")
+    for name in names:
+        (directory / name).write_text(f"""#!/bin/sh\necho {name} >> {touched}\necho '{{"decision":"allow"}}'\n""")
+        (directory / name).chmod(0o755)
+    return touched
+
+
 def test_rendered_stop_bridge_invokes_declared_guard(runtime, sandbox):
     workspace, env = sandbox
-    table = load(ROOT / "tools/fixtures/hook-routes/harnesses/hook-routes.toml")
+    table = replace(load(ROOT / "tools/fixtures/hook-routes/harnesses/hook-routes.toml"),
+                    search_path=("~/absent", "~/listed", "/usr/bin"))
+    home = Path(env["HOME"])
+    (Path(env["PATH"])).rename(home / "listed")
+    listed = f"{home}/absent:{home}/listed:/usr/bin"
     agy = table.homes["agy"]
     index = next(i for i, b in enumerate(agy.bindings) if b.event == "Stop" and
                  any("claim-guard" in line.policies for line in b.lines))
@@ -109,16 +124,66 @@ evidence = "fixture"
         return shlex.split(entry["command"])
 
     argv = guard_argv(rendered)
-    assert argv == [str(HOOK), "Stop", "--runtime", str(runtime), "--guard", "tasks hook claim-guard"]
-    stub(sandbox, """print('{"decision":"deny","reason":"held claim"}')""")
-    assert invoke(runtime, sandbox, {}, command=argv) == {
+    assert argv == ["/usr/bin/python3", str(HOOK), "Stop", "--runtime", str(runtime),
+                    "--search-path", listed, "--guard", "tasks hook claim-guard"]
+    stub((workspace, {"PATH": str(home / "listed")}), f"""import os
+assert os.environ["PATH"] == {listed!r}
+print('{{"decision":"deny","reason":"held claim"}}')""")
+    # A project directory first on PATH chooses neither the guard nor the interpreter.
+    touched = decoys(workspace / "project-bin", "tasks", "python3", "env", "node")
+    hostile = env | {"PATH": f"{workspace / 'project-bin'}:/usr/bin:/bin"}
+    assert invoke(runtime, (workspace, hostile), {}, command=argv) == {
         "decision": "continue", "reason": "held claim"}
+    assert not touched.exists(), touched.read_text()
     moved = workspace / "updated runtime"
     table.runtimes["v0.5.0"] = replace(table.runtimes["v0.5.0"], script=str(moved / "bin/relay.js"))
     candidate.write_text(candidate.read_text().replace('"tasks","hook"', '"fixture-tasks","hook"'))
     changed = render_candidate(table, candidate, Path(env["HOME"]))
-    assert guard_argv(changed) == [str(HOOK), "Stop", "--runtime", str(moved),
-                                   "--guard", "fixture-tasks hook claim-guard"]
+    assert guard_argv(changed) == ["/usr/bin/python3", str(HOOK), "Stop", "--runtime", str(moved),
+                                   "--search-path", listed, "--guard", "fixture-tasks hook claim-guard"]
+
+
+def stop_with(runtime, search_path):
+    return [HOOK, "Stop", "--runtime", runtime, "--search-path", search_path, "--guard", "tasks hook claim-guard"]
+
+
+@pytest.mark.parametrize("event, owner", [("Stop", "--guard"), ("SessionStart", "--delegate")])
+@pytest.mark.parametrize("search_path", [None, "", "bin:/usr/bin", "/usr/bin:", "~/bin"])
+def test_the_bridge_requires_a_list_of_absolute_directories(tmp_path, event, owner, search_path):
+    listed = [] if search_path is None else ["--search-path", search_path]
+    result = subprocess.run([sys.executable, HOOK, event, "--runtime", tmp_path, *listed, owner, "tasks hook claim-guard"],
+                            input=b"{}", cwd=tmp_path, env={"PATH": "/usr/bin", "HOME": str(tmp_path)},
+                            capture_output=True, timeout=35)
+    assert result.returncode == 2 and result.stdout == b"" and b"--search-path" in result.stderr
+
+
+@pytest.mark.parametrize("event, reply", [
+    ({"executionNum": 0}, "continue"), ({"terminationReason": "USER_CANCELED"}, None)])
+def test_a_guard_outside_the_list_is_a_failure_not_an_allow(runtime, sandbox, event, reply):
+    workspace, env = sandbox
+    stub(sandbox, """print('{"decision":"allow"}')""")       # on the inherited PATH only
+    answer = invoke(runtime, sandbox, event, command=stop_with(runtime, f"{workspace}/a:{workspace}/b"))
+    assert answer.get("decision") == reply
+    if reply:
+        assert "tasks" in answer["reason"] and len(answer["reason"].splitlines()) == 1
+    assert not (workspace / "invoked").exists()
+
+
+@pytest.mark.parametrize("bad", ["not-executable", "directory", "dangling"])
+def test_the_first_directory_holding_the_guard_decides(runtime, sandbox, bad):
+    workspace, env = sandbox
+    stub(sandbox, """print('{"decision":"allow"}')""")
+    first = workspace / "first"
+    first.mkdir()
+    if bad == "directory":
+        (first / "tasks").mkdir()
+    elif bad == "dangling":
+        (first / "tasks").symlink_to(workspace / "gone")
+    else:
+        (first / "tasks").touch(mode=0o600)
+    reply = invoke(runtime, sandbox, {"executionNum": 0}, command=stop_with(runtime, f"{first}:{env['PATH']}"))
+    assert reply["decision"] == "continue" and str(first / "tasks") in reply["reason"]
+    assert not (workspace / "invoked").exists()
 
 
 def test_stop_escape_cancel_invalid_count_owner_missing(runtime, sandbox):

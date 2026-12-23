@@ -99,10 +99,11 @@ def notice(argv, name="lore-profile", harnesses=("claude-code",)):
             "kinds": ["session-start"], "timeoutMs": 6000}
 
 
-def cases(tmp, names, event="SessionStart", harness="claude-code", version="2.1.325", mode="interactive"):
+def cases(tmp, names, event="SessionStart", harness="claude-code", version="2.1.325", mode="interactive", start="startup"):
     dest = tmp / "cases.json"
+    begins = {"start": start} if event == "SessionStart" else {}
     dest.write_text(json.dumps([{"case": name, "harness": harness, "event": event,
-        "version": version, "sessionMode": mode, "source": "unit-fixture"} for name in names]))
+        "version": version, "sessionMode": mode, "source": "unit-fixture", **begins} for name in names]))
     return dest
 
 
@@ -431,13 +432,32 @@ def test_unchecked_subscriber_failure_keeps_case_result_and_fails_composition(po
     assert "NOTICE_FAILED: stale" in profile_case[-1].line
 
 
-def test_observer_packages_ignore_env_wrapped_ops_guard(tmp_path):
+def test_observer_programs_ignore_env_wrapped_ops_guard(tmp_path):
     observer = TABLE.subscribers["familiar"]
     guard = replace(observer, policy="ops-guard", role="guard",
                     argv=("env", "/usr/bin/python3", str(tmp_path / "relay-guard")))
     table = replace(TABLE, subscribers={"familiar": observer, "ops-guard": guard})
 
-    assert equivalence._observer_packages(table, tmp_path) == [tmp_path / "d/peer-c"]
+    assert equivalence._observer_programs(table, tmp_path) == {"env": tmp_path / "d/peer-c/bin/familiar"}
+
+
+def test_an_observer_named_by_a_selection_is_found_through_the_host_list(tmp_path):
+    """`familiar observe` names no package, so the replay binds the one the host's list runs."""
+    program = tmp_path / "packages/peer-c/bin/familiar"
+    executable(program, "")
+    (tmp_path / "listed").mkdir()
+    (tmp_path / "listed/familiar").symlink_to(program)
+    name = TABLE.reconciliation_file
+    source = TABLE.subscriber_files[name]
+    entries = tuple(replace(e, argv=("familiar", "observe")) for e in source.subscribers if e.name == "familiar")
+    chosen = replace(TABLE, subscriber_files={name: replace(source, subscribers=entries)},
+                     subscribers={"familiar": TABLE.subscribers["familiar"]}, search_path=("~/absent", "~/listed"))
+    config = {"subscribers": [{"name": "familiar", "role": "observer", "argv": ["familiar", "observe"]}]}
+    assert equivalence._policies(chosen, config, tmp_path) == {"familiar": "existing"}
+    assert equivalence._observer_programs(chosen, tmp_path) == {
+        "env": tmp_path / "d/peer-c/bin/familiar", "familiar": program}
+    with pytest.raises(ValueError, match="missing fixture owner command: familiar"):
+        equivalence._observer_programs(replace(chosen, search_path=("~/absent",)), tmp_path)
 
 
 def test_ops_donor_fixtures_match_manifest():
@@ -718,13 +738,60 @@ def test_cli_replays_against_the_candidate_slice_runtimes(tmp_path, monkeypatch)
     assert ["v9.9.9" in table.runtimes for table in seen] == [False, True]
 
 
+CLAIM = {"name": "tasks-claim-guard", "role": "guard", "argv": ["tasks", "hook", "claim-guard"],
+         "harnesses": ["claude-code"], "kinds": ["turn-end"], "timeoutMs": 6000}
+
+
+def test_a_policy_its_owner_replayed_is_reported_as_external(tmp_path):
+    """tasks replays its own claim guard, so the command names that record instead of a fixture result."""
+    review = candidate(tmp_path / "stop", [CLAIM], event="Stop")
+    corpus = cases(tmp_path, ["harness-state-refresh"], event="Stop")
+
+    def replay(evidence):
+        return equivalence.run(TABLE, review, corpus, scratch=tmp_path / "scratch", path_env=os.environ["PATH"],
+                               owner_evidence=evidence)
+
+    row, = replay({"claim": "fx-00000b:guard-report.md"})
+    assert (row.binding, row.policy, row.status) == ("claude/Stop", "claim", "external")
+    assert row.line.startswith("policyEquivalence external claude/Stop claude-code policy=claim ")
+    assert "evidence=fx-00000b:guard-report.md" in row.line and TABLE.runtimes["v0.5.0"].commit in row.line
+    assert "configDigest=" in row.line
+    with pytest.raises(ValueError, match="missing fixture coverage"):
+        replay({})
+
+
+@pytest.mark.parametrize("evidence, problem", [
+    ({"profile": "fx-00000b:report.md"}, "fixture cases replay profile"),
+    ({"other": "fx-00000b:report.md"}, "no candidate binding selects other"),
+    ({"claim": "fx-00000b:report.md"}, "no candidate binding selects claim"),
+])
+def test_owner_evidence_stands_in_only_for_a_selected_policy_without_cases(portable_replay, tmp_path, evidence, problem):
+    review = candidate(tmp_path / "candidate", [notice(["lore", "hook", "profile-notice"])])
+    with pytest.raises(ValueError, match=problem):
+        equivalence.run(TABLE, review, cases(tmp_path, ["clean-checkout"]), scratch=tmp_path / "scratch",
+                        path_env=os.environ["PATH"], owner_evidence=evidence)
+
+
+def test_cli_takes_owner_evidence_by_policy(tmp_path, monkeypatch, capsys):
+    from hook_routes import cli
+    seen = []
+    row = equivalence.EvidenceLine("claude/Stop", "claim", "external", "policyEquivalence external")
+    monkeypatch.setattr(cli, "load", lambda path, **_: TABLE)
+    monkeypatch.setattr(equivalence, "run", lambda *_, owner_evidence, **__: seen.append(owner_evidence) or [row])
+    args = [*TRACKED_CLI, "equivalence", "--next", str(tmp_path), "--out", str(tmp_path / "out.txt")]
+    assert cli.main([*args, "--owner-evidence", "claim=fx-00000b:guard-report.md"]) == 0
+    assert seen == [{"claim": "fx-00000b:guard-report.md"}]
+    for wrong in ("claim", "claim=report.md", "claim=fx-00000b:", "claim=../x:report.md"):
+        with pytest.raises(SystemExit):
+            cli.main([*args[:-1], str(tmp_path / "other.txt"), "--owner-evidence", wrong])
+        assert "policy=TASK:ATTACHMENT" in capsys.readouterr().err
+
+
 def test_mapped_policy_without_case_is_refused(portable_replay, tmp_path):
-    claim = {"name": "tasks-claim-guard", "role": "guard", "argv": ["tasks", "hook", "claim-guard"],
-             "harnesses": ["claude-code"], "kinds": ["turn-end"], "timeoutMs": 6000}
     refresh = {"name": "harness-state-refresh", "role": "observer", "registry": "occurrence",
                "argv": ["harness-state-refresh"], "harnesses": ["claude-code"],
                "kinds": ["turn-end"], "timeoutMs": 6000}
-    review = candidate(tmp_path / "stop", [claim, refresh], event="Stop")
+    review = candidate(tmp_path / "stop", [CLAIM, refresh], event="Stop")
     with pytest.raises(ValueError, match=r"missing fixture coverage.*\['claim'\]"):
         equivalence.run(TABLE, review, cases(tmp_path, ["harness-state-refresh"], event="Stop"),
                         scratch=tmp_path / "scratch-stop", path_env=os.environ["PATH"])
@@ -737,11 +804,36 @@ def test_mapped_policy_without_case_is_refused(portable_replay, tmp_path):
 def test_default_cases_cover_halt_for_every_session_start_target():
     events = json.loads((CASES / "events.json").read_bytes())
     default_rows = json.loads((CASES / "cases.json").read_bytes())
-    targets = {(e["harness"], e["version"], e["sessionMode"]) for e in events if e["event"] == "SessionStart"}
-    for harness, version, mode in sorted(targets):
-        found = {r["case"] for r in default_rows
-                 if (r["harness"], r["version"], r["sessionMode"], r["event"]) == (harness, version, mode, "SessionStart")}
-        assert {"clean-checkout", "project-halted"} <= found, (harness, version, mode, found)
+    targets = {(e["harness"], e["version"], e["sessionMode"], e["payload"]["source"])
+               for e in events if e["event"] == "SessionStart"}
+    for harness, version, mode, start in sorted(targets):
+        found = {r["case"] for r in default_rows if r["event"] == "SessionStart"
+                 and (r["harness"], r["version"], r["sessionMode"], r["start"]) == (harness, version, mode, start)}
+        assert found == set(equivalence.CASES) - {"harness-state-refresh"}, (harness, version, mode, start)
+
+
+def test_clear_is_a_recorded_start_of_its_own(portable_replay, tmp_path):
+    """/clear starts a session too, with its own payload; a corpus must say which start it replays."""
+    review = candidate(tmp_path / "candidate", [notice(["lore", "hook", "profile-notice"])])
+
+    def replay(**row):
+        return equivalence.run(TABLE, review, cases(tmp_path, ["clean-checkout"], **row),
+                               scratch=tmp_path / "scratch", path_env=os.environ["PATH"])
+
+    line, = replay(version="2.1.353", start="clear")
+    assert line.status == "passed" and " start=clear " in line.line
+    sent = json.loads(portable_replay["received"])
+    assert sent["source"] == "clear" and "model" not in sent
+    for unrecorded in (dict(version="2.1.353"), dict(version="2.1.331", start="clear"),
+                       dict(version="2.1.353", mode="non-interactive", start="clear")):
+        with pytest.raises(ValueError, match="unrecorded fixture identity"):
+            replay(**unrecorded)
+    unnamed = cases(tmp_path, ["clean-checkout"])
+    rows = json.loads(unnamed.read_bytes())
+    del rows[0]["start"]
+    unnamed.write_text(json.dumps(rows))
+    with pytest.raises(ValueError, match="invalid fixture descriptor"):
+        equivalence.run(TABLE, review, unnamed, scratch=tmp_path / "scratch", path_env=os.environ["PATH"])
 
 
 def test_real_halt_replay_passes_for_clean_and_halted_project(schema_3_runtime, tmp_path, monkeypatch):

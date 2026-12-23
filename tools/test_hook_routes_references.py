@@ -68,6 +68,27 @@ def test_rollback_base_counts_until_dropped(shared_guard_table):
                donor_references(replace(table, rollback_bases={}), _ops_donor("relay-guard")))
 
 
+def test_a_selections_command_counts_as_the_file_runs_it(shared_guard_table):
+    from hook_routes.references import donor_references
+
+    table = shared_guard_table
+    name = table.reconciliation_file
+    source = table.subscriber_files[name]
+    donor, entry = _ops_donor("relay-guard"), source.subscribers[0]
+
+    def files(argv):
+        changed = replace(source, subscribers=(replace(entry, argv=argv), *source.subscribers[1:]))
+        table_ = replace(table, homes={}, subscriber_files={**table.subscriber_files, name: changed})
+        return {ref.where for ref in donor_references(table_, donor)}
+
+    assert f"{name}:{entry.name}" in files(["env", donor])
+    guard, = (e for e in source.subscribers if f"{name}:{e.name}" in files(None))
+    entry = guard
+    changed = replace(source, subscribers=tuple(
+        replace(e, argv=["guard"]) if e is guard else e for e in source.subscribers))
+    assert donor_references(replace(table, homes={}, subscriber_files={name: changed}), donor) == []
+
+
 def test_bridge_references_every_delegate():
     from hook_routes.references import donor_references
 

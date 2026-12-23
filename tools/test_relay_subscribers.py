@@ -158,25 +158,57 @@ def test_reap_executes_with_the_live_reconciliation_base(tmp_path):
     assert not failed.stdout
 
 
-def test_addressed_stop_candidate_preserves_donor_and_uses_an_explicit_binary_directory(tmp_path):
+def stop_operator(root, live):
+    """An operator tree whose personal Claude Code Stop relay line runs `live`."""
+    (root / "harnesses").mkdir(parents=True)
+    (root / "relay").mkdir()
+    (root / "relay/claude.json").write_text(json.dumps(live))
+    (root / "relay/other.json").write_text(json.dumps({"schema": 3, "searchPath": ["/other"], "subscribers": []}))
+    (root / "harnesses/hook-routes.toml").write_text("""
+[subscriber_files.stop]
+output = "relay/claude.json"
+[subscriber_files.other]
+output = "relay/other.json"
+[homes.claude]
+bindings = [
+  { event = "SessionStart", lines = [{ subscriber_file = "other" }] },
+  { event = "Stop", lines = [{ subscriber_file = "stop" }] },
+  { event = "Stop", lines = [{ command = "native" }] },
+]
+""")
+    return root
+
+
+def addressed_stop_candidate(tmp_path, live):
     candidate_bin = tmp_path / "candidate" / "bin"
     candidate_bin.mkdir(parents=True)
-    result = subprocess.run(
-        ["/usr/bin/python3", str(CHECKOUT / "scripts/addressed-stop-candidate.py"),
-         "--home", str(tmp_path), "--relay-bin-dir", str(candidate_bin), "--operator", str(FIXTURE)],
+    return candidate_bin, subprocess.run(
+        ["/usr/bin/python3", str(CHECKOUT / "scripts/addressed-stop-candidate.py"), "--home", str(tmp_path),
+         "--relay-bin-dir", str(candidate_bin), "--operator", str(stop_operator(tmp_path / "operator", live))],
         cwd=tmp_path, env={"PATH": os.defpath, "HOME": str(tmp_path)},
         capture_output=True, text=True,
     )
+
+
+def test_addressed_stop_candidate_adds_the_guard_to_the_live_stop_composition(tmp_path):
+    live = {"schema": 3, "searchPath": ["@HOME@/.local/bin", "/usr/bin"], "subscribers": [
+        {"name": "familiar", "argv": ["familiar", "observe"]},
+        {"name": "helper", "argv": ["env", "@HOME@/helper"]}]}
+    candidate_bin, result = addressed_stop_candidate(tmp_path, live)
     assert result.returncode == 0, result.stderr
     candidate = json.loads(result.stdout)
-    donor_path = FIXTURE / "relay/subscribers.donor-2.template.json"
-    donor = json.loads(donor_path.read_text().replace("@HOME@", str(tmp_path)))
-    assert donor["schema"] == 2
     assert candidate["schema"] == 3
-    assert candidate["searchPath"][0] == str(candidate_bin)
-    assert candidate["subscribers"][:-1] == donor["subscribers"]
+    assert candidate["searchPath"] == [str(candidate_bin), f"{tmp_path}/.local/bin", "/usr/bin"]
+    assert candidate["subscribers"][:-1] == [live["subscribers"][0],
+                                             {"name": "helper", "argv": ["env", f"{tmp_path}/helper"]}]
     assert candidate["subscribers"][-1] == {
         "name": "addressed-delivery", "purpose": "addressed-delivery", "role": "guard",
         "harnesses": ["claude-code"], "kinds": ["turn-end"], "nativeEvents": ["Stop"],
         "argv": ["relay", "addressed", "stop"], "timeoutMs": 750,
     }
+
+
+def test_addressed_stop_candidate_refuses_a_schema_2_composition(tmp_path):
+    _, result = addressed_stop_candidate(tmp_path, {"schema": 2, "subscribers": []})
+    assert result.returncode == 2
+    assert "schema-3 subscriber file" in result.stderr

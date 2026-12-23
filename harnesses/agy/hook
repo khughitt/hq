@@ -4,6 +4,8 @@
 SessionStart heals detached settings before collecting the owners' notices. PreToolUse
 heals detached settings and leaves permission handling to agy. Stop delegates claim
 policy to tasks and preserves native termination and refire behavior on transport failure.
+Owner commands come only from the host's --search-path, which is also the PATH they run
+with: the PATH a session inherits can name a project directory first.
 """
 import argparse
 import ctypes
@@ -159,11 +161,28 @@ def _run_owner(argv, envelope, env, *, cwd=None):
 def _owner_argv(command):
     argv = tuple(shlex.split(command))
     if not argv or not argv[0] or "/" in argv[0]:
-        raise ValueError("expected an owner command on PATH")
+        raise ValueError("expected an owner command name")
     return argv
 
 
-def _owner_notices(stdin, runtime, delegates, env):
+def _search_path(text):
+    directories = text.split(":")
+    if not all(os.path.isabs(directory) for directory in directories):
+        raise ValueError("expected absolute directories")
+    return directories
+
+
+def _run_listed_owner(argv, envelope, env, directories, *, cwd=None):
+    """Run an owner command from the host's list, which is also its PATH."""
+    from hook_routes.command_lookup import first_candidate
+
+    command, problem = first_candidate(argv[0], directories)
+    if command is None:
+        raise ValueError(problem or f"no {argv[0]} in {':'.join(directories)}")
+    return _run_owner([command, *argv[1:]], envelope, env | {"PATH": ":".join(directories)}, cwd=cwd)
+
+
+def _owner_notices(stdin, runtime, directories, delegates, env):
     refresh_detached_settings(env)
     sys.path.insert(0, str(ROOT / "tools"))
     from hook_routes import relay_runtime
@@ -182,7 +201,7 @@ def _owner_notices(stdin, runtime, delegates, env):
             **project, "subscriber": {"name": argv[0], "role": "notice"},
         })
         try:
-            done = _run_owner(argv, envelope, child_env, cwd=envelope["event"]["cwd"])
+            done = _run_listed_owner(argv, envelope, child_env, directories, cwd=envelope["event"]["cwd"])
             if done.returncode:
                 raise ValueError(f"exited {done.returncode}")
             reply = relay_runtime.call(runtime, "parse-notice", {"output": done.stdout.decode("utf-8")})
@@ -203,7 +222,7 @@ def _owner_notices(stdin, runtime, delegates, env):
     return _inject(combined.get("context"))
 
 
-def owner_stop(stdin, runtime, guard, env):
+def owner_stop(stdin, runtime, directories, guard, env):
     raw = ""
     stage = "read Stop input"
     try:
@@ -223,11 +242,10 @@ def owner_stop(stdin, runtime, guard, env):
         stage = "invoke guard"
         argv = shlex.split(guard)
         if not argv or not argv[0] or "/" in argv[0]:
-            raise ValueError("expected a guard command on PATH")
+            raise ValueError("expected a guard command name")
         stage = f"invoke {argv[0]}"
-        child_env = {key: env[key] for key in ("PATH", "HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME")
-                     if key in env}
-        done = _run_owner(argv, envelope, child_env)
+        child_env = {key: env[key] for key in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME") if key in env}
+        done = _run_listed_owner(argv, envelope, child_env, directories)
         if done.returncode:
             raise ValueError(f"exited {done.returncode}")
         stage = "parse guard reply"
@@ -250,6 +268,7 @@ def main(argv, stdin, stdout, env):
     if sub == "SessionStart":
         parser = argparse.ArgumentParser(prog="harnesses/agy/hook SessionStart")
         parser.add_argument("--runtime", required=True, type=Path)
+        parser.add_argument("--search-path", required=True, type=_search_path)
         parser.add_argument("--delegate", required=True, type=_owner_argv, action="append")
         try:
             args = parser.parse_args(argv[1:])
@@ -258,7 +277,7 @@ def main(argv, stdin, stdout, env):
         except SystemExit:
             return 2
         try:
-            reply = _owner_notices(stdin, args.runtime, args.delegate, env)
+            reply = _owner_notices(stdin, args.runtime, args.search_path, args.delegate, env)
         except (ImportError, OSError, ValueError) as error:
             detail = " ".join(str(error).splitlines())
             reply = _inject(_profile_failure_line(f"agy-hook SessionStart failed ({detail})"))
@@ -279,12 +298,13 @@ def main(argv, stdin, stdout, env):
     if sub == "Stop":
         parser = argparse.ArgumentParser(prog="harnesses/agy/hook Stop")
         parser.add_argument("--runtime", required=True, type=Path)
+        parser.add_argument("--search-path", required=True, type=_search_path)
         parser.add_argument("--guard", required=True)
         try:
             args = parser.parse_args(argv[1:])
         except SystemExit:
             return 2
-        stdout.write(json.dumps(owner_stop(stdin, args.runtime, args.guard, env)))
+        stdout.write(json.dumps(owner_stop(stdin, args.runtime, args.search_path, args.guard, env)))
         return 0
 
     sys.stderr.write(f"harnesses/agy/hook: unknown event {sub!r}\n")

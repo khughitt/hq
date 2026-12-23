@@ -7,8 +7,8 @@ import tomllib
 from typing import Literal
 
 __all__ = [
-    "Binding", "Finding", "Line", "NOTICES", "Removal", "RollbackBase", "RouteDrop", "RouteState", "Subscriber",
-    "SubscriberFile", "Table", "TargetSubscriberFile", "expand_path", "load", "load_candidate", "HQ",
+    "AGY_MATCHED_EVENTS", "Binding", "Finding", "Line", "NOTICES", "Removal", "RollbackBase", "RouteDrop",
+    "RouteState", "Subscriber", "SubscriberFile", "Table", "TargetSubscriberFile", "expand_path", "load", "load_candidate", "HQ",
 ]
 
 # The hq tree the tools run from: hq-owned files are read here, never from the operator tree.
@@ -18,6 +18,9 @@ HQ = Path(__file__).resolve().parents[2]
 # Finding codes that inform without failing a check: a route relay admits on evidence carried
 # from an earlier harness version until the contract probe observes the installed one.
 NOTICES = frozenset({"qualification-carried"})
+
+# The agy events whose hooks sit in matcher groups; its other events list bare commands.
+AGY_MATCHED_EVENTS = frozenset({"PreToolUse", "PostToolUse"})
 
 
 @dataclass(frozen=True)
@@ -80,6 +83,8 @@ class _SubscriberSelection:
     kinds: list[str] | None = None
     tools: list[str] | None = None
     nativeEvents: list[str] | None = None
+    # The command this file runs in place of the subscriber's own.
+    argv: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +196,17 @@ class Table:
         # Textual, as the renderer expands it: a Path would hide what relay refuses.
         return [f"{home}{entry[1:]}" if entry.startswith("~/") else entry for entry in self.search_path]
 
+    def selected_argv(self, entry: _SubscriberSelection) -> tuple[str, ...]:
+        """The command a subscriber file runs for one of its selections."""
+        return self.subscribers[entry.name].argv if entry.argv is None else entry.argv
+
+    def replaced_commands(self):
+        """(file, selection) of each selection that names its own command."""
+        for name, source in (self.subscriber_files | self.target_files).items():
+            for entry in source.subscribers:
+                if entry.argv is not None:
+                    yield name, entry
+
     def bindings(self):
         for name, home in self.homes.items():
             for index, binding in enumerate(home.bindings):
@@ -234,10 +250,16 @@ def _selections(subscribers, where):
     for entry in subscribers:
         if not isinstance(entry, dict):
             raise ValueError(f"{where}: expected a named subscriber selection")
+        name = entry.get("name", "<unnamed>")
+        if "argv" in entry:
+            argv = entry["argv"]
+            if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) and arg for arg in argv):
+                raise ValueError(f"{where}:{name}: argv must be a nonempty list of nonempty arguments")
+            entry = entry | {"argv": tuple(argv)}
         try:
             selections.append(_SubscriberSelection(**entry))
         except TypeError as error:
-            raise ValueError(f"{where}:{entry.get('name', '<unnamed>')}: {error}") from error
+            raise ValueError(f"{where}:{name}: {error}") from error
     return tuple(selections)
 
 
@@ -278,6 +300,9 @@ def _validate_search_path(table):
         for name, source in (table.subscriber_files | table.target_files).items():
             if source.runtime in table.runtimes and table.subscriber_schema(source) == 3:
                 raise ValueError(f"subscriber_files.{name}: a schema 3 runtime needs a search_path")
+        for name, _, index, binding in table.bindings():
+            if any(line.kind == "bridge" for line in (*binding.lines, *binding.target)):
+                raise ValueError(f"homes.{name}:{binding.event}[{index}]: an agy bridge needs a search_path")
 
 
 def _validate_structure(table):
@@ -305,6 +330,8 @@ def _validate_structure(table):
         if home.harness not in ("agy", "claude-code", "codex"):
             raise ValueError(f"homes.{name}: unknown harness {home.harness!r}")
         where = f"homes.{name}:{binding.event}[{index}]"
+        if home.harness == "agy" and binding.matcher is not None and binding.event not in AGY_MATCHED_EVENTS:
+            raise ValueError(f"{where}: agy applies no matcher to this event")
         for lines, files in (
             (binding.lines, table.subscriber_files),
             (binding.target, table.subscriber_files | table.target_files),
@@ -347,11 +374,11 @@ def _validate_structure(table):
                     if len(launcher) != 1 or not launcher[0]:
                         raise ValueError(f"{where}: bridge command must contain only the launcher")
                     if any(not argv[0] or "/" in argv[0] for argv in line.delegates):
-                        raise ValueError(f"{where}: bridge delegates must name commands on PATH")
+                        raise ValueError(f"{where}: bridge delegates must name commands in search_path")
                     if len(set(line.delegates)) != len(line.delegates):
                         raise ValueError(f"{where}: duplicate delegate command")
                     if binding.event == "Stop" and len(line.delegates) != 1:
-                        raise ValueError(f"{where}: Stop bridge requires one guard command on PATH")
+                        raise ValueError(f"{where}: Stop bridge requires one guard command in search_path")
                 elif (line.runtime not in table.runtimes or line.subscriber_file not in files
                       or line.delegates or not (line.outer_ms and line.timeout)):
                     raise ValueError(f"{where}: relay line needs a known runtime and subscriber file, budget and timeout")

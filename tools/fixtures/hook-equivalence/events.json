@@ -162,6 +162,24 @@
     ]
   },
   {
+    "harness": "claude-code",
+    "version": "2.1.353",
+    "sessionMode": "interactive",
+    "event": "SessionStart",
+    "payload": {
+      "session_id": "fixture-session",
+      "hook_event_name": "SessionStart",
+      "source": "clear"
+    },
+    "upstream": "hq-331645 probe-evidence.md, section 1 (Claude Code 2.1.353 interactive /clear: keys cwd, hook_event_name, session_id, source, transcript_path, and no model)",
+    "changes": [
+      "the 2.1.331 interactive startup payload with source changed to clear",
+      "session_id replaced with fixture-session",
+      "cwd replaced with the fixture checkout",
+      "transcript_path replaced with the fixture home path"
+    ]
+  },
+  {
     "harness": "codex",
     "version": "0.177.4",
     "sessionMode": "interactive",

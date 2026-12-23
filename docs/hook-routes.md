@@ -13,20 +13,21 @@ renders it into the files under `local/` that the homes link to. `just setup` se
 table from `examples/harnesses/hook-routes.toml`: native lines only (turn-pause and the
 agy settings heal, routed through the `~/.local/bin/` launchers `links.toml` declares),
 no relay. `@HQ@` in a custom table command expands to the checkout recorded with the home
-in `local/render.toml`. Every command takes `--table PATH` and
+in `local/render.toml`, and the argument `PATH=@SEARCH_PATH@` in a native command to the
+table's `search_path` for that home, quoted as one word. Every command takes `--table PATH` and
 `--launch PATH` to override those. The sections below on relay routes, qualification and
 cutovers describe a richer table, such as the frozen operator composition the tests use
 (`tools/fixtures/hook-routes/`).
 
 | Table | Fields |
 | --- | --- |
-| `homes` | Each home names its harness, repository-relative settings path and ordered bindings. Each binding names an event, an optional matcher and its ordered lines. |
+| `homes` | Each home names its harness, repository-relative settings path and ordered bindings. Each binding names an event, an optional matcher and its ordered lines. An agy binding takes a matcher only on `PreToolUse` and `PostToolUse`; agy applies none elsewhere, so the table refuses one. |
 | Lines | Each names its policies and any harness timeout in seconds. A native line names its literal command. A relay line names a runtime, subscriber file and outer budget in milliseconds. `relay_event` supplies a distinct relay event argument when needed, and `relay_kind` records the expected selector kind. A Claude `AskUserQuestion` `ask` line (`ask = true`, optional `handback = true` on `PreToolUse`) names its runtime and timeout and renders `relay ask`. An agy bridge line names its transport command, runtime and ordered delegate argv. |
 | `states` | Policy defaults. A line's `states` map can replace a policy's metadata for that binding. Native routes name an owner and reason. Existing relay routes name an owner and the grant for the current deployment. Relay routes cite qualification `records`. Ask routes name an owner and `@<version>` capability `evidence`. Bridge routes cite fixture `evidence`. `activation` names the user grant task note that made a former target live. |
 | `runtimes` | Each version names the command, runtime script and relay commit in that runtime's lock. `subscriber_schema` is the subscriber file schema that relay reads, 2 by default or 3. |
-| `search_path` | The host's ordered command directories, each starting with `/` or `~/`. Every file whose runtime reads schema 3 is rendered with it, and needs it nonempty. |
+| `search_path` | The host's ordered command directories, each starting with `/` or `~/`. Every file whose runtime reads schema 3 is rendered with it, and needs it nonempty, as does an agy bridge line. |
 | `subscribers` | Each subscriber names its policy, role, argv and `timeoutMs`. Observers can declare a registry and event-specific `privateFields`. |
-| `subscriber_files` | Each file names a runtime for digest addressing or a literal deployed path, a repository-relative template output and ordered named selections. A selection can carry `harnesses`, `kinds`, `tools` and `nativeEvents` filters. A file declared by path renders schema 2, so it cannot serve a schema-3 runtime. `reconciliation_file` names the file the standalone relay reconciles through, in the schema its pin reads. |
+| `subscriber_files` | Each file names a runtime for digest addressing or a literal deployed path, a repository-relative template output and ordered named selections. A selection can carry `harnesses`, `kinds`, `tools` and `nativeEvents` filters, and an `argv` that replaces the subscriber's own command in that file only, for files that must run one subscriber differently. Render, preflight, path checks, donor status and equivalence all read the replaced command. A file declared by path renders schema 2, so it cannot serve a schema-3 runtime. `reconciliation_file` names the file the standalone relay reconciles through, in the schema its pin reads. |
 | `target_files` | New compositions name a runtime version and ordered subscriber selections. `reconciliation_next` selects a target composition for reconciliation. |
 | `removals` | Each retirement names a subscriber and the authorizing owner task. Move every binding whose file contains that subscriber, and move reconciliation if it uses the file. |
 | `rollback_bases` | Retained subscriber file names and literal commands that still count as donor references. |
@@ -42,9 +43,9 @@ are whole-file renders.
 A file renders in the schema its runtime reads: `{"schema": 2, "subscribers": …}`, or
 `{"schema": 3, "searchPath": …, "subscribers": …}` with `search_path` in it, placeholders
 and all. The list must be one relay accepts once this home is expanded (distinct,
-normalized, without `:`), and the table is refused otherwise. v0.15.0, the
-standalone pin, and v0.13.0, the Codex hook runtime, read schema 3, so `reconcile-v0.15.0`,
-`codex-v0.13.0` and `codex-work-v0.13.0` hold the list. The
+normalized, without `:`), and the table is refused otherwise. v0.16.0, the
+Claude Code and agy hook runtime and the standalone pin, and v0.13.0, the Codex hook runtime,
+read schema 3, so every subscriber file in the live table holds the list. The
 user confirms the list at the activation that first uses it; a later edit changes the
 digest of each file that holds it, and so needs a new deployment and new qualification of
 its routes.
@@ -77,7 +78,9 @@ lets the target end that policy's route on one home's event. `check` refuses a d
 without an owner, of a policy that is not built in, listed twice, naming no live
 route, or whose target still routes the policy. A policy can move to another group for
 that event and matcher. The two literal Claude Notification matchers are disjoint.
-Overlap involving other matchers is rejected.
+SessionStart matchers made only of `startup`, `resume`, `clear` and `compact` are compared
+as sets, so they overlap only when they share a source. Any other pair of matchers counts
+as overlapping, and a policy on both is rejected.
 
 Relay owns event projection. The shipped relay lines declare the built-in and
 subscriber policies observed with the pinned runtime and record their expected
@@ -181,10 +184,9 @@ admit the installed version.
   subscriber bytes. Live preflight first checks the checked-in hooks and template
   against the current home's render. Each consuming runtime loads the deployed file through relay's
   public config reader, including the standalone pin for reconciliation. Preflight
-  checks the interpreter and script or observer behind the shipped `env` wrappers
-  and the executables in each agy bridge line’s declared delegate argv. Commands are
-  looked up on the caller's `PATH`, except that a schema-3 file's subscribers are looked up
-  as relay does, only in `search_path`: the first directory that holds the command decides
+  checks the interpreter and script or observer behind the shipped `env` wrappers.
+  Commands are looked up on the caller's `PATH`, except that a schema-3 file's subscribers
+  and an agy bridge line's delegates are looked up as relay does, only in `search_path`: the first directory that holds the command decides
   (`unusable-command` when it is not an executable regular file), and the interpreter an
   `#!/usr/bin/env` script names must be found there too, for the command itself and for the
   absolute script an `env` wrapper runs. Existing
@@ -207,21 +209,31 @@ The bridge can call `relay_runtime.call(package, "project", payload)` with
 and `registry`. The result is relay's subscriber envelope. The `parse-guard`
 operation takes reply text in `output` and returns relay's parsed guard reply.
 The SessionStart bridge uses `parse-notice` on each owner's stdout and passes the
-ordered contexts to `combine`. Both operations use the v0.6.0 public exports.
+ordered contexts to `combine`. Both operations use public exports relay has had since v0.6.0.
 
-An agy SessionStart bridge line supplies the launcher in `command`. The renderer
-adds `SessionStart --runtime PACKAGE` and one `--delegate` per declared argv in
+An agy bridge line supplies the launcher in `command`. The renderer runs it with
+`/usr/bin/python3` and passes `--search-path DIR:DIR:…`, the table's `search_path` for the
+home, so a session's inherited `PATH` chooses neither the interpreter nor an owner command.
+The bridge requires the option. It finds each owner by relay's rule (the first directory
+that holds the name decides, and it must be an executable regular file) and gives the
+owner the same list as its `PATH`. An owner it cannot find is a failed owner, handled as
+below.
+
+For SessionStart the renderer
+adds `SessionStart --runtime PACKAGE`, the search path and one `--delegate` per declared argv in
 order. Duplicate delegate argv are rejected before any owner runs. The bridge
-heals detached settings first, then runs each owner on PATH
+heals detached settings first, then runs each owner
 with its projected envelope and a ten-second timeout. It injects one system
 message with the combined context, or replies `{}` when every notice is empty.
 A failed owner contributes a diagnostic. If the diagnostic does not fit in the
 combined context, the bridge writes the same failure to stderr. A failed profile or event projection
-keeps the visible `profile: unresolved` line. SessionStart loads v0.6.0 and calls
+keeps the visible `profile: unresolved` line. The live line loads v0.16.0 and calls
 `lore hook profile-notice` followed by `mindful notice session-start`.
 
-The agy Stop bridge accepts `Stop --runtime PACKAGE --guard 'tasks hook claim-guard'`.
-A Stop bridge line supplies only the launcher in `command`. The renderer derives
+The agy Stop bridge accepts
+`Stop --runtime PACKAGE --search-path DIRS --guard 'tasks hook claim-guard'`. agy skips the
+hooks listed after one that replies `continue`, so a hook that must run at every Stop goes
+before the bridge. The renderer derives
 the package directory from the declared runtime and the guard argv from the single
 entry in `delegates`. The bridge reads up
 to 4 MiB of native UTF-8 input, projects it for the guard and gives the owner ten
@@ -229,4 +241,4 @@ seconds to reply. On Linux the bridge adopts and reaps any descendants the guard
 leaves, including its separately grouped facts reader. An owner denial becomes agy's `continue` with the owner's reason.
 An owner allowance becomes `{}`. On a transport failure, agy's own termination
 reasons and positive safe-integer refires allow the turn to end. Other failures
-produce a one-line `continue` reason. Stop loads v0.5.0 and calls the guard once.
+produce a one-line `continue` reason. The live line loads v0.16.0 and calls the guard once.
