@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render an inactive Claude Code Stop candidate from the qualified HQ donor."""
+"""Render an inactive Claude Code Stop candidate from the personal home's live Stop composition."""
 
 import argparse
 import json
@@ -19,6 +19,14 @@ def absolute(value: str) -> Path:
     return path.resolve()
 
 
+def stop_template(operator: Path) -> Path:
+    """The tracked template of the file the personal Claude Code home's Stop relay line runs."""
+    routes = tomllib.loads((operator / "harnesses/hook-routes.toml").read_text())
+    (name,) = [line["subscriber_file"] for binding in routes["homes"]["claude"]["bindings"]
+               if binding["event"] == "Stop" for line in binding["lines"] if "subscriber_file" in line]
+    return operator / routes["subscriber_files"][name]["output"]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=absolute, required=True, help="isolated qualification home")
@@ -26,16 +34,10 @@ def main() -> None:
     parser.add_argument("--operator", type=absolute, default=OPERATOR,
                         help="operator tree with harnesses/hook-routes.toml and relay/ (default: this checkout's local/)")
     args = parser.parse_args()
-    donor = json.loads((args.operator / "relay/subscribers.donor-2.template.json").read_text())
-    if donor["schema"] != 2:
-        parser.error("the donor-2 source must use subscriber schema 2")
-    routes = tomllib.loads((args.operator / "harnesses/hook-routes.toml").read_text())
-    search_path = [str(args.relay_bin_dir), *[
-        str(args.home / entry[2:]) if entry.startswith("~/") else entry
-        for entry in routes["search_path"]
-    ]]
-    for subscriber in donor["subscribers"]:
-        subscriber["argv"] = [part.replace("@HOME@", str(args.home)) for part in subscriber["argv"]]
+    live = json.loads(stop_template(args.operator).read_text().replace("@HOME@", str(args.home)))
+    if live["schema"] != 3:
+        parser.error("the personal Claude Code Stop line must use a schema-3 subscriber file")
+    search_path = [str(args.relay_bin_dir), *live["searchPath"]]
     delivery = {
         "name": "addressed-delivery",
         "purpose": "addressed-delivery",
@@ -47,7 +49,7 @@ def main() -> None:
         "timeoutMs": 750,
     }
     json.dump({"schema": 3, "searchPath": list(dict.fromkeys(search_path)),
-               "subscribers": [*donor["subscribers"], delivery]}, sys.stdout, indent=2)
+               "subscribers": [*live["subscribers"], delivery]}, sys.stdout, indent=2)
     sys.stdout.write("\n")
 
 
