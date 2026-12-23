@@ -90,8 +90,9 @@ def _home_links(table):
     entries, _ = load_links(table.root.parent, manifest=table.source / "links.toml",
                             overlay=table.root / "links.toml", resolve_projects=False)
     by_target = {entry.target: entry.link for entry in entries if entry.kind == "link"}
-    return {settings.path: by_target[table.root / settings.path]
-            for settings in table.homes.values() if table.root / settings.path in by_target}
+    outputs = [settings.path for settings in table.homes.values()]
+    outputs += [extension.output for extension in table.extensions.values()]
+    return {output: by_target[table.root / output] for output in outputs if table.root / output in by_target}
 
 
 def _status(args, table):

@@ -98,6 +98,11 @@ def expand_command(text, table, home):
     return text
 
 
+def _subscriber_path(table, name, home):
+    source = table.subscriber_files[name]
+    return home / ".config/relay" / subscriber_address(source, subscriber_bytes(table, source, home), home)
+
+
 def _command(table, binding, line, harness, home):
     if line.kind == "bridge":
         [launcher] = shlex.split(expand_command(line.command, table, home))
@@ -115,9 +120,7 @@ def _command(table, binding, line, harness, home):
     if line.kind == "ask":
         handback = " --handback" if line.handback else ""
         return f"{_quote(command)} {_quote(script)} ask --harness {harness}{handback} {binding.event}"
-    subscribers = table.subscriber_files[line.subscriber_file]
-    address = subscriber_address(subscribers, subscriber_bytes(table, subscribers, home), home)
-    subscriber_path = home / ".config/relay" / address
+    subscriber_path = _subscriber_path(table, line.subscriber_file, home)
     event = binding.event if line.relay_event is None else line.relay_event
     return (
         f"{_quote(command)} {_quote(script)}"
@@ -181,8 +184,17 @@ def subscriber_address(source, data, home):
     return f"{source.runtime}-{sha256(data).hexdigest()[:12]}/relay/subscribers.json"
 
 
+def _extension_pins(table, extension, home):
+    """What a tracked wrapper needs to bind one relay release: its node, package and subscriber file."""
+    runtime = table.runtimes[extension.runtime]
+    return {"node": runtime.argv(home)[0], "package": str(runtime.package_dir(home)),
+            "subscribersPath": str(_subscriber_path(table, extension.subscriber_file, home))}
+
+
 def settings_files(table, home):
-    files = {}
+    """Every file a home links to: each home's hook settings and each extension's pins."""
+    files = {extension.output: _json_file(_extension_pins(table, extension, home))
+             for extension in table.extensions.values()}
     for settings in table.homes.values():
         hooks = _hooks(table, settings, home)
         if settings.harness == "claude-code":

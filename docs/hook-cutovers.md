@@ -111,6 +111,19 @@ run_command and at Stop. The native claim guard has not been tried in a live agy
 check that it can refuse a Stop before relying on it. Restart agy sessions, because running
 ones cache the old command strings.
 
+## pi
+
+pi runs relay v0.16.0 through hq's wrapper extension with one `familiar` observer
+(`pi-v0.16.0`, hq-9e76fd, design hq-98b239). It had no relay hooks before, so rolling back
+means removing it. Every hook runtime in the table admits a pi row, but v0.5.0 and v0.6.0 do
+not, so this comes before any rollback to those.
+
+1. On each host, remove `~/.pi/agent/extensions/relay.ts` and `~/.pi/agent/relay.json`, and
+   end pi sessions.
+2. Run `just relay-reap` and check that the registry holds no `pi:` row.
+3. Revert the pi merges in the operator repository and hq. Until then `verify-live` reports
+   the missing link.
+
 ## Codex cutover
 
 Both Codex homes run their seven relay lines (SessionStart, UserPromptSubmit,
