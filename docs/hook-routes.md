@@ -8,7 +8,7 @@ rollback, [home links](home-links.md) the homes the rendered files serve, and th
 [relay runbook](runbooks/relay-runtime.md) runtime installation.
 
 An operator's route table, `local/harnesses/hook-routes.toml`, declares their Claude
-Code, Codex and agy hook wiring and relay subscriber templates; `tools/hook_routes/`
+Code, Codex and agy hook wiring, pi's relay extension and relay subscriber templates; `tools/hook_routes/`
 renders it into the files under `local/` that the homes link to. `just setup` seeds the
 table from `examples/harnesses/hook-routes.toml`: native lines only (turn-pause and the
 agy settings heal, routed through the `~/.local/bin/` launchers `links.toml` declares),
@@ -28,6 +28,7 @@ cutovers describe a richer table, such as the frozen operator composition the te
 | `search_path` | The host's ordered command directories, each starting with `/` or `~/`. Every file whose runtime reads schema 3 is rendered with it, and needs it nonempty, as does an agy bridge line. |
 | `subscribers` | Each subscriber names its policy, role, argv and `timeoutMs`. Observers can declare a registry and event-specific `privateFields`. |
 | `subscriber_files` | Each file names a runtime for digest addressing or a literal deployed path, a repository-relative template output and ordered named selections. A selection can carry `harnesses`, `kinds`, `tools` and `nativeEvents` filters, and an `argv` that replaces the subscriber's own command in that file only, for files that must run one subscriber differently. Render, preflight, path checks, donor status and equivalence all read the replaced command. A file declared by path renders schema 2, so it cannot serve a schema-3 runtime. `reconciliation_file` names the file the standalone relay reconciles through, in the schema its pin reads. |
+| `extensions` | Optional; `pi` is the only name. `[extensions.pi]` names a `runtime`, a `subscriber_file` of that runtime, an `output`, and the `owner` and `grant` of its deployment ([pi's extension](#pis-extension)). |
 | `target_files` | New compositions name a runtime version and ordered subscriber selections. `reconciliation_next` selects a target composition for reconciliation. |
 | `removals` | Each retirement names a subscriber and the authorizing owner task. Move every binding whose file contains that subscriber, and move reconciliation if it uses the file. |
 | `rollback_bases` | Retained subscriber file names and literal commands that still count as donor references. |
@@ -58,7 +59,48 @@ with `preflight`, against the live home. `tools/hook-routes validate` validates 
 and renders it in memory without comparing outputs; `--no-checkout-paths` also refuses
 checkout paths in hook bindings, subscribers, and companion `statusLine` settings (hq's
 pre-commit runs `validate --no-checkout-paths` on the example table). `tools/hook-routes verify-live` compares the render with the files the home
-links resolve to and the subscriber files deployed under `~/.config/relay`.
+links resolve to and the subscriber files deployed under `~/.config/relay`. It also reports an
+extension's wrapper whose home link is undeclared, unreadable or serves another file.
+
+## pi's extension
+
+pi has no hook settings: one extension binds every event relay forwards for it, so
+`[extensions.pi]` has no per-event lines.
+
+```toml
+[extensions.pi]
+runtime = "v0.16.0"
+subscriber_file = "pi-v0.16.0"
+output = "harnesses/pi/relay.json"
+owner = "hq-9e76fd"
+grant = "hq-9e76fd:pi-activation"
+```
+
+It renders `{"node": …, "package": …, "subscribersPath": …}`: the runtime's command, its
+package directory and the digest-addressed subscriber file, all absolute. The tracked wrapper
+`harnesses/pi/extensions/relay.ts` reads that file as `relay.json` in pi's agent directory
+(`PI_CODING_AGENT_DIR` or `~/.pi/agent`) and calls the named package's `bind` with its own
+`bin/relay.js`, so binding, binary and file always come from one release. The operator's
+`local/links.toml` links both, since a checkout without relay has no `relay.json`:
+
+```toml
+[harness.pi.links]
+"extensions/relay.ts" = "harnesses/pi/extensions/relay.ts"
+"relay.json" = "local/harnesses/pi/relay.json"
+```
+
+A missing or invalid `relay.json`, or an absent package, stops pi with an error naming the
+file; `pi -ne` starts pi without extensions. A missing subscriber file does not: each hook
+fails and relay logs it to `pi-extension.log` in its state directory. So run `deploy live`
+before a render that names a new file goes live. A running pi keeps what it loaded until
+`/reload` or a restart.
+
+The table's checks treat the extension as one relay line per forwarded event
+(`extensions.pi:session_start[0]` and so on), each with relay's fixed five-second lifetime and
+the state `existing` under the declared owner and grant. So `check`, `deploy live`,
+`verify-live`, `status` and `preflight` cover it like any relay line, and preflight asks the
+pinned relay to admit the file for all six events. Five seconds fit one observer of at most
+584 ms. A candidate slice cannot change an extension.
 
 ## Proposed cutovers
 

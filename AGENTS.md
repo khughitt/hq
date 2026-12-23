@@ -85,7 +85,8 @@ The generated global Projects block is checked by lore.
 - `palette.toml` and `tools/palette`: guild harness, model-family and status colours (docs/palette.md).
 - `agents/skills/session-logs/`: session-store guidance. `agents/bin/` keeps session-episodes, wake-judge and their tests.
 - `harnesses/pi/`: the pinned pi install (`just pi-install`), its launcher, the `settings.json`
-  its home links to (`local/harnesses/pi/settings.json`), `harnesses/pi/extensions/harness-state.ts`, and the probes
+  its home links to (`local/harnesses/pi/settings.json`), its extensions `harnesses/pi/extensions/harness-state.ts` and
+  `harnesses/pi/extensions/relay.ts` (relay's binding, pinned by the route table's `[extensions.pi]`), and the probes
   behind the `pi` and `pi-durable` facts. A version change reruns the probes (docs/harness-capabilities.md).
 - `relay/`: the pinned relay runtime (`just relay-install`) and its launcher.
 - `tools/session-archive` and `systemd/user/`: transcript capture and pruning.

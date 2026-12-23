@@ -1,5 +1,6 @@
 """Read the declared hook routes and their rendering inputs."""
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from pathlib import Path
 import posixpath
 import shlex
@@ -7,7 +8,7 @@ import tomllib
 from typing import Literal
 
 __all__ = [
-    "AGY_MATCHED_EVENTS", "Binding", "Finding", "Line", "NOTICES", "Removal", "RollbackBase", "RouteDrop",
+    "AGY_MATCHED_EVENTS", "Binding", "EXTENSION_EVENTS", "EXTENSION_WRAPPERS", "Extension", "Finding", "Line", "NOTICES", "Removal", "RollbackBase", "RouteDrop",
     "RouteState", "Subscriber", "SubscriberFile", "Table", "TargetSubscriberFile", "expand_path", "load", "load_candidate", "HQ",
 ]
 
@@ -21,6 +22,17 @@ NOTICES = frozenset({"qualification-carried"})
 
 # The agy events whose hooks sit in matcher groups; its other events list bare commands.
 AGY_MATCHED_EVENTS = frozenset({"PreToolUse", "PostToolUse"})
+
+# The harnesses whose hooks are one extension, with the relay event names that relay's binding
+# forwards and the kind each carries.
+EXTENSION_EVENTS = {"pi": {
+    "session_start": "session-start", "agent_start": "activity", "agent_settled": "turn-end",
+    "agent_settled:aborted": "idle", "agent_settled:error": "turn-error", "session_shutdown": "session-end",
+}}
+# The tracked file each harness loads to bind its extension; without it the harness runs unbound.
+EXTENSION_WRAPPERS = {"pi": "harnesses/pi/extensions/relay.ts"}
+# The fixed lifetime relay's extension binding gives each hook process.
+_EXTENSION_SECONDS = 5
 
 
 @dataclass(frozen=True)
@@ -151,6 +163,16 @@ class _Home:
     bindings: tuple[Binding, ...]
 
 
+@dataclass(frozen=True)
+class Extension:
+    """A harness extension that binds every event it forwards to one relay release and file."""
+    runtime: str
+    subscriber_file: str
+    output: str
+    owner: str
+    grant: str
+
+
 def expand_path(path: str, home: Path) -> str:
     return str(home / path[2:]) if path.startswith("~/") else path
 
@@ -179,6 +201,7 @@ class Table:
     subscriber_files: dict[str, SubscriberFile]
     runtimes: dict[str, _Runtime]
     homes: dict[str, _Home]
+    extensions: dict[str, Extension] = field(default_factory=dict)
     target_files: dict[str, TargetSubscriberFile] = field(default_factory=dict)
     reconciliation_next: str | None = None
     removals: tuple[Removal, ...] = ()
@@ -207,8 +230,30 @@ class Table:
                 if entry.argv is not None:
                     yield name, entry
 
+    @cached_property
+    def _extension_homes(self) -> dict[str, _Home]:
+        """Each extension as the relay lines its events amount to, so every route check covers it."""
+        homes = {}
+        for harness, extension in self.extensions.items():
+            state = RouteState("existing", owner=extension.owner, grant=extension.grant)
+            entries = self.subscriber_files[extension.subscriber_file].subscribers
+            bindings = []
+            for event, kind in EXTENSION_EVENTS[harness].items():
+                policies = tuple(dict.fromkeys(("relay-hooks", *(
+                    self.subscribers[entry.name].policy for entry in entries
+                    if (entry.harnesses is None or harness in entry.harnesses)
+                    and (entry.kinds is None or kind in entry.kinds)
+                    and (entry.nativeEvents is None or event in entry.nativeEvents)))))
+                line = Line(policies, runtime=extension.runtime, subscriber_file=extension.subscriber_file,
+                            outer_ms=_EXTENSION_SECONDS * 1000, timeout=_EXTENSION_SECONDS, relay_kind=kind,
+                            states=dict.fromkeys(policies, state))
+                bindings.append(Binding(event, None, (line,)))
+            homes[f"extensions.{harness}"] = _Home(harness, extension.output, tuple(bindings))
+        return homes
+
     def bindings(self):
-        for name, home in self.homes.items():
+        """Every binding of the homes, then those the extensions amount to (which `homes` omits)."""
+        for name, home in (self.homes | self._extension_homes).items():
             for index, binding in enumerate(home.bindings):
                 yield name, home, index, binding
 
@@ -305,6 +350,20 @@ def _validate_search_path(table):
                 raise ValueError(f"homes.{name}:{binding.event}[{index}]: an agy bridge needs a search_path")
 
 
+def _validate_extensions(table):
+    for name, extension in table.extensions.items():
+        where = f"extensions.{name}"
+        if name not in EXTENSION_EVENTS:
+            raise ValueError(f"{where}: only {', '.join(EXTENSION_EVENTS)} can be an extension")
+        if extension.runtime not in table.runtimes:
+            raise ValueError(f"{where}: unknown runtime {extension.runtime!r}")
+        if extension.subscriber_file not in table.subscriber_files:
+            raise ValueError(f"{where}: unknown subscriber file {extension.subscriber_file!r}")
+        # A file declared by path has no runtime, and so no address of its own bytes.
+        if table.subscriber_files[extension.subscriber_file].runtime != extension.runtime:
+            raise ValueError(f"{where}: runtime differs from its subscriber file runtime")
+
+
 def _validate_structure(table):
     if table.reconciliation_file is None:
         if table.subscriber_files:
@@ -318,18 +377,26 @@ def _validate_structure(table):
 
     subscriber_outputs = [source.output for source in table.subscriber_files.values()]
 
-    outputs = [home.path for home in table.homes.values()] + subscriber_outputs
+    outputs = [home.path for home in table.homes.values()] + subscriber_outputs + [
+        extension.output for extension in table.extensions.values()]
     if len(set(outputs)) != len(outputs):
         raise ValueError("hook routes repeat an output path")
     for output in outputs:
         if not (table.root / output).resolve().is_relative_to(table.root.resolve()) or Path(output).is_absolute():
             raise ValueError(f"output path is outside the checkout: {output!r}")
 
-    all_policies = set(table.states)
-    for name, home, index, binding in table.bindings():
+    for name, home in table.homes.items():
         if home.harness not in ("agy", "claude-code", "codex"):
             raise ValueError(f"homes.{name}: unknown harness {home.harness!r}")
-        where = f"homes.{name}:{binding.event}[{index}]"
+    for name, source in (table.subscriber_files | table.target_files).items():
+        for entry in source.subscribers:
+            if entry.name not in table.subscribers:
+                raise ValueError(f"subscriber_files.{name}: unknown subscriber {entry.name!r}")
+    _validate_extensions(table)
+
+    all_policies = set(table.states)
+    for name, home, index, binding in table.bindings():
+        where = f"{name if home.harness in EXTENSION_EVENTS else f'homes.{name}'}:{binding.event}[{index}]"
         if home.harness == "agy" and binding.matcher is not None and binding.event not in AGY_MATCHED_EVENTS:
             raise ValueError(f"{where}: agy applies no matcher to this event")
         for lines, files in (
@@ -393,10 +460,6 @@ def _validate_structure(table):
         if subscriber.policy not in all_policies:
             raise ValueError(f"subscribers.{name}: unknown policy {subscriber.policy!r}")
     for name, source in (table.subscriber_files | table.target_files).items():
-        for entry in source.subscribers:
-            if entry.name not in table.subscribers:
-                raise ValueError(f"subscriber_files.{name}: unknown subscriber {entry.name!r}")
-    for name, source in (table.subscriber_files | table.target_files).items():
         if source.runtime is None:
             continue
         if source.runtime not in table.runtimes:
@@ -423,6 +486,7 @@ def load(path: Path, *, source: Path = HQ, launch: Path | None = None) -> Table:
         subscriber_files=_named(data.get("subscriber_files", {}), _subscriber_file),
         runtimes=_named(data.get("runtimes", {}), _Runtime),
         homes=_named(data["homes"], _home),
+        extensions=_named(data.get("extensions", {}), Extension),
         target_files=_named(data.get("target_files", {}), _target_file),
         reconciliation_next=data.get("reconciliation_next"),
         removals=tuple(Removal(**fields) for fields in data.get("removals", ())),
