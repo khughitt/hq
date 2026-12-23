@@ -10,7 +10,7 @@ import subprocess
 from .deploy import review_files
 from .qualification import admit_binding, qualification_findings
 from .relay_runtime import call, package_for, standalone_package
-from .render import expand_launch, subscriber_address, subscriber_bytes
+from .render import expand_command, subscriber_address, subscriber_bytes
 from .rules import validate
 from .table import Finding, expand_path
 
@@ -127,7 +127,7 @@ def run(table, *, home: Path, path_env: str, next_dir: Path | None) -> list[Find
         for line in (*active, *previous):
             commands = [*line.delegates]
             if line.command:
-                commands.append(shlex.split(expand_launch(line.command, table)))
+                commands.append(shlex.split(expand_command(line.command, table, home)))
             if line.runtime:
                 runtime = table.runtimes[line.runtime]
                 commands.append(runtime.argv(home))

@@ -147,6 +147,37 @@ def test_current_with_two_runnable_paths_refused(table):
     ]
 
 
+def _session_starts(table, *matchers):
+    start = table.homes["codex"].bindings[0].lines
+    return _stop(table, *(Binding("SessionStart", matcher, start) for matcher in matchers))
+
+
+@pytest.mark.parametrize("left, right, overlap", [
+    ("compact", "startup|resume|clear", False),
+    ("startup", "resume", False),
+    ("compact", "startup|resume|clear|compact", True),
+    ("clear|startup", "startup|resume", True),
+    ("compact", "compact", True),
+    # Anything but the four literal sources may match any of them.
+    ("compact", "startup|other", True),
+    ("compact", "start.*", True),
+    ("compact", "*", True),
+    ("compact", "", True),
+    ("compact", None, True),
+    ("compact", "startup|", True),
+])
+def test_session_start_sources_overlap_only_when_shared(table, left, right, overlap):
+    expected = ["duplicate-route"] if overlap else []
+    assert _findings(_session_starts(table, left, right)) == expected
+    assert _findings(_session_starts(table, right, left)) == expected
+
+
+def test_only_session_start_matchers_are_compared_as_sources(table):
+    lines = table.homes["codex"].bindings[0].lines
+    split = _stop(table, Binding("PreToolUse", "startup", lines), Binding("PreToolUse", "compact", lines))
+    assert _findings(split) == ["duplicate-route"]
+
+
 def _with_nonselecting_binding(table):
     from hook_routes.table import RouteState
 

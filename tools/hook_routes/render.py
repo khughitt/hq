@@ -3,13 +3,18 @@ from dataclasses import replace
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
 import shlex
 
 from .rules import validate
 from .table import Finding, SubscriberFile, Table, expand_path, load_candidate
 
 __all__ = ["render_live", "render_next", "render_candidate", "splice_claude_hooks", "check_live",
-           "subscriber_bytes", "subscriber_address", "claude_hooks", "settings_drift", "settings_files", "expand_launch"]
+           "subscriber_bytes", "subscriber_address", "claude_hooks", "settings_drift", "settings_files", "expand_command"]
+
+
+_SEARCH_PATH = "@SEARCH_PATH@"
+_SEARCH_PATH_ARGUMENT = re.compile(rf"(?<!\S)PATH={_SEARCH_PATH}(?!\S)")
 
 
 def _space(text, index):
@@ -73,18 +78,27 @@ def _quote(value):
     return "'" + value.replace("'", "'\"'\"'") + "'"
 
 
-def expand_launch(text, table):
-    """Expand @HQ@ to the checkout installed hooks run from."""
-    if "@HQ@" not in text:
-        return text
-    if table.launch is None:
-        raise ValueError(f"{text!r} uses @HQ@ but no launch path is known; run just setup or pass --launch")
-    return text.replace("@HQ@", shlex.quote(str(table.launch)))
+def expand_command(text, table, home):
+    """Fill a declared command's placeholders: @HQ@ is the checkout installed hooks run from, and
+    the argument PATH=@SEARCH_PATH@ the host's command directories in this home."""
+    if "@HQ@" in text:
+        if table.launch is None:
+            raise ValueError(f"{text!r} uses @HQ@ but no launch path is known; run just setup or pass --launch")
+        text = text.replace("@HQ@", shlex.quote(str(table.launch)))
+    if _SEARCH_PATH in text:
+        if not table.search_path:
+            raise ValueError(f"{text!r} uses {_SEARCH_PATH} but the table has no search_path")
+        # relay's command reader refuses a bare '=', so the whole argument is quoted.
+        argument = _quote("PATH=" + ":".join(table.search_directories(home)))
+        text = _SEARCH_PATH_ARGUMENT.sub(lambda _: argument, text)
+        if _SEARCH_PATH in text:
+            raise ValueError(f"{text!r}: {_SEARCH_PATH} is filled only as the bare argument PATH={_SEARCH_PATH}")
+    return text
 
 
 def _command(table, binding, line, harness, home):
     if line.kind == "bridge":
-        [launcher] = shlex.split(expand_launch(line.command, table))
+        [launcher] = shlex.split(expand_command(line.command, table, home))
         package = table.runtimes[line.runtime].package_dir(home)
         # Keep ~/ relative to the eventual shell's home, as in the native bridge.
         launcher = ("~/" + shlex.quote(launcher[2:]) if launcher.startswith("~/") else shlex.quote(launcher))
@@ -94,7 +108,7 @@ def _command(table, binding, line, harness, home):
             args.extend([option, shlex.join(delegate)])
         return launcher + " " + shlex.join(args)
     if line.kind == "native":
-        return expand_launch(line.command, table)
+        return expand_command(line.command, table, home)
     command, script = table.runtimes[line.runtime].argv(home)
     if line.kind == "ask":
         handback = " --handback" if line.handback else ""

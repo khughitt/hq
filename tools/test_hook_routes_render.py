@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from hook_routes.render import render_live, render_next, splice_claude_hooks, subscriber_bytes
-from hook_routes.table import TargetSubscriberFile, load
+from hook_routes.render import render_live, render_next, settings_files, splice_claude_hooks, subscriber_bytes
+from hook_routes.table import Line, TargetSubscriberFile, load
 from test_hook_routes_relay import PIN, runtime, shared_table  # noqa: F401  (runtime is a pytest fixture)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +42,39 @@ def schema_3(table, search_path=('~/.local/bin', '/usr/bin')):
     """The table with a relay whose subscriber files are schema 3 behind the live runtime's name."""
     runtimes = {**table.runtimes, 'v0.5.0': replace(table.runtimes['v0.5.0'], subscriber_schema=3)}
     return replace(table, runtimes=runtimes, search_path=search_path)
+
+
+def compact_profile(command):
+    """The table whose first personal Claude line is this native command, and that rendered command."""
+    table = schema_3(load(TABLE))
+    claude = table.homes['claude']
+    first = claude.bindings[0]
+    line = Line(('tasks-notices',), command=command, timeout=5)
+    bindings = (replace(first, lines=(line,)), *claude.bindings[1:])
+    return replace(table, homes={'claude': replace(claude, bindings=bindings)}), first
+
+
+def rendered_command(command, home=Path('/h'), **changes):
+    table, first = compact_profile(command)
+    settings = json.loads(settings_files(replace(table, **changes), home)[CLAUDE])
+    return settings['hooks'][first.event][0]['hooks'][0]['command']
+
+
+def test_a_native_command_takes_the_search_path_as_one_quoted_argument():
+    # relay's commandWords refuses a bare '=', so the whole assignment is quoted.
+    assert rendered_command('/usr/bin/env -u SECRET PATH=@SEARCH_PATH@ /usr/bin/python3 ~/hook') == (
+        "/usr/bin/env -u SECRET 'PATH=/h/.local/bin:/usr/bin' /usr/bin/python3 ~/hook")
+
+
+@pytest.mark.parametrize('command, changes', [
+    ('/usr/bin/env PATH=@SEARCH_PATH@ run', {'search_path': ()}),
+    ('/usr/bin/env PATH=@SEARCH_PATH@:/opt/bin run', {}),
+    ("/usr/bin/env 'PATH=@SEARCH_PATH@' run", {}),
+    ('run --path @SEARCH_PATH@', {}),
+])
+def test_a_search_path_argument_the_renderer_cannot_fill_is_refused(command, changes):
+    with pytest.raises(ValueError, match='SEARCH_PATH'):
+        rendered_command(command, **changes)
 
 
 @pytest.mark.parametrize('home, listed', [(None, '@HOME@/.local/bin'), (Path('/h'), '/h/.local/bin')])

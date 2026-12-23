@@ -15,6 +15,7 @@ __all__ = [
 ]
 
 _NOTIFICATION_MATCHERS = {"idle_prompt", "permission_prompt"}
+_SESSION_SOURCES = frozenset({"startup", "resume", "clear", "compact"})
 _HOME_PREFIXES = ("~/", "@HOME@/", "$HOME/", "${HOME}/")
 _AGY_BRIDGE = "d/hq/harnesses/agy/hook"
 _ASK_EVIDENCE = re.compile(r"\S+@(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)\Z")
@@ -94,9 +95,18 @@ def _declared_policies(table, line, entries):
     return dict.fromkeys((*line.policies, *(table.subscribers[entry.name].policy for entry in entries)))
 
 
+def _session_sources(matcher):
+    """The sources a SessionStart matcher names, or None when it is not a plain list of them."""
+    sources = frozenset((matcher or "").split("|"))
+    return sources if sources <= _SESSION_SOURCES else None
+
+
 def _overlap(event, left, right):
     if event == "Notification" and {left, right} == _NOTIFICATION_MATCHERS:
         return False
+    if event == "SessionStart":
+        sources = _session_sources(left), _session_sources(right)
+        return None in sources or not sources[0].isdisjoint(sources[1])
     return True
 
 

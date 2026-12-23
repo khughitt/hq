@@ -13,7 +13,8 @@ renders it into the files under `local/` that the homes link to. `just setup` se
 table from `examples/harnesses/hook-routes.toml`: native lines only (turn-pause and the
 agy settings heal, routed through the `~/.local/bin/` launchers `links.toml` declares),
 no relay. `@HQ@` in a custom table command expands to the checkout recorded with the home
-in `local/render.toml`. Every command takes `--table PATH` and
+in `local/render.toml`, and the argument `PATH=@SEARCH_PATH@` in a native command to the
+table's `search_path` for that home, quoted as one word. Every command takes `--table PATH` and
 `--launch PATH` to override those. The sections below on relay routes, qualification and
 cutovers describe a richer table, such as the frozen operator composition the tests use
 (`tools/fixtures/hook-routes/`).
@@ -77,7 +78,9 @@ lets the target end that policy's route on one home's event. `check` refuses a d
 without an owner, of a policy that is not built in, listed twice, naming no live
 route, or whose target still routes the policy. A policy can move to another group for
 that event and matcher. The two literal Claude Notification matchers are disjoint.
-Overlap involving other matchers is rejected.
+SessionStart matchers made only of `startup`, `resume`, `clear` and `compact` are compared
+as sets, so they overlap only when they share a source. Any other pair of matchers counts
+as overlapping, and a policy on both is rejected.
 
 Relay owns event projection. The shipped relay lines declare the built-in and
 subscriber policies observed with the pinned runtime and record their expected
