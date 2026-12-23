@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMMIT = json.loads((ROOT / "relay/package-lock.json").read_text())[
     "packages"]["node_modules/relay"]["resolved"].rpartition("#")[2]
 OUTPUT = "harnesses/pi/relay.json"
+WRAPPER = "harnesses/pi/extensions/relay.ts"
 EVENTS = ["session_start", "agent_start", "agent_settled", "agent_settled:aborted", "agent_settled:error",
           "session_shutdown"]
 PI_KINDS = ["session-start", "activity", "idle", "turn-end", "turn-error", "session-end"]
@@ -243,29 +244,43 @@ def test_preflight_needs_the_deployed_file(tmp_path, monkeypatch):
     assert ("deployed-file", "pi-file") in {(f.code, f.where) for f in findings}
 
 
-def test_verify_live_reads_the_home_link(tmp_path):
+def test_verify_live_reads_both_home_links(tmp_path):
     from hook_routes.deploy import deploy
     home = tmp_path / "home"
     table = table_at(tmp_path)
     write_live(table, home)
     home.mkdir()
     deploy(live_files(table, home), home)
-    assert [(f.code, f.where) for f in verify_live(table, home, {})] == [("unlinked", OUTPUT)]
-    link = home / "relay.json"
-    assert [(f.code, f.where) for f in verify_live(table, home, {OUTPUT: link})] == [("settings-read", OUTPUT)]
-    link.symlink_to(table.root / OUTPUT)
-    assert verify_live(table, home, {OUTPUT: link}) == []
+
+    def found(links):
+        return {(f.code, f.where) for f in verify_live(table, home, links)}
+
+    assert found({}) == {("unlinked", OUTPUT), ("unlinked", WRAPPER)}
+    pins, wrapper = home / "relay.json", home / "relay.ts"
+    links = {OUTPUT: pins, WRAPPER: wrapper}
+    assert found(links) == {("settings-read", OUTPUT), ("settings-read", WRAPPER)}
+    pins.symlink_to(table.root / OUTPUT)
+    wrapper.symlink_to(ROOT / "harnesses/pi/extensions/absent.ts")
+    assert found(links) == {("settings-read", WRAPPER)}
+    wrapper.unlink()
+    wrapper.symlink_to(ROOT / "harnesses/pi/extensions/harness-state.ts")
+    assert found(links) == {("wrapper-drift", WRAPPER)}
+    wrapper.unlink()
+    wrapper.symlink_to(ROOT / WRAPPER)
+    assert found(links) == set()
 
 
-def test_the_command_line_finds_the_link_in_the_operator_overlay(tmp_path):
+def test_the_command_line_finds_both_links_in_the_operator_overlay(tmp_path):
     checkout, home = tmp_path / "checkout", tmp_path / "home"
     for name in ("hook_routes", "home_links"):
         shutil.copytree(ROOT / "tools" / name, checkout / "tools" / name, ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copy(ROOT / "tools/hook-routes", checkout / "tools")
+    (checkout / WRAPPER).parent.mkdir(parents=True)
+    shutil.copy(ROOT / WRAPPER, checkout / WRAPPER)
     (checkout / "links.toml").write_text('[harness.pi]\nhome = "~/.pi/agent"\n[harness.pi.links]\n')
     (checkout / "local/harnesses").mkdir(parents=True)
     (checkout / "local/harnesses/hook-routes.toml").write_text(table_text())
-    (home / ".pi/agent").mkdir(parents=True)
+    (home / ".pi/agent/extensions").mkdir(parents=True)
 
     def tool(*args):
         return subprocess.run([sys.executable, str(checkout / "tools/hook-routes"), "--launch", str(checkout), *args],
@@ -276,8 +291,12 @@ def test_the_command_line_finds_the_link_in_the_operator_overlay(tmp_path):
         done = tool(*command)
         assert done.returncode == 0, done.stderr
     done = tool("verify-live")
-    assert done.returncode == 1 and f"{OUTPUT}: unlinked" in done.stderr
-    (checkout / "local/links.toml").write_text(f'[harness.pi.links]\n"relay.json" = "local/{OUTPUT}"\n')
+    assert done.returncode == 1 and f"{OUTPUT}: unlinked" in done.stderr and f"{WRAPPER}: unlinked" in done.stderr
+    (checkout / "local/links.toml").write_text(
+        f'[harness.pi.links]\n"relay.json" = "local/{OUTPUT}"\n"extensions/relay.ts" = "{WRAPPER}"\n')
     (home / ".pi/agent/relay.json").symlink_to(checkout / "local" / OUTPUT)
+    done = tool("verify-live")
+    assert done.returncode == 1 and f"{WRAPPER}: settings-read" in done.stderr and OUTPUT not in done.stderr
+    (home / ".pi/agent/extensions/relay.ts").symlink_to(checkout / WRAPPER)
     done = tool("verify-live")
     assert done.returncode == 0, done.stderr

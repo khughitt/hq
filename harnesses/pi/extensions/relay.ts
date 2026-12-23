@@ -4,19 +4,12 @@
 // A missing or invalid relay.json stops pi: a pet that never appears is harder to notice.
 // `pi -ne` starts pi without extensions.
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 
 const FIELDS = ["node", "package", "subscribersPath"] as const;
 type Pins = Record<(typeof FIELDS)[number], string>;
-
-// pi's own rule for the directory: an empty variable counts as unset, and ~ is the home.
-function agentDir(): string {
-  const configured = process.env.PI_CODING_AGENT_DIR;
-  return configured ? configured.replace(/^~(?=\/|$)/, () => homedir()) : join(homedir(), ".pi/agent");
-}
 
 function readPins(path: string): Pins {
   const pins = JSON.parse(readFileSync(path, "utf8"));
@@ -28,7 +21,7 @@ function readPins(path: string): Pins {
 }
 
 export default async function relay(pi: ExtensionAPI) {
-  const path = join(agentDir(), "relay.json");
+  const path = join(getAgentDir(), "relay.json");
   try {
     const { node, package: release, subscribersPath } = readPins(path);
     const { bind } = await import(pathToFileURL(join(release, "integrations/pi/index.js")).href);

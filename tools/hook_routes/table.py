@@ -8,7 +8,7 @@ import tomllib
 from typing import Literal
 
 __all__ = [
-    "AGY_MATCHED_EVENTS", "Binding", "EXTENSION_EVENTS", "Extension", "Finding", "Line", "NOTICES", "Removal", "RollbackBase", "RouteDrop",
+    "AGY_MATCHED_EVENTS", "Binding", "EXTENSION_EVENTS", "EXTENSION_WRAPPERS", "Extension", "Finding", "Line", "NOTICES", "Removal", "RollbackBase", "RouteDrop",
     "RouteState", "Subscriber", "SubscriberFile", "Table", "TargetSubscriberFile", "expand_path", "load", "load_candidate", "HQ",
 ]
 
@@ -29,6 +29,8 @@ EXTENSION_EVENTS = {"pi": {
     "session_start": "session-start", "agent_start": "activity", "agent_settled": "turn-end",
     "agent_settled:aborted": "idle", "agent_settled:error": "turn-error", "session_shutdown": "session-end",
 }}
+# The tracked file each harness loads to bind its extension; without it the harness runs unbound.
+EXTENSION_WRAPPERS = {"pi": "harnesses/pi/extensions/relay.ts"}
 # The fixed lifetime relay's extension binding gives each hook process.
 _EXTENSION_SECONDS = 5
 

@@ -18,7 +18,7 @@ from .qualification import qualification_findings
 from .references import changed_codex_entries, donor_references
 from .render import check_live, render_candidate, render_live, render_next
 from .rules import checkout_path_findings, route_status, validate
-from .table import HQ, load, load_candidate
+from .table import EXTENSION_WRAPPERS, HQ, load, load_candidate
 from .verify import verify_live
 
 __all__ = ["main"]
@@ -86,13 +86,16 @@ def _render(args, table):
 
 
 def _home_links(table):
-    """Map each settings output to the home link the links manifest serves it through."""
-    entries, _ = load_links(table.root.parent, manifest=table.source / "links.toml",
+    """Map each settings output and extension wrapper to the home link the links manifest serves it through."""
+    checkout = table.root.parent
+    entries, _ = load_links(checkout, manifest=table.source / "links.toml",
                             overlay=table.root / "links.toml", resolve_projects=False)
     by_target = {entry.target: entry.link for entry in entries if entry.kind == "link"}
     outputs = [settings.path for settings in table.homes.values()]
     outputs += [extension.output for extension in table.extensions.values()]
-    return {output: by_target[table.root / output] for output in outputs if table.root / output in by_target}
+    served = {output: table.root / output for output in outputs}
+    served |= {EXTENSION_WRAPPERS[name]: checkout / EXTENSION_WRAPPERS[name] for name in table.extensions}
+    return {name: by_target[target] for name, target in served.items() if target in by_target}
 
 
 def _status(args, table):

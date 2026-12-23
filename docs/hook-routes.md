@@ -59,7 +59,8 @@ with `preflight`, against the live home. `tools/hook-routes validate` validates 
 and renders it in memory without comparing outputs; `--no-checkout-paths` also refuses
 checkout paths in hook bindings, subscribers, and companion `statusLine` settings (hq's
 pre-commit runs `validate --no-checkout-paths` on the example table). `tools/hook-routes verify-live` compares the render with the files the home
-links resolve to and the subscriber files deployed under `~/.config/relay`.
+links resolve to and the subscriber files deployed under `~/.config/relay`. It also reports an
+extension's wrapper whose home link is undeclared, unreadable or serves another file.
 
 ## pi's extension
 

@@ -123,6 +123,7 @@ maintainer's live table uses these:
 | Codex, work home | v0.13.0 | `codex-work-v0.13.0` |
 | agy relay lines | v0.16.0 | `agy-v0.16.0` |
 | agy owner bridges | v0.16.0 | none |
+| pi extension | v0.16.0 | `pi-v0.16.0` |
 | Standalone launcher and reconciliation | v0.16.0 | `reconcile-v0.16.0` |
 
 Read the current selection from the table rather than from a version named in a guide. In

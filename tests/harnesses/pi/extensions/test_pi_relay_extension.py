@@ -27,6 +27,8 @@ await handlers.session_start?.({ reason: "startup" }, ctx);
 await handlers.session_shutdown?.({ reason: "quit" }, ctx);
 console.log(JSON.stringify({ events: Object.keys(handlers) }));
 '''
+# The one name the wrapper takes from pi, which resolves its agent directory itself.
+PI_PACKAGE = "export const getAgentDir = () => process.env.AGENT_DIR;"
 FAKE_BINDING = '''
 import { writeFileSync } from "node:fs";
 export function bind(pi, options) { writeFileSync(process.env.BOUND, JSON.stringify(options)); }
@@ -34,14 +36,20 @@ export function bind(pi, options) { writeFileSync(process.env.BOUND, JSON.string
 
 
 def run(home, **env):
-    """The extension under a node whose PATH holds a decoy node and the git relay reads the cwd with."""
+    """The extension beside a stand-in pi package, under a node whose PATH holds a decoy node and the git relay reads the cwd with."""
     decoys = home / "decoys"
     decoys.mkdir(parents=True, exist_ok=True)
     (decoys / "node").write_text(f'#!/bin/sh\necho ran >> "{home}/decoy-ran"\nexit 1\n')
     (decoys / "node").chmod(0o755)
     (decoys / "git").symlink_to(shutil.which("git"))
+    package = home / "node_modules/@earendil-works/pi-coding-agent"
+    package.mkdir(parents=True, exist_ok=True)
+    (package / "package.json").write_text('{"type": "module", "exports": "./index.js"}')
+    (package / "index.js").write_text(PI_PACKAGE)
+    extension = shutil.copy(EXTENSION, home / "relay.ts")
     done = subprocess.run([NODE, "--input-type=module", "-e", DRIVER], cwd=home, capture_output=True, text=True,
-                          timeout=30, env={"PATH": str(decoys), "HOME": str(home), "EXTENSION": str(EXTENSION), **env})
+                          timeout=30, env={"PATH": str(decoys), "HOME": str(home), "EXTENSION": str(extension),
+                               "AGENT_DIR": str(home / ".pi/agent"), **env})
     assert not (home / "decoy-ran").exists()
     return done
 
@@ -61,14 +69,10 @@ def fake_release(home):
     return package
 
 
-@pytest.mark.parametrize("agent_dir, env", [
-    (".pi/agent", {}), (".pi/agent", {"PI_CODING_AGENT_DIR": ""}),
-    ("elsewhere", {"PI_CODING_AGENT_DIR": "{home}/elsewhere"}), ("tilde", {"PI_CODING_AGENT_DIR": "~/tilde"}),
-])
-def test_binds_the_binary_and_file_of_the_named_release(tmp_path, agent_dir, env):
+def test_binds_the_binary_and_file_of_the_named_release(tmp_path):
     package = fake_release(tmp_path)
-    config(tmp_path / agent_dir, {"node": "/n/node", "package": str(package), "subscribersPath": "/s/subscribers.json"})
-    done = run(tmp_path, BOUND=str(tmp_path / "bound"), **{k: v.format(home=tmp_path) for k, v in env.items()})
+    config(tmp_path / "elsewhere", {"node": "/n/node", "package": str(package), "subscribersPath": "/s/subscribers.json"})
+    done = run(tmp_path, BOUND=str(tmp_path / "bound"), AGENT_DIR=str(tmp_path / "elsewhere"))
     assert done.returncode == 0, done.stdout + done.stderr
     assert json.loads((tmp_path / "bound").read_text()) == {
         "node": "/n/node", "bin": f"{package}/bin/relay.js", "subscribersPath": "/s/subscribers.json"}
