@@ -139,8 +139,10 @@ def test_a_schema_3_runtime_needs_a_search_path(tmp_path):
     path = edited_table(tmp_path, (RUNTIME, RUNTIME + 'subscriber_schema = 3\n'), (current, removed))
     with pytest.raises(ValueError, match='search_path'):
         load(path)
+    # Schema 2 files need none, but the agy bridges look their delegates up in it.
     path.write_text(path.read_text().replace('subscriber_schema = 3\n', ''))
-    load(path)
+    with pytest.raises(ValueError, match='homes.agy:SessionStart.*bridge needs a search_path'):
+        load(path)
 
 
 @pytest.mark.parametrize('entries', [
@@ -173,6 +175,15 @@ def test_a_path_file_cannot_bind_a_schema_3_runtime(tmp_path):
     load(edited_table(tmp_path / 'schema-2', (pinned, by_path)))
     path = edited_table(tmp_path / 'schema-3', (pinned, by_path), (RUNTIME, RUNTIME + 'subscriber_schema = 3\n'))
     with pytest.raises(ValueError, match='schema 3'):
+        load(path)
+
+
+@pytest.mark.parametrize('event', ['SessionStart', 'Stop'])
+def test_an_agy_matcher_that_would_not_render_is_refused(tmp_path, event):
+    # agy matches only tool events; the renderer would write the line for every start or stop.
+    binding = f'[[homes.agy.bindings]]\nevent = "{event}"\nlines = '
+    path = edited_table(tmp_path, (binding, binding.replace('lines', 'matcher = "startup"\nlines')))
+    with pytest.raises(ValueError, match=f'homes.agy:{event}.*matcher'):
         load(path)
 
 

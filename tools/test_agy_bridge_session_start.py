@@ -10,6 +10,7 @@ import pytest
 
 from hook_routes.render import render_candidate
 from hook_routes.table import load
+from test_agy_bridge_stop import decoys
 from test_agy_hooks import HOOK, ROOT, make_agy_checkout, notice_runtime, write_script
 
 DELEGATES = ("lore hook profile-notice", "mindful notice session-start")
@@ -51,17 +52,17 @@ with (Path.home() / 'calls').open('a') as log:
 """)
 
 
-def run_bridge(notice_home, runtime, *, raw=None, argv=None):
+def run_bridge(notice_home, runtime, *, raw=None, argv=None, path=None):
     home, workspace, binaries = notice_home
     if argv is None:
-        argv = [HOOK, "SessionStart", "--runtime", runtime]
+        argv = [HOOK, "SessionStart", "--runtime", runtime, "--search-path", str(binaries)]
         for delegate in DELEGATES:
             argv.extend(["--delegate", delegate])
     if raw is None:
         raw = json.dumps(dict(conversationId="session-1", workspacePaths=[str(workspace)],
                               transcriptPath=str(workspace / "session.jsonl"))).encode()
     return subprocess.run(argv, input=raw, cwd=home,
-                          env={"PATH": str(binaries), "HOME": str(home),
+                          env={"PATH": str(path or binaries), "HOME": str(home),
                                "CLAUDE_ENV_FILE": str(home / "unexpected")},
                           capture_output=True, timeout=30)
 
@@ -78,7 +79,8 @@ def message(reply):
 
 
 def render_session_start(tmp_path, runtime, home, delegates):
-    table = load(ROOT / "tools/fixtures/hook-routes/harnesses/hook-routes.toml")
+    table = replace(load(ROOT / "tools/fixtures/hook-routes/harnesses/hook-routes.toml"),
+                    search_path=(str(tmp_path / "bin"), "/usr/bin"))
     agy = table.homes["agy"]
     index = next(i for i, b in enumerate(agy.bindings) if b.event == "SessionStart" and
                  any("claude-profile" in line.policies for line in b.lines))
@@ -102,12 +104,30 @@ command = {json.dumps(shlex.quote(str(HOOK)))}
 
 def test_profile_and_capture_reach_one_inject_step_in_order(notice_home, runtime, tmp_path):
     argv = render_session_start(tmp_path, runtime, notice_home[0], DELEGATES)
-    assert argv == [str(HOOK), "SessionStart", "--runtime", str(runtime),
-                    "--delegate", DELEGATES[0], "--delegate", DELEGATES[1]]
-    install_owner(notice_home, DELEGATES[0], """print('{"context":"profile: personal"}')""")
+    listed = f"{tmp_path / 'bin'}:/usr/bin"
+    assert argv == ["/usr/bin/python3", str(HOOK), "SessionStart", "--runtime", str(runtime),
+                    "--search-path", listed, "--delegate", DELEGATES[0], "--delegate", DELEGATES[1]]
+    install_owner(notice_home, DELEGATES[0], f"""assert os.environ['PATH'] == {listed!r}
+print('{{"context":"profile: personal"}}')""")
     install_owner(notice_home, DELEGATES[1], """print('{"context":"captures: 3"}')""")
-    assert message(invoke(notice_home, runtime, argv=argv)) == "profile: personal\ncaptures: 3"
+    # A project directory first on PATH chooses neither an owner nor the interpreter.
+    touched = decoys(tmp_path / "project-bin", "lore", "mindful", "python3", "env", "node")
+    hostile = f"{tmp_path / 'project-bin'}:/usr/bin:/bin"
+    assert message(invoke(notice_home, runtime, argv=argv, path=hostile)) == "profile: personal\ncaptures: 3"
+    assert not touched.exists(), touched.read_text()
     assert (notice_home[0] / "calls").read_text().splitlines() == ["lore", "mindful"]
+
+
+def test_an_owner_outside_the_list_is_a_visible_failure(notice_home, runtime, tmp_path):
+    for delegate in DELEGATES:                             # on the inherited PATH only
+        install_owner(notice_home, delegate, "print('{}')")
+    argv = [HOOK, "SessionStart", "--runtime", runtime, "--search-path", str(tmp_path / "empty")]
+    for delegate in DELEGATES:
+        argv += ["--delegate", delegate]
+    profile, capture = message(invoke(notice_home, runtime, argv=argv)).splitlines()
+    assert profile.startswith("profile: unresolved") and "lore" in profile
+    assert "mindful notice session-start failed" in capture
+    assert not (notice_home[0] / "calls").exists()
 
 
 def test_candidate_refuses_a_repeated_notice_owner(notice_home, runtime, tmp_path):
@@ -118,7 +138,7 @@ def test_candidate_refuses_a_repeated_notice_owner(notice_home, runtime, tmp_pat
 def test_duplicate_cli_delegate_refused_before_owners_run(notice_home, runtime):
     for delegate in DELEGATES:
         install_owner(notice_home, delegate, "print('{}')")
-    argv = [HOOK, "SessionStart", "--runtime", runtime, "--delegate", DELEGATES[0],
+    argv = [HOOK, "SessionStart", "--runtime", runtime, "--search-path", "/usr/bin", "--delegate", DELEGATES[0],
             "--delegate", DELEGATES[1], "--delegate", "mindful notice 'session-start'"]
     result = run_bridge(notice_home, runtime, argv=argv)
     assert result.returncode == 2 and b"duplicate delegate" in result.stderr
@@ -193,7 +213,7 @@ assert Path({str(link)!r}).is_symlink()
 print(json.dumps({{"context": "profile: healed"}}))
 """)
     result = subprocess.run([repo / "harnesses/agy/hook", "SessionStart", "--runtime", runtime,
-                             "--delegate", DELEGATES[0]],
+                             "--search-path", str(tmp_path), "--delegate", DELEGATES[0]],
                             input=json.dumps({"workspacePaths": [str(repo)], "conversationId": "healing"}),
                             cwd=home, env=env,
                             text=True, capture_output=True, timeout=15)

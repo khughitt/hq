@@ -445,9 +445,21 @@ def test_preflight_checks_configured_agy_owner_commands(tmp_path, monkeypatch):
     agy = table.homes["agy"]
     bindings = tuple(b for b in agy.bindings if b.lines[0].kind == "bridge")
     table = replace(table, homes={"agy": replace(agy, bindings=bindings)})
-    findings = run(table, home=tmp_path, path_env="", next_dir=None)
-    for name in ("lore", "notes", "tasks"):        # the fixture's agy bridge delegates
-        assert any(f.code == "missing-command" and f.message == f"cannot execute {name}" for f in findings)
+    names = ("lore", "notes", "tasks")             # the fixture's agy bridge delegates
+    for name in names:
+        program(tmp_path / "inherited" / name)
+
+    def commands(search_path):
+        findings = run(replace(table, search_path=search_path), home=tmp_path,
+                       path_env=str(tmp_path / "inherited"), next_dir=None)
+        return {f.message for f in findings if f.code in COMMANDS}
+
+    # Looked up as the bridge does, in the list and never on the caller's PATH.
+    missing = {f"cannot execute {name}" for name in names}
+    assert missing <= commands(("~/absent",))
+    assert not missing & commands(("~/absent", "~/inherited"))
+    unusable = program(tmp_path / "first/tasks", mode=0o600)
+    assert any(str(unusable) in message for message in commands(("~/first", "~/inherited")))
 
 
 def test_review_accepts_claude_live_pick_and_refuses_hook_change(tmp_path):
@@ -512,7 +524,9 @@ def test_target_agy_session_start_bridge_checks_only_declared_commands(tmp_path,
     transport = Path("d", "hq", "harnesses", "agy", "hook")
     adapter = tmp_path / transport
     adapter.parent.mkdir(parents=True)
-    for executable in (adapter, tmp_path / "lore", tmp_path / "mindful", tmp_path / "env"):
+    listed = tmp_path / ".local/bin"
+    listed.mkdir(parents=True, exist_ok=True)
+    for executable in (adapter, listed / "lore", listed / "mindful", tmp_path / "env"):
         executable.touch(mode=0o700)
     table.runtimes["v0.6.0"] = replace(table.runtimes["v0.5.0"],
                                        script="~/.local/share/relay/v0.6.0/node_modules/relay/bin/relay.js",
@@ -529,7 +543,7 @@ def test_target_agy_session_start_bridge_checks_only_declared_commands(tmp_path,
         path.write_bytes(data)
     options = dict(home=tmp_path, path_env=str(tmp_path), next_dir=directory)
     assert not run(table, **options)
-    (tmp_path / "mindful").unlink()
+    (listed / "mindful").rename(tmp_path / "mindful")       # on the caller's PATH alone
     findings = run(table, **options)
     assert [(f.code, f.message) for f in findings] == [("missing-command", "cannot execute mindful")]
 

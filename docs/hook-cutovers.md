@@ -52,8 +52,8 @@ selects the same subscribers in `reconcile-v0.15.0`, except the OpenCode one, wh
 refuses.
 
 The hooks from before the owner activation (`hq-a83688:agy-owner-activation`) cannot be
-restored: `agy-hook SessionStart` and `Stop` now require `--runtime` with `--delegate` or
-`--guard`, and the ops capture notice they called is retired. The
+restored: `agy-hook SessionStart` and `Stop` now require `--runtime` and `--search-path` with
+`--delegate` or `--guard`, and the ops capture notice they called is retired. The
 [rollback](#rolling-back-a-cutover) removes the bridges instead:
 
 - Delete the SessionStart binding whose command is `agy-hook`. This loses the profile and

@@ -342,8 +342,9 @@ def test_agy_bridge_allows_hq_transport_and_checks_delegate_paths(table, delegat
     else:
         rendered = render_next(table, render_home)
         command = json.loads(rendered[agy.path])["hq"]["Stop"][0]["command"]
-        assert shlex.split(command) == [line.command, "Stop", "--runtime", str(package),
-                                         "--guard", f"{delegate} Stop"]
+        listed = ":".join(table.search_directories(render_home))
+        assert shlex.split(command) == ["/usr/bin/python3", line.command, "Stop", "--runtime", str(package),
+                                         "--search-path", listed, "--guard", f"{delegate} Stop"]
 
     other_hook = replace(line, command=f"{prefix}{transport}-other", delegates=(("tasks-stop", "Stop"),))
     agy = replace(agy, bindings=(Binding("Stop", None, (other_hook,)),))
