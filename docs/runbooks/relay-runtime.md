@@ -5,8 +5,8 @@ runtime and hook images. See [home links](../home-links.md) for launcher ownersh
 and [capabilities](../harness-capabilities.md) for native/adapter/policy boundaries.
 [Hook routes](../hook-routes.md) covers the route table that selects each hook's runtime.
 
-`relay/package.json` selects v0.15.0; `relay/package-lock.json` fixes its commit to
-`80d379575a137c57c7f07df1f085eba249264b9d`. The declared home launcher resolves to
+`relay/package.json` selects v0.16.0; `relay/package-lock.json` fixes its commit to
+`9d3afaf805dba40fa76f03876929f172c692345d`. The declared home launcher resolves to
 `relay/bin/relay`, which reads that pin and runs the versioned installation under
 `$HOME/.local/share/relay/` (falling back to the account's passwd home when
 `HOME` is overridden and `RELAY_INSTALL_ROOT` is unset). Node and npm come from `/usr/bin`.
@@ -29,13 +29,13 @@ It installs each subscriber file named by the live route table and its reconcili
 file. Each file's base is `~/.config/relay/<runtime>-<digest-prefix>`, where the prefix is
 the first 12 hex digits of the file's SHA-256, so one host holds several at once
 ([which runtime each hook uses](#which-runtime-each-hook-uses)). The reconciliation
-base is `~/.config/relay/v0.15.0-<digest-prefix>`, because the standalone v0.15.0 refuses
-the hooks' schema-2 file. Every pin move moves `reconciliation_file` to a file for the
+base is `~/.config/relay/v0.16.0-<digest-prefix>`, a file of its own that holds every familiar
+observer the hooks reach. Every pin move moves `reconciliation_file` to a file for the
 new runtime, and a rollback reverts both together: the file's runtime must equal the pin,
 and its base directory is named after that runtime. Different bytes
 at an existing destination cause a refusal. A cutover keeps the previous base for
-rollback until the user accepts it and confirms its removal: a rollback to v0.14.0 reuses
-the retained v0.14.0 installation and its `~/.config/relay/v0.14.0-<digest-prefix>`
+rollback until the user accepts it and confirms its removal: a rollback to v0.15.0 reuses
+the retained v0.15.0 installation and its `~/.config/relay/v0.15.0-<digest-prefix>`
 reconciliation base. Run `just relay-reap` for reconciliation.
 The recipe passes the selected absolute file with `reap --subscribers`. Before
 switching, verify that the standalone pin accepts this flag and the selected
@@ -68,9 +68,10 @@ Schema 2 resolves each subscriber's `argv[0]` on `PATH` and passes later argumen
 literally. A relay that reads schema 3 finds it only in the file's `searchPath`, which hq
 renders from `search_path` in `local/harnesses/hook-routes.toml` for a runtime declaring
 `subscriber_schema = 3`; that list is also the subscriber's `PATH`. v0.5.0 and v0.6.0 read
-schema 2. v0.7.0 through v0.15.0 read schema 3 only.
-The active templates use `env` followed by familiar's checkout path
-and the `observe` command. The ops command guard is retired and no retained
+schema 2. v0.7.0 through v0.16.0 read schema 3 only.
+The Claude Code, agy and reconciliation files run `familiar observe` by name. The Codex files
+still use `env` followed by familiar's checkout path, because their qualification covers
+those bytes. The ops command guard is retired and no retained
 configuration names it.
 
 For an isolated rehearsal, set `RELAY_INSTALL_ROOT` to a private scratch directory
@@ -115,13 +116,14 @@ maintainer's live table uses these:
 
 | Hooks | Runtime | Subscriber file |
 | --- | --- | --- |
-| Claude Code, both homes | v0.5.0 | `shared-v0.5.0-retired-guard`; `donor-2-shared` for the personal home's SessionStart and Stop |
+| Claude Code, personal home | v0.16.0 | `claude-v0.16.0` |
+| Claude Code, work home | v0.16.0 | `claude-work-v0.16.0` |
 | Claude Code `AskUserQuestion`, personal home | v0.7.0 (`relay ask`) | none |
 | Codex, personal home | v0.13.0 | `codex-v0.13.0` |
 | Codex, work home | v0.13.0 | `codex-work-v0.13.0` |
-| agy relay lines | v0.5.0 | `shared-v0.5.0-retired-guard` |
-| agy owner bridges | v0.6.0 at SessionStart, v0.5.0 at Stop | none |
-| Standalone launcher and reconciliation | v0.15.0 | `reconcile-v0.15.0` |
+| agy relay lines | v0.16.0 | `agy-v0.16.0` |
+| agy owner bridges | v0.16.0 | none |
+| Standalone launcher and reconciliation | v0.16.0 | `reconcile-v0.16.0` |
 
 Read the current selection from the table rather than from a version named in a guide. In
 `local/harnesses/hook-routes.toml`, `[runtimes]` gives each version's script and commit, a
@@ -197,7 +199,7 @@ Restore no trust from a copy: the work file holds other live settings.
 
 ### Addressed notices
 
-Since 2026-12-21 the one host with an inbox service runs `relay-serve.service` at v0.15.0 with
+The one host with an inbox service runs `relay-serve.service` at the standalone pin with
 `RELAY_ADDRESSED_ADMISSION=1` and `RELAY_ADDRESSED_NOTICE_ADMISSION=1` in
 `~/.config/relay/serve.env`. Its store holds notices, so roll that service back only to
 v0.13.0 or later: v0.10.0 and v0.11.0 were seen to quarantine notices, and v0.12.0 was not

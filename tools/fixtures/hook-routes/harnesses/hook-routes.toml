@@ -1,6 +1,6 @@
 # Ordered bindings for the checked-in hook settings.
 # relay_kind and subscriber policies are the coverage observed for the pinned relay.
-reconciliation_file = "reconcile-v0.15.0"
+reconciliation_file = "reconcile-v0.16.0"
 
 # Where a relay that reads subscriber schema 3 finds subscriber commands, their env
 # interpreters and their helpers, in order. The list is the host's choice: the user confirms
@@ -25,10 +25,10 @@ commit = "e1bad200aa51becf88ad36cc832756179e12f6b2"
 subscriber_schema = 3
 
 # The standalone launcher's pin.
-[runtimes."v0.15.0"]
+[runtimes."v0.16.0"]
 command = "/usr/bin/node"
-script = "~/.local/share/relay/v0.15.0/node_modules/relay/bin/relay.js"
-commit = "80d379575a137c57c7f07df1f085eba249264b9d"
+script = "~/.local/share/relay/v0.16.0/node_modules/relay/bin/relay.js"
+commit = "9d3afaf805dba40fa76f03876929f172c692345d"
 subscriber_schema = 3
 
 [states.claude-ask]
@@ -201,10 +201,10 @@ subscribers = [
   { name = "familiar-agy", harnesses = ["agy"], kinds = ["session-start", "before-tool", "turn-end"] },
 ]
 
-# The same composition without the OpenCode selector, which relay v0.15.0 refuses, in the
+# The same composition without the OpenCode selector, which relay v0.16.0 refuses, in the
 # schema the standalone relay reads, for `just relay-reap`.
-[subscriber_files."reconcile-v0.15.0"]
-runtime = "v0.15.0"
+[subscriber_files."reconcile-v0.16.0"]
+runtime = "v0.16.0"
 output = "relay/subscribers.reconcile.template.json"
 subscribers = [
   { name = "familiar", harnesses = ["claude-code", "codex"], kinds = ["session-start", "prompt", "before-tool", "activity", "idle", "needs-input", "needs-approval", "turn-end", "turn-error", "reconcile"] },

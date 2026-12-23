@@ -27,7 +27,7 @@ cutovers describe a richer table, such as the frozen operator composition the te
 | `runtimes` | Each version names the command, runtime script and relay commit in that runtime's lock. `subscriber_schema` is the subscriber file schema that relay reads, 2 by default or 3. |
 | `search_path` | The host's ordered command directories, each starting with `/` or `~/`. Every file whose runtime reads schema 3 is rendered with it, and needs it nonempty, as does an agy bridge line. |
 | `subscribers` | Each subscriber names its policy, role, argv and `timeoutMs`. Observers can declare a registry and event-specific `privateFields`. |
-| `subscriber_files` | Each file names a runtime for digest addressing or a literal deployed path, a repository-relative template output and ordered named selections. A selection can carry `harnesses`, `kinds`, `tools` and `nativeEvents` filters. A file declared by path renders schema 2, so it cannot serve a schema-3 runtime. `reconciliation_file` names the file the standalone relay reconciles through, in the schema its pin reads. |
+| `subscriber_files` | Each file names a runtime for digest addressing or a literal deployed path, a repository-relative template output and ordered named selections. A selection can carry `harnesses`, `kinds`, `tools` and `nativeEvents` filters, and an `argv` that replaces the subscriber's own command in that file only, for files that must run one subscriber differently. Render, preflight, path checks, donor status and equivalence all read the replaced command. A file declared by path renders schema 2, so it cannot serve a schema-3 runtime. `reconciliation_file` names the file the standalone relay reconciles through, in the schema its pin reads. |
 | `target_files` | New compositions name a runtime version and ordered subscriber selections. `reconciliation_next` selects a target composition for reconciliation. |
 | `removals` | Each retirement names a subscriber and the authorizing owner task. Move every binding whose file contains that subscriber, and move reconciliation if it uses the file. |
 | `rollback_bases` | Retained subscriber file names and literal commands that still count as donor references. |
@@ -43,9 +43,9 @@ are whole-file renders.
 A file renders in the schema its runtime reads: `{"schema": 2, "subscribers": …}`, or
 `{"schema": 3, "searchPath": …, "subscribers": …}` with `search_path` in it, placeholders
 and all. The list must be one relay accepts once this home is expanded (distinct,
-normalized, without `:`), and the table is refused otherwise. v0.15.0, the
-standalone pin, and v0.13.0, the Codex hook runtime, read schema 3, so `reconcile-v0.15.0`,
-`codex-v0.13.0` and `codex-work-v0.13.0` hold the list. The
+normalized, without `:`), and the table is refused otherwise. v0.16.0, the
+Claude Code and agy hook runtime and the standalone pin, and v0.13.0, the Codex hook runtime,
+read schema 3, so every subscriber file in the live table holds the list. The
 user confirms the list at the activation that first uses it; a later edit changes the
 digest of each file that holds it, and so needs a new deployment and new qualification of
 its routes.
@@ -209,7 +209,7 @@ The bridge can call `relay_runtime.call(package, "project", payload)` with
 and `registry`. The result is relay's subscriber envelope. The `parse-guard`
 operation takes reply text in `output` and returns relay's parsed guard reply.
 The SessionStart bridge uses `parse-notice` on each owner's stdout and passes the
-ordered contexts to `combine`. Both operations use the v0.6.0 public exports.
+ordered contexts to `combine`. Both operations use public exports relay has had since v0.6.0.
 
 An agy bridge line supplies the launcher in `command`. The renderer runs it with
 `/usr/bin/python3` and passes `--search-path DIR:DIR:…`, the table's `search_path` for the
@@ -227,7 +227,7 @@ with its projected envelope and a ten-second timeout. It injects one system
 message with the combined context, or replies `{}` when every notice is empty.
 A failed owner contributes a diagnostic. If the diagnostic does not fit in the
 combined context, the bridge writes the same failure to stderr. A failed profile or event projection
-keeps the visible `profile: unresolved` line. SessionStart loads v0.6.0 and calls
+keeps the visible `profile: unresolved` line. The live line loads v0.16.0 and calls
 `lore hook profile-notice` followed by `mindful notice session-start`.
 
 The agy Stop bridge accepts
@@ -241,4 +241,4 @@ seconds to reply. On Linux the bridge adopts and reaps any descendants the guard
 leaves, including its separately grouped facts reader. An owner denial becomes agy's `continue` with the owner's reason.
 An owner allowance becomes `{}`. On a transport failure, agy's own termination
 reasons and positive safe-integer refires allow the turn to end. Other failures
-produce a one-line `continue` reason. Stop loads v0.5.0 and calls the guard once.
+produce a one-line `continue` reason. The live line loads v0.16.0 and calls the guard once.
