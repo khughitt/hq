@@ -85,8 +85,9 @@ def test_preflight_refuses_digest_mismatch(tmp_path):
 COMMANDS = ("missing-command", "unusable-command")
 
 
-def listed_commands(tmp_path, argv, search_path, *, schema=3, path_env=""):
-    """The command findings for one subscriber of a file whose runtime reads this schema."""
+def listed_commands(tmp_path, argv, search_path, *, schema=3, path_env="", chosen=None):
+    """The command findings for one subscriber of a file whose runtime reads this schema.
+    `chosen` is the command its selection names instead."""
     from hook_routes.preflight import run
     table = today(tmp_path)
     runtimes = {**table.runtimes, "v0.5.0": replace(table.runtimes["v0.5.0"], subscriber_schema=schema)}
@@ -95,7 +96,7 @@ def listed_commands(tmp_path, argv, search_path, *, schema=3, path_env=""):
     subscriber = replace(table.subscribers[entry.name], argv=tuple(argv))
     table = replace(table, homes={}, runtimes=runtimes, search_path=tuple(search_path),
                     subscribers={**table.subscribers, entry.name: subscriber},
-                    subscriber_files={table.reconciliation_file: replace(source, subscribers=(entry,))})
+                    subscriber_files={table.reconciliation_file: replace(source, subscribers=(replace(entry, argv=chosen),))})
     findings = run(table, home=tmp_path, path_env=path_env, next_dir=None)
     return [(f.code, f.message) for f in findings if f.code in COMMANDS]
 
@@ -113,6 +114,8 @@ def test_preflight_finds_schema_3_commands_only_in_the_list(tmp_path):
     options = dict(search_path=["~/absent", "~/listed"], path_env=str(tmp_path / "inherited"))
     assert listed_commands(tmp_path, ["guard", "run"], **options) == []
     assert listed_commands(tmp_path, ["other"], **options) == [("missing-command", "cannot execute other")]
+    assert listed_commands(tmp_path, ["guard"], **options, chosen=["other"]) == [("missing-command", "cannot execute other")]
+    assert listed_commands(tmp_path, ["other"], **options, chosen=["guard"]) == []
     # A schema-2 file still runs what the inherited PATH holds.
     assert listed_commands(tmp_path, ["other"], schema=2, **options) == []
     assert listed_commands(tmp_path, ["guard"], schema=2, **options) == [("missing-command", "cannot execute guard")]

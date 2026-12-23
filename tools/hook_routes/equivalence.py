@@ -12,7 +12,9 @@ import tempfile
 from typing import Literal
 
 from . import relay_runtime
+from .command_lookup import first_candidate
 from .render import render_live
+from .table import expand_path
 
 __all__ = ["DEFAULT_CASES", "EvidenceLine", "run"]
 
@@ -36,7 +38,7 @@ POLICIES = {
     ("tasks", "hook", "claim-guard"): ("claim", "guard"),
 }
 # What a replayed subscriber runs by name: the owner commands, and the env that wraps an observer.
-COMMANDS = ("lore", "mindful", "tasks", "git-index-health", "harness-state-refresh", "env")
+COMMANDS = ("lore", "mindful", "tasks", "git-index-health", "harness-state-refresh", "familiar", "env")
 ADDRESS = re.compile(r"(v[0-9]+\.[0-9]+\.[0-9]+)-([0-9a-f]{12})/relay/subscribers\.json")
 
 
@@ -92,21 +94,35 @@ def _reviewed(directory):
     return files
 
 
-def _observer_packages(table, home):
-    """The Familiar packages the table declares, from their env-wrapped observer argv."""
-    packages = []
-    for sub in table.subscribers.values():
-        if sub.policy != "familiar" or len(sub.argv) < 2 or sub.argv[0] != "env":
+def _commands(table):
+    """(subscriber, argv) of each command the table's files can run."""
+    yield from ((sub, sub.argv) for sub in table.subscribers.values())
+    yield from ((table.subscribers[entry.name], entry.argv) for _, entry in table.replaced_commands())
+
+
+def _observer_programs(table, home):
+    """{argv[0]: program} for the Familiar commands the table declares: `env` names its program by
+    path, and the host's list decides which one a bare `familiar` runs."""
+    programs = {}
+    for sub, argv in _commands(table):
+        if sub.policy != "familiar":
             continue
-        command = Path(sub.argv[1].replace("~/", str(home) + "/", 1) if sub.argv[1].startswith("~/") else sub.argv[1])
-        if command.parent.name == "bin" and command.parents[1] not in packages:
-            packages.append(command.parents[1])
-    return packages
+        if argv[0] == "familiar":
+            program, problem = first_candidate("familiar", table.search_directories(home))
+            if program is None:
+                raise ValueError(f"missing fixture owner command: {problem or 'familiar'}")
+            program = program.resolve(strict=True)
+        elif argv[0] == "env" and len(argv) > 1:
+            program = Path(expand_path(argv[1], home))
+        else:
+            continue
+        if program.parent.name == "bin":
+            programs[argv[0]] = program
+    return programs
 
 
 def _policies(table, config, home):
-    legacy = {tuple(arg.replace("~/", str(home) + "/", 1) if arg.startswith("~/") else arg
-                    for arg in sub.argv): sub.role for sub in table.subscribers.values()
+    legacy = {tuple(expand_path(arg, home) for arg in argv): sub.role for sub, argv in _commands(table)
               if sub.policy in {"familiar", "ops-guard"}}
     result = {}
     for sub in config["subscribers"]:
@@ -254,11 +270,14 @@ def _assets(table, root, path_env, selected, home):
     for name in ("candidate", "fixture-bin", "owners", "home/.config", "home/.local/state", "home/.local/share"):
         (root / name).mkdir(parents=True, exist_ok=True)
     if "existing" in policies:
-        # The frozen argv embeds the deployment home. Expose just each observer's package there,
-        # read-only: the package holding the command its env wraps (<package>/bin/<command>).
-        for package in _observer_packages(table, home):
+        # Expose just each observer's package (<package>/bin/<command>) at its own path, read-only:
+        # an env-wrapped argv embeds the deployment home, and a bare name is run as an owner.
+        for command, program in _observer_programs(table, home).items():
+            package = program.parents[1]
             for name in ("package.json", "bin", "src", "node_modules"):
                 binds.append(((package / name).resolve(strict=True), package / name))
+            if command == "familiar":
+                (root / "owners/familiar").symlink_to(program)
     if policies & {"profile", "stale"}:
         found = shutil.which("lore", path=path_env)
         source = Path(found).resolve() if found else lore / "bin/lore"

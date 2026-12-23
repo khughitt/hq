@@ -44,7 +44,7 @@ def donor_references(table: Table, donor: str) -> list[Reference]:
     def matching_entries(name):
         return [
             entry.name for entry in table.subscriber_files[name].subscribers
-            if matches(table.subscribers[entry.name].argv)
+            if matches(table.selected_argv(entry))
         ]
 
     references = []

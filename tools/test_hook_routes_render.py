@@ -96,6 +96,31 @@ def test_schema_3_runtime_renders_the_search_path(home, listed):
     assert before['schema'] == 2 and 'searchPath' not in before
 
 
+def renamed(table, argv, subscriber='familiar'):
+    """The reconciliation file with one selection running `argv` instead of the subscriber's own command."""
+    source = table.subscriber_files[table.reconciliation_file]
+    return replace(source, subscribers=tuple(
+        replace(entry, argv=argv) if entry.name == subscriber else entry for entry in source.subscribers))
+
+
+def test_a_selection_replaces_its_subscribers_command_in_that_file_only():
+    table = schema_3(shared_table())
+    source = table.subscriber_files[table.reconciliation_file]
+    before = json.loads(subscriber_bytes(table, source))
+    after = json.loads(subscriber_bytes(table, renamed(table, ['~/bin/familiar', 'observe'])))
+    changed, = (new for old, new in zip(before['subscribers'], after['subscribers'], strict=True) if old != new)
+    old, = (entry for entry in before['subscribers'] if entry['name'] == 'familiar')
+    assert changed == {**old, 'argv': ['@HOME@/bin/familiar', 'observe']} and list(changed) == list(old)
+    assert json.loads(subscriber_bytes(table, source)) == before
+
+
+@pytest.mark.parametrize('argv', ['[]', '"familiar"', '["familiar", 1]', '[""]'])
+def test_a_selection_command_that_is_not_an_argument_list_is_refused(tmp_path, argv):
+    path = edited_table(tmp_path, ('{ name = "familiar", harnesses', f'{{ name = "familiar", argv = {argv}, harnesses'))
+    with pytest.raises(ValueError, match='familiar: argv'):
+        load(path)
+
+
 def test_a_target_file_keeps_its_runtimes_schema(tmp_path):
     table = schema_3(shared_table())
     source = table.subscriber_files[table.reconciliation_file]

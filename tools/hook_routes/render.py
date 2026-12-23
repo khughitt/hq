@@ -167,7 +167,7 @@ def subscriber_bytes(table, source, home=None):
                 result[key] = value
         if subscriber.privateFields:
             result["privateFields"] = subscriber.privateFields
-        result["argv"] = [_placed(arg, home) for arg in subscriber.argv]
+        result["argv"] = [_placed(arg, home) for arg in table.selected_argv(entry)]
         result["timeoutMs"] = subscriber.timeoutMs
         subscribers.append(result)
     schema = table.subscriber_schema(source)

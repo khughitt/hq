@@ -160,7 +160,7 @@ def run(table, *, home: Path, path_env: str, next_dir: Path | None) -> list[Find
         else:
             findings.append(Finding("deployed-file", name, f"missing regular subscriber file {path}"))
         for entry in source.subscribers:
-            argv = table.subscribers[entry.name].argv
+            argv = table.selected_argv(entry)
             where = f"{name}:{entry.name}"
             findings.extend(_command_findings(argv, home, path_env, where) if table.subscriber_schema(source) == 2
                             else _listed_findings(argv, home, table.search_directories(home), where))

@@ -206,7 +206,7 @@ def _check_subscriber_paths(table, render_home, *, target):
     for source in sorted(used):
         for entry in files[source].subscribers:
             subscriber = table.subscribers[entry.name]
-            path = next((arg for arg in subscriber.argv if _repository_paths(arg, render_home)), None)
+            path = next((arg for arg in table.selected_argv(entry) if _repository_paths(arg, render_home)), None)
             if path is None:
                 continue
             policy = subscriber.policy
@@ -510,6 +510,10 @@ def checkout_path_findings(
         for token in _checkout_tokens(subscriber.argv, render_home, normalized_roots):
             findings.append(Finding("checkout-path", f"subscribers.{name}",
                                     f"checkout path in subscriber argv: {token}"))
+    for name, entry in table.replaced_commands():
+        for token in _checkout_tokens(entry.argv, render_home, normalized_roots):
+            findings.append(Finding("checkout-path", f"subscriber_files.{name}:{entry.name}",
+                                    f"checkout path in selection argv: {token}"))
     if settings_paths is None:
         discovered = []
         for settings in table.homes.values():

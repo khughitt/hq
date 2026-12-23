@@ -105,6 +105,24 @@ def test_nonselecting_argv_uses_the_composition_policy_state(table, prefix):
     assert _findings(table) == ["repository-path"]
 
 
+@pytest.mark.parametrize("replaces", [False, True])
+def test_a_selections_command_decides_its_repository_path(table, replaces):
+    from hook_routes.table import RouteState, Subscriber
+
+    donor = ("env", f"~/{Path('d', 'fixture', 'hooks', 'held-guard')}")
+    own, chosen = (donor, ("held-guard",)) if replaces else (("held-guard",), donor)
+    old = shared_table()
+    source = old.subscriber_files[old.reconciliation_file]
+    named = replace(source, output="relay/held.json",
+                    subscribers=(replace(source.subscribers[0], name="unowned", argv=chosen),))
+    table = replace(
+        table, subscriber_files={**table.subscriber_files, "held": named},
+        subscribers={"unowned": Subscriber("unowned", "guard", own, 500)},
+        states={**table.states, "unowned": RouteState("relay", records=("record.json",))},
+    )
+    assert _findings(table) == ([] if replaces else ["repository-path"])
+
+
 @pytest.mark.parametrize("authorized", [False, True])
 def test_stored_argv_in_unbound_live_file_needs_an_owned_state(table, authorized):
     from hook_routes.table import RouteState, Subscriber
@@ -730,6 +748,15 @@ def test_checkout_path_findings_catches_commands_subscribers_and_statusline(tabl
     )})
     findings = checkout_path_findings(bad_sub, home=home, roots=(checkout_root,), settings_paths=())
     assert [f.code for f in findings] == ["checkout-path"]
+
+    # So is one a selection chooses, which the subscriber's own command does not show.
+    old = shared_table()
+    source = old.subscriber_files[old.reconciliation_file]
+    chosen = replace(source.subscribers[0], name="obs", argv=["env", f"~/{Path('d', 'familiar', 'bin', 'familiar')}"])
+    findings = checkout_path_findings(
+        replace(clean, subscriber_files={"named": replace(source, subscribers=(chosen,))}),
+        home=home, roots=(checkout_root,), settings_paths=())
+    assert [(f.code, f.where) for f in findings] == [("checkout-path", "subscriber_files.named:obs")]
 
     # Companion Claude and agy statusLine commands are checked, and malformed JSON fails explicitly.
     claude_settings = tmp_path / "claude.json"

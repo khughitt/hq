@@ -431,13 +431,32 @@ def test_unchecked_subscriber_failure_keeps_case_result_and_fails_composition(po
     assert "NOTICE_FAILED: stale" in profile_case[-1].line
 
 
-def test_observer_packages_ignore_env_wrapped_ops_guard(tmp_path):
+def test_observer_programs_ignore_env_wrapped_ops_guard(tmp_path):
     observer = TABLE.subscribers["familiar"]
     guard = replace(observer, policy="ops-guard", role="guard",
                     argv=("env", "/usr/bin/python3", str(tmp_path / "relay-guard")))
     table = replace(TABLE, subscribers={"familiar": observer, "ops-guard": guard})
 
-    assert equivalence._observer_packages(table, tmp_path) == [tmp_path / "d/peer-c"]
+    assert equivalence._observer_programs(table, tmp_path) == {"env": tmp_path / "d/peer-c/bin/familiar"}
+
+
+def test_an_observer_named_by_a_selection_is_found_through_the_host_list(tmp_path):
+    """`familiar observe` names no package, so the replay binds the one the host's list runs."""
+    program = tmp_path / "packages/peer-c/bin/familiar"
+    executable(program, "")
+    (tmp_path / "listed").mkdir()
+    (tmp_path / "listed/familiar").symlink_to(program)
+    name = TABLE.reconciliation_file
+    source = TABLE.subscriber_files[name]
+    entries = tuple(replace(e, argv=("familiar", "observe")) for e in source.subscribers if e.name == "familiar")
+    chosen = replace(TABLE, subscriber_files={name: replace(source, subscribers=entries)},
+                     subscribers={"familiar": TABLE.subscribers["familiar"]}, search_path=("~/absent", "~/listed"))
+    config = {"subscribers": [{"name": "familiar", "role": "observer", "argv": ["familiar", "observe"]}]}
+    assert equivalence._policies(chosen, config, tmp_path) == {"familiar": "existing"}
+    assert equivalence._observer_programs(chosen, tmp_path) == {
+        "env": tmp_path / "d/peer-c/bin/familiar", "familiar": program}
+    with pytest.raises(ValueError, match="missing fixture owner command: familiar"):
+        equivalence._observer_programs(replace(chosen, search_path=("~/absent",)), tmp_path)
 
 
 def test_ops_donor_fixtures_match_manifest():

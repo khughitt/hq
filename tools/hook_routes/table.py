@@ -83,6 +83,8 @@ class _SubscriberSelection:
     kinds: list[str] | None = None
     tools: list[str] | None = None
     nativeEvents: list[str] | None = None
+    # The command this file runs in place of the subscriber's own.
+    argv: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -194,6 +196,17 @@ class Table:
         # Textual, as the renderer expands it: a Path would hide what relay refuses.
         return [f"{home}{entry[1:]}" if entry.startswith("~/") else entry for entry in self.search_path]
 
+    def selected_argv(self, entry: _SubscriberSelection) -> tuple[str, ...]:
+        """The command a subscriber file runs for one of its selections."""
+        return self.subscribers[entry.name].argv if entry.argv is None else entry.argv
+
+    def replaced_commands(self):
+        """(file, selection) of each selection that names its own command."""
+        for name, source in (self.subscriber_files | self.target_files).items():
+            for entry in source.subscribers:
+                if entry.argv is not None:
+                    yield name, entry
+
     def bindings(self):
         for name, home in self.homes.items():
             for index, binding in enumerate(home.bindings):
@@ -237,10 +250,16 @@ def _selections(subscribers, where):
     for entry in subscribers:
         if not isinstance(entry, dict):
             raise ValueError(f"{where}: expected a named subscriber selection")
+        name = entry.get("name", "<unnamed>")
+        if "argv" in entry:
+            argv = entry["argv"]
+            if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) and arg for arg in argv):
+                raise ValueError(f"{where}:{name}: argv must be a nonempty list of nonempty arguments")
+            entry = entry | {"argv": tuple(argv)}
         try:
             selections.append(_SubscriberSelection(**entry))
         except TypeError as error:
-            raise ValueError(f"{where}:{entry.get('name', '<unnamed>')}: {error}") from error
+            raise ValueError(f"{where}:{name}: {error}") from error
     return tuple(selections)
 
 
