@@ -68,12 +68,14 @@ In both Claude homes these SessionStart lines cover `startup`, `resume` and `cle
 separate native line restores the profile after `compact`
 ([hook routes](hook-routes.md)).
 
-The five notice, guard and refresh policies on the personal home's lines are `existing`, not
-`relay`: no record measures these bytes yet. relay-d61e2f makes that measurement against the
-v0.5.0 deployment this cutover replaced, whose commit, blobs and digests are in hq-9961ac's
-`latency-baseline.md`. hq-d83033 then cites the record. Keep the v0.5.0 install and its two
-subscriber files on disk until relay-d61e2f closes. hq-fe88ef owns the Codex claim guard, the
-work home's profile line and the placement of `tasks notices`.
+The five notice, guard and refresh policies on the personal home's lines cite relay-d61e2f's
+measurement of these exact bytes (hq-d83033). Any change to the subscriber file or its runtime
+needs a new measurement, or a grant in the meantime. The record compares them with the v0.5.0
+deployment this cutover replaced. `/clear` starts about 170 ms slower at the 95th percentile
+than it did there, where no relay line ran on it, and the user accepted that delay. The v0.5.0
+install and its two subscriber files now serve only the rollback below and the Codex one
+further down. hq-fe88ef owns the Codex claim guard, the work home's profile line and the
+placement of `tasks notices`.
 
 To roll back, take these steps in place of the numbered ones above. hq-9961ac holds the
 prepared edit and its rehearsal. The user's activation grant covers the fallback state.
@@ -89,7 +91,8 @@ prepared edit and its rehearsal. The user's activation grant covers the fallback
    not, get the contract probe's result first.
 3. Point `relay-serve.service` back at v0.15.0 and restart it on the same store. Close agy
    sessions.
-4. Revert hq's cutover merge, which restores the v0.15.0 pin, then the operator repository's.
+4. In each repository revert hq-d83033's citation merge first, then the cutover merge: hq's
+   (which restores the v0.15.0 pin), then the operator repository's, there as one commit.
    Apply `rollback-fallback.patch` in the operator revert's own commit, because the
    pre-commit `check` can refuse the revert alone. The edit marks the restored SessionStart
    policies `existing`, since the old record does not cover `clear`.
