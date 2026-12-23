@@ -460,6 +460,8 @@ def test_preflight_checks_configured_agy_owner_commands(tmp_path, monkeypatch):
     assert not missing & commands(("~/absent", "~/inherited"))
     unusable = program(tmp_path / "first/tasks", mode=0o600)
     assert any(str(unusable) in message for message in commands(("~/first", "~/inherited")))
+    monkeypatch.setattr("hook_routes.preflight.BRIDGE_INTERPRETER", str(tmp_path / "no-python"))
+    assert f"cannot execute {tmp_path / 'no-python'}" in commands(("~/inherited",))
 
 
 def test_review_accepts_claude_live_pick_and_refuses_hook_change(tmp_path):

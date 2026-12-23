@@ -147,6 +147,16 @@ def stop_with(runtime, search_path):
     return [HOOK, "Stop", "--runtime", runtime, "--search-path", search_path, "--guard", "tasks hook claim-guard"]
 
 
+@pytest.mark.parametrize("event, owner", [("Stop", "--guard"), ("SessionStart", "--delegate")])
+@pytest.mark.parametrize("search_path", [None, "", "bin:/usr/bin", "/usr/bin:", "~/bin"])
+def test_the_bridge_requires_a_list_of_absolute_directories(tmp_path, event, owner, search_path):
+    listed = [] if search_path is None else ["--search-path", search_path]
+    result = subprocess.run([sys.executable, HOOK, event, "--runtime", tmp_path, *listed, owner, "tasks hook claim-guard"],
+                            input=b"{}", cwd=tmp_path, env={"PATH": "/usr/bin", "HOME": str(tmp_path)},
+                            capture_output=True, timeout=35)
+    assert result.returncode == 2 and result.stdout == b"" and b"--search-path" in result.stderr
+
+
 @pytest.mark.parametrize("event, reply", [
     ({"executionNum": 0}, "continue"), ({"terminationReason": "USER_CANCELED"}, None)])
 def test_a_guard_outside_the_list_is_a_failure_not_an_allow(runtime, sandbox, event, reply):
