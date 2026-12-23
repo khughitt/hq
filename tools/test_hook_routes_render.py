@@ -66,6 +66,12 @@ def test_a_native_command_takes_the_search_path_as_one_quoted_argument():
         "/usr/bin/env -u SECRET 'PATH=/h/.local/bin:/usr/bin' /usr/bin/python3 ~/hook")
 
 
+def test_a_native_command_takes_the_launch_checkout():
+    assert rendered_command('@HQ@/tools/run', launch=Path('/a b')) == "'/a b'/tools/run"
+    with pytest.raises(ValueError, match='no launch path'):
+        rendered_command('@HQ@/tools/run')
+
+
 @pytest.mark.parametrize('command, changes', [
     ('/usr/bin/env PATH=@SEARCH_PATH@ run', {'search_path': ()}),
     ('/usr/bin/env PATH=@SEARCH_PATH@:/opt/bin run', {}),
