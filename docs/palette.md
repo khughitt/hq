@@ -79,9 +79,16 @@ principle 10 of ops's code organization guide gives files copied from hq:
     mkdir -p vendor/hq
     git -C <hq> show main:palette.toml > vendor/hq/palette.toml
 
-A project whose copy is already at `tools/palette.toml` may keep it there, and refreshes
-it at that path, until it next relocates its vendored files. A project holds one copy,
-never both. A change here is carried to each adopter by a task on that adopter.
+Two cases keep the copy elsewhere, and refresh it at that path:
+
+- A project whose copy is already at `tools/palette.toml` may leave it there until it
+  next relocates its vendored files.
+- A Go module keeps it in the package that embeds it. Go treats a root `vendor/` as its
+  own module vendoring, so the directory above breaks the build, and `go:embed` cannot
+  reach outside its package.
+
+A project holds one copy, never two. A change here is carried to each adopter by a task
+on that adopter.
 
 ## Changing the palette
 
