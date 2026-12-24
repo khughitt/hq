@@ -1,6 +1,6 @@
 # Opt-in guild links: lore's instructions and the tasks skills.
 # cp examples/links.guild.toml local/links.toml, then `just link`. Needs lore and tasks
-# registered with the tasks project registry (`tasks projects --paths`).
+# registered with the tasks project registry (`tasks resolve lore tasks`).
 
 [required]
 "~/.config/AGENTS.md" = "lore:instructions/AGENTS.md"

@@ -4,11 +4,11 @@ tools/harness-links converges the entries; tools/hook_routes reads them to find 
 link serving each rendered settings file. Contract: docs/home-links.md.
 """
 from dataclasses import dataclass
-import json
 import os
 from pathlib import Path
-import subprocess
 import tomllib
+
+from home_links.checkouts import CheckoutError, project_checkouts
 
 __all__ = ["OVERLAY", "Entry", "ManifestError", "expand", "is_real_dir", "load", "merge_overlay"]
 
@@ -93,15 +93,9 @@ def load(root, manifest=None, overlay=None, *, resolve_projects=True):
             raise ManifestError(f"{value}: project target must be a relative path within its checkout")
         if projects is None:
             try:
-                result = subprocess.run(["tasks", "projects", "--paths", "--json"], text=True,
-                                        capture_output=True)
-                if result.returncode:
-                    raise ManifestError(f"tasks projects --paths failed: {result.stderr.strip()}")
-                projects = {p["prefix"]: expand(p["root"]) for p in json.loads(result.stdout)["projects"]}
-            except (OSError, ValueError, KeyError) as error:
-                raise ManifestError(f"cannot read the tasks project registry: {error}") from error
-        if prefix not in projects:
-            raise ManifestError(f"{prefix}: project is not registered; register its checkout with tasks init")
+                projects = project_checkouts(_applied_prefixes(data))
+            except CheckoutError as error:
+                raise ManifestError(str(error)) from error
         return projects[prefix] / rel
 
     entries = [Entry(expand(link), target(rel), None, "directory")
@@ -177,6 +171,17 @@ def load(root, manifest=None, overlay=None, *, resolve_projects=True):
         if home in links:
             raise ManifestError(f"harness home {home} is a managed link")
     return entries, homes
+
+
+def _applied_prefixes(data):
+    """The projects whose targets apply on this host, in manifest order: a harness group counts
+    only where its home is a real directory."""
+    values = [rel for section in ("directories", "required") for rel in data.get(section, {}).values()]
+    for table in data.get("harness", {}).values():
+        if is_real_dir(expand(table["home"])):
+            values += table["links"].values()
+    values += data.get("retired", {}).values()
+    return list(dict.fromkeys(value.split(":", 1)[0] for value in values if ":" in value))
 
 
 def is_real_dir(path):

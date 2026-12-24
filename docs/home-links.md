@@ -58,7 +58,9 @@ private file from a configured host.
 | retired | Home path -> former target; remove only a matching owned link |
 
 Home paths expand the user's home syntax. Targets are checkout-relative, or
-PREFIX:relative/path resolved through tasks projects --paths. Target paths cannot
+PREFIX:relative/path under the project's code checkout, as `tasks resolve PREFIX` gives
+it. That covers a project whose records are on another host, which this host does not
+register. An unknown or broken project stops the run by name. Target paths cannot
 be absolute or contain parent traversal. Directory-conversion targets and adopted
 settings must belong to this hq checkout; another owner's settings are not adopted.
 

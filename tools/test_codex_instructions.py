@@ -217,7 +217,22 @@ def test_registry_failure_is_an_error(tmp_path):
     config = write_config(tmp_path / "config.toml")
     done = run("check", str(config), home=tmp_path, path=f"{bin_dir}:/usr/bin:/bin")
     assert done.returncode == 2
-    assert "tasks projects --paths" in done.stderr
+    assert "`tasks resolve` failed: broken registry" in done.stderr
+
+
+def test_lore_is_found_where_its_records_are_on_another_host(lore, tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    answer = {"results": [{"input": "lore", "kind": "prefix", "status": "unregistered",
+                           "checkout": str(lore),
+                           "routed": {"prefix": "lore", "records_host": "authority"}}]}
+    (tmp_path / "answer.json").write_text(json.dumps(answer))
+    fake = bin_dir / "tasks"
+    fake.write_text(f"#!/bin/sh\n[ \"$1\" = resolve ] && exec cat '{tmp_path / 'answer.json'}'\nexit 1\n")
+    fake.chmod(0o755)
+    done = run("render", home=tmp_path, path=f"{bin_dir}:/usr/bin:/bin")
+    assert done.returncode == 0, done.stderr
+    assert RENDERED in done.stdout
 
 
 def test_missing_key_refusal_names_the_one_time_step(lore, tmp_path):
