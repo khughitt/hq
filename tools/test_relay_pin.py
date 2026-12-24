@@ -123,12 +123,10 @@ assert (prefix / "package-lock.json").is_file()
 
 
 # The frozen locks the deployed hook bindings use, vendored from the hq revisions that pinned them
-# (v0.5.0 0bfce24b, v0.6.0 614907c5, v0.7.0 95089fd1) so CI reads no old commit.
+# (v0.5.0 0bfce24b, v0.7.0 95089fd1) so CI reads no old commit.
 VENDORED_LOCKS = {
     "v0.5.0/package.json": "de95c5f7f9a85538c467ee2f4ae18b8fa5638914d4b5b97efafa52547733603c",
     "v0.5.0/package-lock.json": "e562476730c176b1ce5d851cf2cfcd99d7fb58a3389b9819a3d46be89e24a740",
-    "v0.6.0/package.json": "97b20ff40245120ff5fbf36e8b80cdecf7da46fc5956f5513d54e3b0f216ad79",
-    "v0.6.0/package-lock.json": "adb2123e435db7e4c4b0ccd015faf7da00e44c593e32858cc223454ba62107cb",
     "v0.7.0/package.json": "157355051283713fc0c076893c25a412f0b9804ec2e07790a25e7e2e50cf3fda",
     "v0.7.0/package-lock.json": "ad83d3136b98d2adf7b157ff82544fde88510bc6ed380c429cffd2d1afb3671e",
 }

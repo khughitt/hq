@@ -6,7 +6,7 @@ link into the operator's `local/`) with a regular file. `tools/harness-links --h
 that file whole over its target and restores the link, when an anchor still links into this
 checkout; otherwise it says why on stderr and leaves the file. Nothing here touches git.
 
-Claude Code and Codex run this from Stop, agy's hook from SessionStart and PreToolUse, and
+Claude Code and Codex run this from Stop, agy from SessionStart, PreToolUse and Stop, and
 pi's extension after picker events, through `~/.local/bin/harness-state-refresh`, a link
 `links.toml` manages, so the command never names the checkout. The payload on stdin is read
 and ignored. Any failure (a manifest that cannot be read, a failed write) exits 1, which the

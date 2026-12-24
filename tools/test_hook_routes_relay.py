@@ -308,17 +308,6 @@ def test_qualify_refuses_false_selector_coverage(tmp_path, runtime):
     assert "session-start" in str(check_binding(table, changed, directory))
 
 
-def test_project_agy_stop_carries_termination_facts(runtime):
-    from hook_routes.relay_runtime import call
-    result = call(runtime, "project", dict(harness="agy", event="Stop", invokingCwd="/work",
-                  raw='{"terminationReason":"ERROR","executionNum":1,"fullyIdle":false}',
-                  subscriber={"role": "guard", "name": "claim"}, registry={"status": "not-requested"}))
-    facts = result["event"]["facts"]
-    assert [facts[key]["value"] for key in ("terminationReason", "executionNum", "fullyIdle")] == ["ERROR", 1, False]
-    assert call(runtime, "parse-guard", {"output": '{"decision":"deny","reason":"held"}'}) == {
-        "decision": "deny", "reason": "held"}
-
-
 def test_qualify_refuses_legacy_address(tmp_path, runtime):
     from hook_routes.qualification import check_binding
     table, binding, directory = qualified_table(tmp_path, runtime)

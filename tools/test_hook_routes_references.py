@@ -89,20 +89,6 @@ def test_a_selections_command_counts_as_the_file_runs_it(shared_guard_table):
     assert donor_references(replace(table, homes={}, subscriber_files={name: changed}), donor) == []
 
 
-def test_bridge_references_every_delegate():
-    from hook_routes.references import donor_references
-
-    table = load(TABLE)
-    agy = table.homes["agy"]
-    binding = agy.bindings[0]
-    donor = _ops_donor("capture-notice")
-    line = replace(binding.lines[0], command="hq-bridge", runtime="v0.5.0",
-                   delegates=(("profile",), ("env", donor)))
-    agy = replace(agy, bindings=(replace(binding, lines=(line,)),))
-    refs = donor_references(replace(table, homes={"agy": agy}), donor)
-    assert [(ref.kind, ref.where) for ref in refs] == [("bridge-delegate", "agy:SessionStart[0]:0:1")]
-
-
 @pytest.mark.parametrize(("donor", "kind", "binding"), [
     ("claim-guard", "binding", "codex:Stop"),
     ("capture-notice", "binding", "codex:SessionStart"),
@@ -115,7 +101,7 @@ def test_today_ops_references(donor, kind, binding):
     assert any(ref.kind == kind and binding in ref.where for ref in refs)
 
 
-def test_agy_notice_bridge_releases_both_donor_references():
+def test_agy_names_no_notice_donor():
     from hook_routes.references import donor_references
 
     table = load(TABLE)

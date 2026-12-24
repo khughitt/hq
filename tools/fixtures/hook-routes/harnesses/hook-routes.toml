@@ -12,11 +12,6 @@ command = "/usr/bin/node"
 script = "~/.local/share/relay/v0.5.0/node_modules/relay/bin/relay.js"
 commit = "1f1c28da62e7867caf3acaddf16ba13079a37e85"
 
-[runtimes."v0.6.0"]
-command = "/usr/bin/node"
-script = "~/.local/share/relay/v0.6.0/node_modules/relay/bin/relay.js"
-commit = "9078727105f06b4a17ccbf177821806d7eed93be"
-
 # The Claude AskUserQuestion route's runtime, and the standalone pin's rollback.
 [runtimes."v0.7.0"]
 command = "/usr/bin/node"
@@ -333,15 +328,7 @@ path = "harnesses/agy/hooks.json"
 
 [[homes.agy.bindings]]
 event = "SessionStart"
-
-[[homes.agy.bindings.lines]]
-policies = ["agy-healing", "claude-profile", "capture-notice"]
-command = "~/d/hq/harnesses/agy/hook"
-runtime = "v0.6.0"
-delegates = [["lore", "hook", "profile-notice"], ["notes", "notice", "session-start"]]
-states.agy-healing = { state = "bridge", evidence = "tools/test_agy_bridge_session_start.py", activation = "fx-000004:agy-owner-activation" }
-states.claude-profile = { state = "bridge", evidence = "tools/test_agy_bridge_session_start.py", activation = "fx-000004:agy-owner-activation" }
-states.capture-notice = { state = "bridge", evidence = "tools/test_agy_bridge_session_start.py", activation = "fx-000004:agy-owner-activation" }
+lines = [{ policies = ["agy-healing"], command = "~/.local/bin/harness-state-refresh" }]
 
 [[homes.agy.bindings]]
 event = "SessionStart"
@@ -356,16 +343,6 @@ lines = [{ policies = ["agy-healing"], command = "~/d/hq/harnesses/agy/hook PreT
 event = "PreToolUse"
 matcher = "*"
 lines = [{ policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "before-tool", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 60000, timeout = 60 }]
-
-[[homes.agy.bindings]]
-event = "Stop"
-
-[[homes.agy.bindings.lines]]
-policies = ["claim-guard"]
-command = "~/d/hq/harnesses/agy/hook"
-runtime = "v0.5.0"
-delegates = [["tasks", "hook", "claim-guard"]]
-states.claim-guard = { state = "bridge", evidence = "tools/test_agy_bridge_stop.py", activation = "fx-000004:agy-owner-activation" }
 
 [[homes.agy.bindings]]
 event = "Stop"

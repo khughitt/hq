@@ -4,7 +4,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tomllib
 
 import pytest
 
@@ -46,24 +45,21 @@ def run_hook(args, payload, cwd: Path, **env_overrides):
 
 
 @pytest.mark.parametrize("arguments", [
-    ["SessionStart", "retired-profile", "retired-capture"],
+    # The bridge forms, which an agy session opened before their retirement still runs.
+    ["SessionStart", "--runtime", "/absent", "--search-path", "@BIN@", "--delegate", "retired-profile"],
+    ["Stop", "--runtime", "/absent", "--search-path", "@BIN@", "--guard", "tasks"],
+    ["SessionStart"],
     ["Stop"],
-    ["Stop", "--tasks", "retired-tasks", "--facts-file", "retired-facts"],
-    # The form before the host list: the bridge never falls back to the inherited PATH.
-    ["SessionStart", "--runtime", "/absent", "--delegate", "retired-profile"],
-    ["Stop", "--runtime", "/absent", "--guard", "tasks"],
-    # A list relay would refuse.
-    ["Stop", "--runtime", "/absent", "--search-path", "", "--guard", "tasks"],
-    ["Stop", "--runtime", "/absent", "--search-path", "bin:/usr/bin", "--guard", "tasks"],
-    ["Stop", "--runtime", "/absent", "--search-path", "/usr/bin:", "--guard", "tasks"],
+    [],
 ])
-def test_retired_bridge_modes_return_usage_before_dispatch(tmp_path, arguments):
+def test_retired_bridge_modes_return_usage(tmp_path, arguments):
     binaries = tmp_path / "bin"
     binaries.mkdir()
     (binaries / "python3").symlink_to(sys.executable)
     called = tmp_path / "called"
-    for name in ("retired-profile", "retired-capture", "retired-tasks", "tasks"):
+    for name in ("retired-profile", "tasks"):
         write_script(binaries / name, f"from pathlib import Path\nPath({str(called)!r}).touch()")
+    arguments = [str(binaries) if argument == "@BIN@" else argument for argument in arguments]
     result = run_hook(arguments, {"workspacePaths": [str(tmp_path)], "conversationId": CONV_ID},
                       cwd=tmp_path, PATH=binaries, HOME=tmp_path)
     assert result.returncode == 2
@@ -239,16 +235,6 @@ sys.exit(res.returncode)
     ]
 
 
-def notice_runtime():
-    root = Path(os.environ.get("HQ_TEST_RELAY_ROOT", Path.home() / ".local/share/relay"))
-    return root / "v0.6.0/node_modules/relay"
-
-
-def notice_argv(repo, delegate):
-    return [repo / "harnesses/agy/hook", "SessionStart", "--runtime", notice_runtime(),
-            "--search-path", str(delegate.parent), "--delegate", delegate.name]
-
-
 AGY_LINKS = """
 [harness.agy]
 home = "~/.gemini/antigravity-cli"
@@ -342,15 +328,7 @@ def test_session_start_and_pre_tool_use_heal_detached_settings_before_returning(
     assert not link.is_symlink()
 
     if event == "SessionStart":
-        delegate = write_script(
-            tmp_path / "profile-stub",
-            f"""import sys
-from pathlib import Path
-assert Path({str(link)!r}).is_symlink()
-print('{{"context":"profile: personal"}}')
-""",
-        )
-        argv = notice_argv(repo, delegate)
+        argv = [str(repo / ".githooks/harness-state-refresh")]
         payload = {"conversationId": CONV_ID, "workspacePaths": [str(workspace)]}
     else:
         argv = [str(repo / "harnesses/agy" / "hook"), "PreToolUse"]
@@ -370,10 +348,7 @@ print('{{"context":"profile: personal"}}')
         timeout=10,
     )
     assert res.returncode == 0, res.stderr
-    if event == "SessionStart":
-        assert json.loads(res.stdout) == {"injectSteps": [{"systemMessage": {"systemMessage": "profile: personal"}}]}
-    else:
-        assert res.stdout == ""
+    assert res.stdout == ""  # agy's no-op on both events
     operator = repo / "local/harnesses/agy" / "settings.json"
     assert link.is_symlink() and link.resolve() == operator.resolve()
     assert json.loads(operator.read_text())["model"] == "Gemini 4 Argon (High)"
@@ -385,7 +360,7 @@ print('{{"context":"profile: personal"}}')
 
 
 @pytest.mark.parametrize("state", ["symlink", "absent"])
-def test_session_start_and_pre_tool_use_skip_refresh_when_settings_not_regular_file(tmp_path, state):
+def test_pre_tool_use_skips_refresh_when_settings_not_regular_file(tmp_path, state):
     repo, home, link, env = make_agy_checkout(tmp_path)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -399,17 +374,6 @@ from pathlib import Path
 Path({str(called)!r}).write_text("called\\n")
 sys.exit(99)
 """,
-    )
-    silent = write_script(tmp_path / "silent", "print('{}')")
-
-    ss = subprocess.run(
-        notice_argv(repo, silent),
-        input=json.dumps({"conversationId": CONV_ID, "workspacePaths": [str(workspace)]}),
-        cwd=str(tmp_path),
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=10,
     )
     pt = subprocess.run(
         [str(repo / "harnesses/agy" / "hook"), "PreToolUse"],
@@ -426,13 +390,12 @@ sys.exit(99)
         text=True,
         timeout=10,
     )
-    assert ss.returncode == 0 and json.loads(ss.stdout) == {}
     assert pt.returncode == 0 and pt.stdout == ""
     assert not called.exists()
 
 
 @pytest.mark.parametrize("event", ["SessionStart", "PreToolUse"])
-def test_session_start_and_pre_tool_use_do_not_fail_when_detached_refresh_errors(tmp_path, event):
+def test_a_failed_heal_blocks_no_agy_event(tmp_path, event):
     repo, home, link, env = make_agy_checkout(tmp_path)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -440,8 +403,7 @@ def test_session_start_and_pre_tool_use_do_not_fail_when_detached_refresh_errors
     link.write_text("{corrupt\n")
 
     if event == "SessionStart":
-        delegate = write_script(tmp_path / "profile-stub", """print('{"context":"profile: personal"}')""")
-        argv = notice_argv(repo, delegate)
+        argv = [str(repo / ".githooks/harness-state-refresh")]
         payload = {"conversationId": CONV_ID, "workspacePaths": [str(workspace)]}
     else:
         argv = [str(repo / "harnesses/agy" / "hook"), "PreToolUse"]
@@ -460,11 +422,9 @@ def test_session_start_and_pre_tool_use_do_not_fail_when_detached_refresh_errors
         text=True,
         timeout=10,
     )
-    assert res.returncode == 0
-    if event == "SessionStart":
-        assert json.loads(res.stdout) == {"injectSteps": [{"systemMessage": {"systemMessage": "profile: personal"}}]}
-    else:
-        assert res.stdout == ""
+    # Exit 1 from PreToolUse fails agy's tool call; from SessionStart agy only logs it.
+    assert res.returncode == (1 if event == "SessionStart" else 0)
+    assert res.stdout == ""
     assert "does not parse" in res.stderr
     assert not link.is_symlink() and link.read_text() == "{corrupt\n"
 

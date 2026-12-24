@@ -269,22 +269,17 @@ def test_verify_live_uses_expanded_bytes(tmp_path):
     assert not templates & expected.keys()
 
 
-def test_precommit_export_accepts_maintainer_bridge(tmp_path):
+def test_precommit_export_accepts_maintainer_table(tmp_path):
     export = tmp_path / "export"
     shutil.copytree(ROOT / "tools", export / "tools", ignore=shutil.ignore_patterns("__pycache__", "test_*"))
     shutil.copytree(ROOT / "harnesses", export / "harnesses")
     shutil.copytree(ROOT / "relay", export / "relay", ignore=shutil.ignore_patterns("node_modules"))
-    # The maintainer's bridge stays a home-relative launcher, unchanged by this work.
-    bridges = [line.command for _, home, _, binding in load(TRACKED).bindings() if home.harness == "agy"
-               for line in binding.lines if line.kind == "bridge"]
-    assert bridges and all(command.startswith("~/") and command.endswith("/harnesses/agy/hook") for command in bridges)
     home = tmp_path / "home"
     home.mkdir()
     result = subprocess.run(
         [sys.executable, str(export / "tools/hook-routes"), "--table", str(export / "tools/fixtures/hook-routes/harnesses/hook-routes.toml"),
          "--launch", str(tmp_path / "elsewhere/hq"), "validate"],
         env=_env(home), capture_output=True, text=True)
-    assert "bridge" not in result.stdout, result.stdout
     assert result.returncode == 0, result.stdout + result.stderr
 
 

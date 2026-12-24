@@ -164,9 +164,16 @@ def test_a_schema_3_runtime_needs_a_search_path(tmp_path):
     path = edited_table(tmp_path, (RUNTIME, RUNTIME + 'subscriber_schema = 3\n'), (current, removed))
     with pytest.raises(ValueError, match='search_path'):
         load(path)
-    # Schema 2 files need none, but the agy bridges look their delegates up in it.
+    # Schema 2 files need none.
     path.write_text(path.read_text().replace('subscriber_schema = 3\n', ''))
-    with pytest.raises(ValueError, match='homes.agy:SessionStart.*bridge needs a search_path'):
+    load(path)
+
+
+def test_a_line_with_a_command_and_a_runtime_is_refused(tmp_path):
+    # A retired agy bridge line: its command must not be dropped in favour of the relay hook.
+    line = 'policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "turn-end"'
+    path = edited_table(tmp_path, (line, 'command = "~/.local/bin/agy-hook", ' + line))
+    with pytest.raises(ValueError, match='own command or a relay runtime, not both'):
         load(path)
 
 

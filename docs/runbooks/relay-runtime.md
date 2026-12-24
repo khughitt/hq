@@ -121,8 +121,7 @@ maintainer's live table uses these:
 | Claude Code `AskUserQuestion`, personal home | v0.7.0 (`relay ask`) | none |
 | Codex, personal home | v0.13.0 | `codex-v0.13.0` |
 | Codex, work home | v0.13.0 | `codex-work-v0.13.0` |
-| agy relay lines | v0.16.0 | `agy-v0.16.0` |
-| agy owner bridges | v0.16.0 | none |
+| agy | v0.16.0 | `agy-v0.16.0` |
 | pi extension | v0.16.0 | `pi-v0.16.0` |
 | Standalone launcher and reconciliation | v0.16.0 | `reconcile-v0.16.0` |
 

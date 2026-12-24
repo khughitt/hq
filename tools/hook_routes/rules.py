@@ -17,7 +17,6 @@ __all__ = [
 _NOTIFICATION_MATCHERS = {"idle_prompt", "permission_prompt"}
 _SESSION_SOURCES = frozenset({"startup", "resume", "clear", "compact"})
 _HOME_PREFIXES = ("~/", "@HOME@/", "$HOME/", "${HOME}/")
-_AGY_BRIDGE = "d/hq/harnesses/agy/hook"
 _ASK_EVIDENCE = re.compile(r"\S+@(\d+\.\d+\.\d+(?:[-+][\w.+-]+)?)\Z")
 RELAY_BUILTINS = {"relay-hooks", "relay-provenance"}
 
@@ -119,11 +118,9 @@ def _state_problem(state, kind, *, records):
         return None
     if state.kind == kind == "relay" and (not records or state.records and all(map(_text, state.records))):
         return None
-    if state.kind == kind == "bridge" and _text(state.evidence):
-        return None
     if state.kind == kind == "ask" and _text(state.owner) and ask_evidence_version(state.evidence) is not None:
         return None
-    return f"{state.kind} state on a {kind} line needs its owner and reason, owner and grant, records, ask owner and @version evidence, or bridge evidence"
+    return f"{state.kind} state on a {kind} line needs its owner and reason, owner and grant, records, or ask owner and @version evidence"
 
 
 def _text(value):
@@ -160,19 +157,10 @@ def route_status(table: Table) -> list[PolicyRoute]:
     return status
 
 
-def _repository_tokens(table, binding, line, home, render_home):
+def _repository_tokens(table, line, render_home):
     args = []
     if line.command is not None:
-        command = shlex.split(line.command)
-        if line.kind == "bridge" and home.harness == "agy" and command:
-            # The bridge shell expands a leading ~/ in the literal command it receives.
-            args.append(str(table.runtimes[line.runtime].package_dir(render_home)))
-            transport_home = Path.home() if command[0].startswith("~/") else render_home
-            if _repository_paths(command[0], transport_home) == {_AGY_BRIDGE}:
-                command = command[1:]
-        args.extend(command)
-    for argv in line.delegates:
-        args.extend(argv)
+        args.extend(shlex.split(line.command))
     if line.kind in ("relay", "ask"):
         args.extend(table.runtimes[line.runtime].argv(render_home))
     return [arg for arg in args if _repository_paths(arg, render_home)]
@@ -234,7 +222,7 @@ def _check_configuration(table, render_home, *, target, records):
                 findings.append(Finding("route-selection", where, "relay route needs a subscriber on this binding"))
             # A grandfathered path is permitted only if it has a named owner.
             if state is not None and state.kind not in ("native", "existing"):
-                args = _repository_tokens(table, binding, line, home, render_home)
+                args = _repository_tokens(table, line, render_home)
                 if args:
                     findings.append(Finding("repository-path", where, f"repository path in {state.kind} route: {args[0]}"))
             key = (name, binding.event, policy)
@@ -500,8 +488,6 @@ def checkout_path_findings(
                 tokens = []
                 if line.command is not None:
                     tokens.extend(_split_command(line.command))
-                for delegate in line.delegates:
-                    tokens.extend(delegate)
                 if line.kind in ("relay", "ask"):
                     tokens.extend(table.runtimes[line.runtime].argv(render_home))
                 for token in _checkout_tokens(tokens, render_home, normalized_roots):

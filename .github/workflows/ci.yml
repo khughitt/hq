@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           relay_root=$(mktemp -d "$RUNNER_TEMP/hq-relay.XXXXXX")
-          # The deployed hook bindings retain the frozen v0.5.0, v0.6.0 and v0.7.0 locks, vendored in relay/locks.
+          # The deployed hook bindings retain the frozen v0.5.0 and v0.7.0 locks, vendored in relay/locks.
           for lock in relay/locks/*/; do
             hook_install="$relay_root/$(basename "$lock")"
             mkdir "$hook_install"

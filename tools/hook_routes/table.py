@@ -3,7 +3,6 @@ from dataclasses import dataclass, field, replace
 from functools import cached_property
 from pathlib import Path
 import posixpath
-import shlex
 import tomllib
 from typing import Literal
 
@@ -48,7 +47,7 @@ class Finding:
 
 @dataclass(frozen=True)
 class RouteState:
-    kind: Literal["relay", "bridge", "native", "existing", "ask"]
+    kind: Literal["relay", "native", "existing", "ask"]
     owner: str | None = None
     reason: str | None = None
     grant: str | None = None
@@ -123,7 +122,6 @@ class Line:
     timeout: int | None = None
     relay_event: str | None = None
     states: dict[str, RouteState] = field(default_factory=dict)
-    delegates: tuple[tuple[str, ...], ...] = ()
     relay_kind: str | None = None
     ask: bool = False
     handback: bool = False
@@ -132,9 +130,7 @@ class Line:
     def kind(self) -> str:
         if self.ask:
             return "ask"
-        if self.runtime is None:
-            return "native"
-        return "relay" if self.command is None else "bridge"
+        return "native" if self.runtime is None else "relay"
 
     def relay_timeout_problem(self) -> str | None:
         if self.kind == "relay" and not (
@@ -267,11 +263,8 @@ def _state(state, records=(), **fields):
     return RouteState(state, records=tuple(records), **fields)
 
 
-def _line(policies, states=None, delegates=(), **fields):
-    if not all(isinstance(argv, list) and argv and all(isinstance(arg, str) for arg in argv) for argv in delegates):
-        raise ValueError("bridge delegates must be ordered argv lists")
-    return Line(tuple(policies), states=_named(states or {}, _state),
-                delegates=tuple(tuple(argv) for argv in delegates), **fields)
+def _line(policies, states=None, **fields):
+    return Line(tuple(policies), states=_named(states or {}, _state), **fields)
 
 
 def _lines(lines):
@@ -345,9 +338,6 @@ def _validate_search_path(table):
         for name, source in (table.subscriber_files | table.target_files).items():
             if source.runtime in table.runtimes and table.subscriber_schema(source) == 3:
                 raise ValueError(f"subscriber_files.{name}: a schema 3 runtime needs a search_path")
-        for name, _, index, binding in table.bindings():
-            if any(line.kind == "bridge" for line in (*binding.lines, *binding.target)):
-                raise ValueError(f"homes.{name}:{binding.event}[{index}]: an agy bridge needs a search_path")
 
 
 def _validate_extensions(table):
@@ -420,7 +410,7 @@ def _validate_structure(table):
                 if line.ask is not False and line.ask is not True:
                     raise ValueError(f"{where}: ask must be a boolean")
                 if line.kind == "native":
-                    if not line.command or line.subscriber_file is not None or line.delegates:
+                    if not line.command or line.subscriber_file is not None:
                         raise ValueError(f"{where}: native line needs a command")
                 elif line.kind == "ask":
                     if (home.harness != "claude-code"
@@ -429,25 +419,13 @@ def _validate_structure(table):
                             or (line.handback and binding.event != "PreToolUse")
                             or line.command is not None or line.subscriber_file is not None
                             or line.outer_ms is not None or line.relay_event is not None
-                            or line.delegates or line.runtime not in table.runtimes
+                            or line.runtime not in table.runtimes
                             or type(line.timeout) is not int or line.timeout <= 0):
                         raise ValueError(f"{where}: ask line needs Claude AskUserQuestion PreToolUse or PostToolUse, a known runtime and a positive timeout")
-                elif line.kind == "bridge":
-                    if (home.harness != "agy" or binding.event not in ("SessionStart", "Stop")
-                            or not line.command or line.runtime not in table.runtimes
-                            or not line.delegates or line.subscriber_file is not None):
-                        raise ValueError(f"{where}: agy bridge needs a command, ordered delegates and a known runtime")
-                    launcher = shlex.split(line.command)
-                    if len(launcher) != 1 or not launcher[0]:
-                        raise ValueError(f"{where}: bridge command must contain only the launcher")
-                    if any(not argv[0] or "/" in argv[0] for argv in line.delegates):
-                        raise ValueError(f"{where}: bridge delegates must name commands in search_path")
-                    if len(set(line.delegates)) != len(line.delegates):
-                        raise ValueError(f"{where}: duplicate delegate command")
-                    if binding.event == "Stop" and len(line.delegates) != 1:
-                        raise ValueError(f"{where}: Stop bridge requires one guard command in search_path")
+                elif line.command is not None:
+                    raise ValueError(f"{where}: a line runs its own command or a relay runtime, not both")
                 elif (line.runtime not in table.runtimes or line.subscriber_file not in files
-                      or line.delegates or not (line.outer_ms and line.timeout)):
+                      or not (line.outer_ms and line.timeout)):
                     raise ValueError(f"{where}: relay line needs a known runtime and subscriber file, budget and timeout")
                 else:
                     file_runtime = files[line.subscriber_file].runtime
