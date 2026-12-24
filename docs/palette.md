@@ -73,8 +73,22 @@ hash or a guess, since that would claim an identity the palette does not hold.
 A consumer keeps a byte-identical copy (Python, Rust and TypeScript all read TOML
 natively) and tests its own reader against every `[[case]]`. It refuses a `version` it
 does not know. ops's `vendored` publishes only files ops owns, so adopters copy the file
-from hq's main branch by hand (`git -C <hq> show main:palette.toml > tools/palette.toml`),
-and a change here is carried to each adopter by a task on that adopter.
+from hq's main branch by hand. The copy lives at `vendor/hq/palette.toml`, the home that
+principle 10 of ops's code organization guide gives files copied from hq:
+
+    mkdir -p vendor/hq
+    git -C <hq> show main:palette.toml > vendor/hq/palette.toml
+
+Two cases keep the copy elsewhere, and refresh it at that path:
+
+- A project whose copy is already at `tools/palette.toml` may leave it there until it
+  next relocates its vendored files.
+- A Go module keeps it in the package that embeds it. Go treats a root `vendor/` as its
+  own module vendoring, so the directory above breaks the build, and `go:embed` cannot
+  reach outside its package.
+
+A project holds one copy, never two. A change here is carried to each adopter by a task
+on that adopter.
 
 ## Changing the palette
 
