@@ -58,7 +58,8 @@ def host(tmp_path):
     git(root, tmp_path, "init", "-q")
     assert Path(git(root, tmp_path, "rev-parse", "--show-toplevel").stdout.strip()) == root.resolve()
     assert Path(git(root, tmp_path, "rev-parse", "--absolute-git-dir").stdout.strip()).is_relative_to(root.resolve())
-    for path in ("tools/harness-links", "tools/home_links/__init__.py", "tools/home_links/manifest.py",
+    for path in ("tools/harness-links", "tools/home_links/__init__.py", "tools/home_links/checkouts.py",
+                 "tools/home_links/manifest.py",
                  ".githooks/harness-state-refresh", "harnesses/agy/hook", EXAMPLE):
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(CHECKOUT / path, root / path)

@@ -5,7 +5,7 @@ Source: lore rule:369c00284c7e47028337d6e8c06e41e7 (the Processes bullet "Never 
 waiting…"), sliced from lore's assembled instructions/AGENTS.md at the offset its
 instructions/AGENTS.manifest.json records. The artifact and the rule must both match their
 manifest hashes; any mismatch, or a missing rule, is an error with no fallback. lore's
-checkout comes from the tasks registry (`tasks projects --paths --json`) unless --lore names one.
+checkout comes from `tasks resolve lore` unless --lore names one.
 
 Text form: the rule's bytes with the leading `- ` and the two-space continuation indent
 removed, the form lore-756d5f's probe injected. TOML form: one line,
@@ -34,6 +34,11 @@ import sys
 import tomllib
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from home_links.checkouts import CheckoutError, project_checkouts  # noqa: E402
+
 # Header and key lines of a TOML config, for the line-preserving replacement.
 TOML_HEADER = re.compile(r"^\s*\[\[?\s*(.*?)\s*\]\]?\s*(#.*)?$")
 TOML_KEY = re.compile(r'^\s*("[^"]*"|[A-Za-z0-9_-]+)\s*=')
@@ -55,19 +60,9 @@ class ConfigError(Exception):
 
 def lore_root_from_registry() -> Path:
     try:
-        done = subprocess.run(["tasks", "projects", "--paths", "--json"], text=True,
-                              capture_output=True)
-    except OSError as error:
-        raise SourceError(f"cannot run `tasks projects --paths`: {error}") from None
-    if done.returncode:
-        raise SourceError(f"`tasks projects --paths` failed: {done.stderr.strip()}")
-    try:
-        projects = {p["prefix"]: p["root"] for p in json.loads(done.stdout)["projects"]}
-    except (ValueError, KeyError, TypeError) as error:
-        raise SourceError(f"cannot read `tasks projects --paths` output: {error}") from None
-    if "lore" not in projects:
-        raise SourceError("lore is not registered in the tasks registry")
-    return Path(projects["lore"]).expanduser()
+        return project_checkouts(["lore"])["lore"]
+    except CheckoutError as error:
+        raise SourceError(str(error)) from None
 
 
 def _sha(data: bytes) -> str:
@@ -173,7 +168,7 @@ def write_atomic(path: Path, text: str) -> None:
 
 def linked_worktree() -> bool:
     def git_path(flag):
-        return subprocess.run(["git", "-C", str(Path(__file__).resolve().parent), "rev-parse",
+        return subprocess.run(["git", "-C", str(HERE), "rev-parse",
                                "--path-format=absolute", flag], check=True, text=True,
                               capture_output=True).stdout.strip()
     return git_path("--git-dir") != git_path("--git-common-dir")

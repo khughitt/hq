@@ -401,15 +401,23 @@ def stage_project_targets(manifest, tmp_path, home):
             staged.add(prefix)
 
 
-def copy_registered_project_targets(manifest, tmp_path, home, registry):
-    """Retain the authentic local owner-path validation used before CI adoption."""
+def registered_checkouts(prefixes, home, registry):
+    """The live host's checkout for each prefix it has one for."""
+    if not prefixes:
+        return {}
     environment = isolated_env(home)
     environment["XDG_CONFIG_HOME"] = str(registry.parent.parent)
-    live = json.loads(subprocess.run(["tasks", "projects", "--paths", "--json"], env=environment,
+    live = json.loads(subprocess.run(["tasks", "resolve", "--json", "--", *sorted(prefixes)], env=environment,
                                      text=True, capture_output=True, check=True).stdout)
-    roots = {p["prefix"]: Path(p["root"]) for p in live["projects"]}
+    return {row["input"]: Path(row["checkout"]) for row in live["results"] if "checkout" in row}
+
+
+def copy_registered_project_targets(manifest, tmp_path, home, registry):
+    """Retain the authentic local owner-path validation used before CI adoption."""
+    targets = project_targets(manifest)
+    roots = registered_checkouts({prefix for prefix, _ in targets}, home, registry)
     staged = set()
-    for prefix, rel in project_targets(manifest):
+    for prefix, rel in targets:
         sibling = tmp_path / prefix
         src = roots[prefix] / rel
         dst = sibling / rel
@@ -433,7 +441,7 @@ def test_portable_owner_fixtures_do_not_read_live_registry(tmp_path, monkeypatch
     real_run = subprocess.run
 
     def no_live_query(args, *rest, **kwargs):
-        assert args[1:2] != ["projects"], "portable fixture queried the live registry"
+        assert args[1:2] not in (["projects"], ["resolve"]), "portable fixture queried the live registry"
         return real_run(args, *rest, **kwargs)
 
     monkeypatch.setattr(subprocess, "run", no_live_query)
@@ -462,13 +470,9 @@ def test_registered_owner_targets_match_portable_fixture_shapes(tmp_path):
     root = TOOL.parent.parent
     probe_home = tmp_path / "probe-home"
     probe_home.mkdir()
-    probe_env = isolated_env(probe_home)
-    probe_env["XDG_CONFIG_HOME"] = str(registry.parent.parent)
-    live = json.loads(subprocess.run(["tasks", "projects", "--paths", "--json"], env=probe_env,
-                                     text=True, capture_output=True, check=True).stdout)
-    registered_roots = {p["prefix"]: Path(p["root"]) for p in live["projects"]}
     manifests = (("base", root / "links.toml"), ("guild", root / "examples/links.guild.toml"))
     needed = {prefix for _, manifest in manifests for prefix, _ in project_targets(manifest)}
+    registered_roots = registered_checkouts(needed, probe_home, registry)
     missing = sorted(p for p in needed if p not in registered_roots or not registered_roots[p].is_dir())
     if missing:
         pytest.skip(f"registered owner-target integration needs registered owners: {', '.join(missing)}")
@@ -577,6 +581,28 @@ def test_registry_target_errors_before_any_writes(world, target):
     assert result.returncode == 2
     assert ("not registered" if target.startswith("missing:") else "missing.md") in result.stderr
     assert not (home / ".agents").exists()
+
+
+def test_moved_projects_resolve_in_one_lookup_that_skips_absent_homes(world):
+    root, home = world
+    owner = root.parent / "owner"
+    owner.mkdir()
+    (owner / "rules.md").write_text("rules\n")
+    rows = [{"input": prefix, "kind": "prefix", "status": "unregistered", "checkout": str(owner),
+             "routed": {"prefix": prefix, "records_host": "authority"}} for prefix in ("one", "two")]
+    (root.parent / "answer.json").write_text(json.dumps({"results": rows}))
+    fake = home / ".test-bin/tasks"
+    fake.parent.mkdir(exist_ok=True)
+    fake.write_text(f'#!/bin/sh\necho "$@" >> "{root.parent / "calls"}"\n'
+                    f'cat "{root.parent / "answer.json"}"\n')
+    fake.chmod(0o755)
+    (root / "links.toml").write_text('[required]\n"~/.one" = "one:rules.md"\n"~/.two" = "two:rules.md"\n'
+                                     '"~/.again" = "one:rules.md"\n\n[harness.extra]\nhome = "~/.absent"\n'
+                                     '[harness.extra.links]\n"rules" = "absent:rules.md"\n')
+    result = link(root, home, "--apply")
+    assert result.returncode == 0, result.stderr
+    assert (home / ".two").resolve() == owner / "rules.md"
+    assert (root.parent / "calls").read_text() == "resolve --json -- one two\n"
 
 
 def test_registry_target_in_absent_home_is_not_resolved(world):

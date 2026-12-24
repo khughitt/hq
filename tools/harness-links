@@ -23,7 +23,7 @@ whose home is a real directory); a missing one is an error, never created. Contr
 docs/home-links.md.
 
 Targets are checkout-relative or <project>:<relative-path>, resolved through
-`tasks projects --paths`. [directories] maps directory paths to their former link
+`tasks resolve`. [directories] maps directory paths to their former link
 targets: only a link to that target can be converted, before child links are made.
 [retired] maps paths to former targets: only matching links, dangling or not, are
 removed. Undeclared paths are never pruned. See the agent-layer split design in ops.

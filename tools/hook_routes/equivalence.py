@@ -221,7 +221,7 @@ def _copy_hq(table, dest):
     """hq's own refresh files come from the tools' tree, never the operator tree."""
     _copy(table.source / ".githooks/harness-state-refresh", dest / "hq/.githooks/harness-state-refresh")
     _copy(table.source / "tools/harness-links", dest / "hq/tools/harness-links")
-    for name in ("__init__.py", "manifest.py"):
+    for name in ("__init__.py", "checkouts.py", "manifest.py"):
         _copy(table.source / "tools/home_links" / name, dest / "hq/tools/home_links" / name)
 
 
