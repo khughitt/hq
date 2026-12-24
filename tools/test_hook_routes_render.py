@@ -389,6 +389,8 @@ def test_ask_line_renders_relay_ask_command_and_validates_shape(tmp_path):
 
 ASK_ERROR = 'ask line needs Claude AskUserQuestion'
 NATIVE_ERROR = 'native line needs a command'
+RELAY_ERROR = 'relay line needs a known runtime and subscriber file, budget and timeout'
+RELAY_LINE = 'runtime = "v0.5.0", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 5000, timeout = 10'
 
 
 @pytest.mark.parametrize(('home', 'event', 'matcher', 'fields', 'error'), [
@@ -402,8 +404,13 @@ NATIVE_ERROR = 'native line needs a command'
     ('claude', 'PreToolUse', 'AskUserQuestion', 'command = "echo", handback = true', 'handback requires an ask line'),
     ('claude', 'PreToolUse', 'AskUserQuestion', 'command = "echo", subscriber_file = "live"', NATIVE_ERROR),
     ('claude', 'PreToolUse', 'AskUserQuestion', 'timeout = 10', NATIVE_ERROR),
+    ('claude', 'PreToolUse', '*', RELAY_LINE, None),
+    ('claude', 'PreToolUse', '*', RELAY_LINE.replace('"v0.5.0"', '"v9.9.9"'), RELAY_ERROR),
+    ('claude', 'PreToolUse', '*', RELAY_LINE.replace('-retired-guard', '-absent'), RELAY_ERROR),
+    ('claude', 'PreToolUse', '*', RELAY_LINE.replace('outer_ms = 5000, ', ''), RELAY_ERROR),
+    ('claude', 'PreToolUse', '*', RELAY_LINE.replace(', timeout = 10', ''), RELAY_ERROR),
 ])
-def test_ask_and_native_line_shapes(tmp_path, home, event, matcher, fields, error):
+def test_line_shapes(tmp_path, home, event, matcher, fields, error):
     runtime = 'runtime = "v0.5.0", ' if 'ask = true' in fields else ''
     line = f'{{ policies = ["claude-ask"], {runtime}{fields} }}'
     start = re.search(rf'^\[homes\.{home}\]\n(?:.*\n)*?bindings = \[\n', TABLE.read_text(), re.M).group()
