@@ -3,7 +3,6 @@ from dataclasses import replace
 from hashlib import sha256
 import json
 import os
-import shlex
 from pathlib import Path
 import subprocess
 import sys
@@ -334,40 +333,6 @@ def test_cutover_status_shows_existing_route_moved_to_another_file(table):
     table = _stop(table, replace(binding, lines=(replace(line, subscriber_file="shared"),), next=(line,)))
     route, = route_status(table)
     assert route.next == route.state
-
-
-@pytest.mark.parametrize("delegate", ["tasks-stop", f"~/{Path('d', 'fixture', 'hooks', 'claim-guard')}"])
-@pytest.mark.parametrize("prefix", ["~/", "~/./"])
-def test_agy_bridge_allows_hq_transport_and_checks_delegate_paths(table, delegate, prefix, tmp_path, monkeypatch):
-    from hook_routes.render import render_next
-    from hook_routes.table import RouteState
-
-    state = RouteState("bridge", evidence="bridge-fixtures")
-    transport = Path("d", "hq", "harnesses", "agy", "hook")
-    line = Line(("guard",), command=f"{prefix}{transport}",
-                runtime="v0.5.0", delegates=((delegate, "Stop"),), states={"guard": state})
-    agy = replace(shared_table().homes["agy"], bindings=(Binding("Stop", None, (line,)),))
-    package = tmp_path / "runtime"
-    runtime = replace(table.runtimes["v0.5.0"], script=str(package / "bin/relay.js"))
-    table = replace(table, homes={"agy": agy}, runtimes={"v0.5.0": runtime})
-    assert _findings(table) == (["repository-path"] if delegate.startswith("~/") else [])
-
-    monkeypatch.setenv("HOME", str(tmp_path))
-    render_home = tmp_path / "d" / "fixture" / "home"
-    if delegate.startswith("~/"):
-        with pytest.raises(ValueError, match=f"repository-path: .*{delegate}"):
-            render_next(table, render_home)
-    else:
-        rendered = render_next(table, render_home)
-        command = json.loads(rendered[agy.path])["hq"]["Stop"][0]["command"]
-        listed = ":".join(table.search_directories(render_home))
-        assert shlex.split(command) == ["/usr/bin/python3", line.command, "Stop", "--runtime", str(package),
-                                         "--search-path", listed, "--guard", f"{delegate} Stop"]
-
-    other_hook = replace(line, command=f"{prefix}{transport}-other", delegates=(("tasks-stop", "Stop"),))
-    agy = replace(agy, bindings=(Binding("Stop", None, (other_hook,)),))
-    with pytest.raises(ValueError, match=f"repository-path: .*{transport}-other"):
-        render_next(replace(table, homes={"agy": agy}), render_home)
 
 
 def test_today_table_is_valid():

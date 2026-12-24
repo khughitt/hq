@@ -384,7 +384,7 @@ def deployed_host(tmp_path, runtime):
     # The standalone launcher uses the checkout pin independently of the hook's runtime.
     installs = tmp_path / ".local/share/relay"
     installs.mkdir(parents=True)
-    for version in ("v0.5.0", "v0.6.0", "v0.7.0", PIN):
+    for version in ("v0.5.0", "v0.7.0", PIN):
         source = runtime.parents[2] / version
         assert source.is_dir(), f"missing relay installation for preflight: {source}"
         (installs / version).symlink_to(source, target_is_directory=True)
@@ -440,33 +440,6 @@ def test_preflight_checks_wrapped_guard_and_observer(tmp_path, deployed_host):
         assert any(f.code == "missing-command" and str(path) in f.message for f in findings)
 
 
-def test_preflight_checks_configured_agy_owner_commands(tmp_path, monkeypatch):
-    from hook_routes.preflight import run
-    monkeypatch.setenv("HOME", str(tmp_path))
-    monkeypatch.setenv("RELAY_INSTALL_ROOT", str(tmp_path / "standalone"))
-    table = shared_table()
-    agy = table.homes["agy"]
-    bindings = tuple(b for b in agy.bindings if b.lines[0].kind == "bridge")
-    table = replace(table, homes={"agy": replace(agy, bindings=bindings)})
-    names = ("lore", "notes", "tasks")             # the fixture's agy bridge delegates
-    for name in names:
-        program(tmp_path / "inherited" / name)
-
-    def commands(search_path):
-        findings = run(replace(table, search_path=search_path), home=tmp_path,
-                       path_env=str(tmp_path / "inherited"), next_dir=None)
-        return {f.message for f in findings if f.code in COMMANDS}
-
-    # Looked up as the bridge does, in the list and never on the caller's PATH.
-    missing = {f"cannot execute {name}" for name in names}
-    assert missing <= commands(("~/absent",))
-    assert not missing & commands(("~/absent", "~/inherited"))
-    unusable = program(tmp_path / "first/tasks", mode=0o600)
-    assert any(str(unusable) in message for message in commands(("~/first", "~/inherited")))
-    monkeypatch.setattr("hook_routes.preflight.BRIDGE_INTERPRETER", str(tmp_path / "no-python"))
-    assert f"cannot execute {tmp_path / 'no-python'}" in commands(("~/inherited",))
-
-
 def test_review_accepts_claude_live_pick_and_refuses_hook_change(tmp_path):
     from hook_routes.deploy import review_files
     from hook_routes.render import render_next
@@ -518,39 +491,6 @@ def test_reconciliation_uses_launchers_account_home_fallback(tmp_path, deployed_
     monkeypatch.delenv("RELAY_INSTALL_ROOT", raising=False)
     monkeypatch.setattr(pwd, "getpwuid", lambda uid: SimpleNamespace(pw_dir=str(account)))
     assert not run(table, home=tmp_path, path_env="/usr/bin:/bin", next_dir=None)
-
-
-def test_target_agy_session_start_bridge_checks_only_declared_commands(tmp_path, deployed_host):
-    from hook_routes.preflight import run
-    from hook_routes.render import render_next
-    from hook_routes.table import RouteState
-
-    table = deployed_host
-    transport = Path("d", "hq", "harnesses", "agy", "hook")
-    adapter = tmp_path / transport
-    adapter.parent.mkdir(parents=True)
-    listed = tmp_path / ".local/bin"
-    listed.mkdir(parents=True, exist_ok=True)
-    for executable in (adapter, listed / "lore", listed / "mindful", tmp_path / "env"):
-        executable.touch(mode=0o700)
-    table.runtimes["v0.6.0"] = replace(table.runtimes["v0.5.0"],
-                                       script="~/.local/share/relay/v0.6.0/node_modules/relay/bin/relay.js",
-                                       commit="9078727105f06b4a17ccbf177821806d7eed93be")
-    line = Line(("claude-profile", "capture-notice"), runtime="v0.6.0", command=f"~/{transport}",
-                delegates=(("lore", "hook", "profile-notice"), ("mindful", "notice", "session-start")),
-                states={name: RouteState("bridge", evidence="fixture") for name in ("claude-profile", "capture-notice")})
-    agy = replace(shared_table().homes["agy"], bindings=(Binding("SessionStart", None, (), next=(line,)),))
-    table = replace(table, homes={**table.homes, "agy": agy})
-    directory = tmp_path / "review"
-    for name, data in render_next(table, tmp_path).items():
-        path = directory / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-    options = dict(home=tmp_path, path_env=str(tmp_path), next_dir=directory)
-    assert not run(table, **options)
-    (listed / "mindful").rename(tmp_path / "mindful")       # on the caller's PATH alone
-    findings = run(table, **options)
-    assert [(f.code, f.message) for f in findings] == [("missing-command", "cannot execute mindful")]
 
 
 def test_preflight_checks_ask_line_runtime_and_version(tmp_path, deployed_host, monkeypatch, capsys):

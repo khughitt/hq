@@ -119,9 +119,9 @@ def test_codex_instructions_check_is_opt_in(world):
     assert committed.returncode == 0, committed.stderr
 
 
-def test_local_validator_accepts_maintainer_bridge(world, tmp_path):
-    """The maintainer's table, rendered for a home whose bridge path is home-relative, passes a second
-    tree's local pre-commit run from local/."""
+def test_local_validator_accepts_maintainer_table(world, tmp_path):
+    """The maintainer's table, rendered for another home, passes a second tree's local pre-commit
+    run from local/."""
     root, home = world
     installed = Path(os.environ.get("HQ_TEST_RELAY_ROOT", Path.home() / ".local/share/relay"))
     if not (installed / "v0.5.0/node_modules/relay/package.json").is_file():

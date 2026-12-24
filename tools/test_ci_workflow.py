@@ -267,4 +267,4 @@ launcher.write_text(f"console.log('fixture {prefix.name}')")
                             capture_output=True, text=True, timeout=15)
     assert result.returncode == 0, result.stderr
     assert (artifact / "setup-report.txt").read_text().splitlines() == [
-        "fixture v0.5.0", "fixture v0.6.0", "fixture v0.7.0", f"fixture {RELAY_PIN}"]
+        "fixture v0.5.0", "fixture v0.7.0", f"fixture {RELAY_PIN}"]

@@ -11,7 +11,7 @@ from .command_lookup import first_candidate
 from .deploy import review_files
 from .qualification import admit_binding, qualification_findings
 from .relay_runtime import call, package_for, standalone_package
-from .render import BRIDGE_INTERPRETER, expand_command, subscriber_address, subscriber_bytes
+from .render import expand_command, subscriber_address, subscriber_bytes
 from .rules import validate
 from .table import Finding, expand_path
 
@@ -66,7 +66,7 @@ def _env_interpreter(script: Path) -> str | None:
 
 
 def _listed_findings(argv, home, directories, where):
-    """A schema-3 subscriber or agy bridge delegate: its command, and env its interpreter, come only from the list."""
+    """A schema-3 subscriber: its command, and env its interpreter, come only from the list."""
     args = [expand_path(token, home) for token in argv]
     command, problem = first_candidate(args[0], directories)
     if command is None:
@@ -110,7 +110,7 @@ def run(table, *, home: Path, path_env: str, next_dir: Path | None) -> list[Find
         # composition it replaces. Verify that selection as well as the target.
         previous = tuple(line for line in binding.lines if line.kind == "relay" and line not in active)
         for line in (*active, *previous):
-            commands = [(BRIDGE_INTERPRETER,)] if line.kind == "bridge" else []
+            commands = []
             if line.command:
                 commands.append(shlex.split(expand_command(line.command, table, home)))
             if line.runtime:
@@ -124,8 +124,6 @@ def run(table, *, home: Path, path_env: str, next_dir: Path | None) -> list[Find
                         findings.append(Finding("runtime", where, str(error)))
             for argv in commands:
                 findings.extend(_command_findings(argv, home, path_env, where))
-            for argv in line.delegates:
-                findings.extend(_listed_findings(argv, home, table.search_directories(home), where))
             if line.kind != "relay":
                 continue
             if line in active:

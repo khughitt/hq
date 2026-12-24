@@ -10,9 +10,10 @@ in [quiet-host holds](quiet-host.md).
 
 ## Rolling back a cutover
 
-Roll back by editing the live route table, not by reverting the cutover's merge. The one
-exception is [Claude Code and agy](#claude-code-and-agy-cutover), whose cutover also changed
-hq's own renderer and bridge. Later changes build on those merges, the operator tree has its own history, and some of the
+Roll back by editing the live route table, not by reverting the cutover's merge. The two
+exceptions are [Claude Code and agy](#claude-code-and-agy-cutover) and the
+[agy bridge retirement](#agy-bridge-retirement), which also changed hq's own renderer and
+bridge: a table with bridge lines does not load in today's renderer. Later changes build on those merges, the operator tree has its own history, and some of the
 commands the old hooks ran are gone. Each cutover below says what its rollback restores and
 what it cannot. A rollback changes live hooks on every host that shares the tree, so get
 approval first.
@@ -42,13 +43,13 @@ approval first.
 If step 3, 4 or 5 fails, put back the table copied in step 1 and render again.
 Deployed subscriber files can stay: each has its own digest-addressed path.
 
-The Codex, agy bridge and AskUserQuestion edits below were rehearsed on 2026-12-23 against a
+The Codex and AskUserQuestion edits below were rehearsed on 2026-12-23 against a
 private copy of the operator tree on v0.16.0: each rendered, passed `check` and added no
 preflight finding. None was run in a live session.
 
 ## Claude Code and agy cutover
 
-Every Claude Code relay line in both homes, every agy relay line and both agy owner bridges
+Every Claude Code relay line in both homes and every agy relay line
 use relay v0.16.0, which is also the standalone pin (hq-9961ac, design hq-98b239). Each home
 has its own digest-addressed file: `claude-v0.16.0`, `claude-work-v0.16.0` and `agy-v0.16.0`.
 Only the personal home's `AskUserQuestion` lines stay on v0.7.0.
@@ -60,9 +61,9 @@ Only the personal home's `AskUserQuestion` lines stay on v0.7.0.
   second (user decision on hq-8185d3).
 - **Work Claude Code.** Relay runs familiar only. The profile notice, checkout rules and state
   refresh are native.
-- **agy.** Relay runs familiar at SessionStart, PreToolUse and Stop. The bridges run the
-  profile and capture notices and the claim guard. The native Stop refresh, listed before the
-  bridge, still heals settings.
+- **agy.** Relay runs familiar at SessionStart, PreToolUse and Stop, and since the
+  [bridge retirement](#agy-bridge-retirement) the profile and capture notices and the claim
+  guard. Settings heal natively.
 
 In both Claude homes these SessionStart lines cover `startup`, `resume` and `clear`. A
 separate native line restores the profile after `compact`
@@ -91,7 +92,8 @@ prepared edit and its rehearsal. The user's activation grant covers the fallback
    not, get the contract probe's result first.
 3. Point `relay-serve.service` back at v0.15.0 and restart it on the same store. Close agy
    sessions.
-4. In each repository revert hq-d83033's citation merge first, then the cutover merge: hq's
+4. Undo the [agy bridge retirement](#agy-bridge-retirement) first, then
+   in each repository revert hq-d83033's citation merge and after it the cutover merge: hq's
    (which restores the v0.15.0 pin), then the operator repository's, there as one commit.
    Apply `rollback-fallback.patch` in the operator revert's own commit, because the
    pre-commit `check` can refuse the revert alone. The edit marks the restored SessionStart
@@ -99,20 +101,39 @@ prepared edit and its rehearsal. The user's activation grant covers the fallback
 5. On each host, once both have synced, run `deploy live`, `check`, `preflight` and
    `verify-live`. Restart Claude Code and agy.
 
-The hooks from before agy's owner bridges (`hq-a83688:agy-owner-activation`) cannot be
-restored: `agy-hook SessionStart` and `Stop` now require `--runtime` and `--search-path` with
-`--delegate` or `--guard`, and the ops capture notice they called is retired. To drop only the
-bridges, use the [numbered steps](#rolling-back-a-cutover):
+## agy bridge retirement
 
-- Delete the SessionStart binding whose command is `agy-hook`. This loses the profile and
-  capture notices, and settings no longer heal at session start.
-- Replace the Stop binding whose command is `agy-hook` with a native line for the
-  `claim-guard` policy that runs ops's `hooks/claim-guard --harness agy`.
+Relay runs agy's profile and capture notices and its claim guard (hq-c59809). Until then two
+hq bridge commands, `agy-hook SessionStart` and `agy-hook Stop`, ran them. `agy-v0.16.0` holds
+those three subscribers beside familiar, and the native `harness-state-refresh` line comes
+first at SessionStart and at Stop. The policies cite relay's agy record, whose build entry
+covers these exact bytes, so a change to the file or its runtime needs a new measurement.
 
-Leave the relay lines and the other native lines alone; settings still heal before
-run_command and at Stop. The native claim guard has not been tried in a live agy session, so
-check that it can refuse a Stop before relying on it. Restart agy sessions, because running
-ones cache the old command strings.
+Two conditions make the cutover safe on each host that shares the tree:
+
+- `deploy live` has installed the subscriber file before the operator merge arrives. Relay
+  denies every agy tool call while the file its hook names is missing.
+- No agy session is open when the hq merge arrives. A running session can keep the hook
+  commands it started with, and `agy-hook Stop` now exits 2, which agy ignores: its claim
+  guard stops without telling anyone.
+
+The operator repository merges first, because hq's renderer refuses the old table.
+
+Relay treats failures differently from the bridges:
+
+- A notice command that fails, or answers later than its limit (three seconds for the profile,
+  two for the captures), leaves nothing in the agent's context. The bridge said so there. A
+  session with no `profile:` line runs `lore profile session` itself.
+- When the claim guard cannot run, crashes or takes over 12 seconds, the turn ends, even when
+  the session holds a claim. The bridge made agy continue on a turn's first Stop.
+- The same happens when the session's workspace directory no longer exists, for example after
+  an agent removes its own worktree before it closes the task.
+
+The only trace is a line on relay's stderr. The claim itself stays recorded.
+
+To roll back, close agy sessions, then revert the merge in hq and after it the one in the
+operator repository. The restored table needs the restored renderer. Run `check` and
+`verify-live` on each host once both have synced. The older subscriber file is still deployed.
 
 ## pi
 

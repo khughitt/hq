@@ -67,13 +67,13 @@ A native SessionStart line runs `tasks notices --pretty` for unregistered synced
 and unadopted renames.
 The work Claude Code home still runs its profile notice and state refresh natively.
 
-Agy's local hook calls the profile and capture notice owners at SessionStart
-and heals detached settings before startup and run_command. PreToolUse healing
-emits empty stdout, keeping native permission prompts intact. Relay translates
-run_command to Bash and dispatches the familiar observer from the digest-addressed
-subscriber file. Its agy handler timeout is 60 seconds with `--outer-ms 60000`.
-The Stop bridge calls the tasks claim guard and passes its decision back to agy.
-A separate native Stop handler refreshes picks.
+Agy's SessionStart and Stop each run `harness-state-refresh` natively, which heals detached
+settings, and then relay with its own subscriber file, `agy-v0.16.0`. SessionStart runs the
+lore profile notice and the mindful capture notice; Stop runs the tasks claim guard; both, and
+PreToolUse, run the familiar observer. The local hook `harnesses/agy/hook` heals detached
+settings before run_command and emits empty stdout, keeping native permission prompts intact.
+Relay translates run_command to Bash. Its agy handler timeout is 60 seconds with
+`--outer-ms 60000`. Relay lets an agy turn end when the claim guard cannot run.
 
 ## Decoder capability evidence
 

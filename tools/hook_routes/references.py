@@ -21,7 +21,7 @@ _CODEX_HOME_LINKS = {
 
 @dataclass(frozen=True)
 class Reference:
-    kind: Literal["binding", "subscriber-file", "reconciliation", "bridge-delegate", "rollback-base"]
+    kind: Literal["binding", "subscriber-file", "reconciliation", "rollback-base"]
     where: str
 
 
@@ -57,9 +57,6 @@ def donor_references(table: Table, donor: str) -> list[Reference]:
                 native = native or matches((runtime.command, runtime.script))
             if native:
                 references.append(Reference("binding", where))
-            for delegate, argv in enumerate(line.delegates):
-                if matches(argv):
-                    references.append(Reference("bridge-delegate", f"{where}:{delegate}"))
             if line.subscriber_file is not None:
                 for entry in matching_entries(line.subscriber_file):
                     references.append(Reference("subscriber-file", f"{where}:{line.subscriber_file}:{entry}"))

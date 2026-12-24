@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 async function run(runtime, op, payload) {
-  if (!['load', 'budget', 'routes', 'qualify', 'observed', 'project', 'parse-guard', 'parse-notice', 'combine'].includes(op)) {
+  if (!['load', 'budget', 'routes', 'qualify', 'observed'].includes(op)) {
     throw new Error(`unsupported operation: ${op}`);
   }
   const manifest = join(runtime, 'package.json');
@@ -24,13 +24,6 @@ async function run(runtime, op, payload) {
     return {};
   }
   const { harness, event, outerMs } = payload;
-  if (op === 'project') {
-    const normalized = relay.normalizeHookEvent(harness, event, payload.raw, { invokingCwd: payload.invokingCwd });
-    return relay.projectEnvelope(normalized, payload.subscriber, payload.registry);
-  }
-  if (op === 'parse-guard') return relay.parseReply(payload.output);
-  if (op === 'parse-notice') return relay.parseNoticeReply(payload.output);
-  if (op === 'combine') return relay.combineContext([], payload.contexts);
   if (op === 'qualify' || op === 'observed') {
     // The committed record merged with the probing host's shared observations file (when the
     // payload names one; an absent file adds nothing) and then the host contract store.

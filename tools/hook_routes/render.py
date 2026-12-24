@@ -9,12 +9,10 @@ import shlex
 from .rules import validate
 from .table import AGY_MATCHED_EVENTS, Finding, SubscriberFile, Table, expand_path, load_candidate
 
-__all__ = ["BRIDGE_INTERPRETER", "render_live", "render_next", "render_candidate", "splice_claude_hooks", "check_live",
+__all__ = ["render_live", "render_next", "render_candidate", "splice_claude_hooks", "check_live",
            "subscriber_bytes", "subscriber_address", "claude_hooks", "settings_drift", "settings_files", "expand_command"]
 
 
-# Named by path, so the PATH an agy session inherits does not choose what runs the bridge.
-BRIDGE_INTERPRETER = "/usr/bin/python3"
 _SEARCH_PATH = "@SEARCH_PATH@"
 _SEARCH_PATH_ARGUMENT = re.compile(rf"(?<!\S)PATH={_SEARCH_PATH}(?!\S)")
 
@@ -104,16 +102,6 @@ def _subscriber_path(table, name, home):
 
 
 def _command(table, binding, line, harness, home):
-    if line.kind == "bridge":
-        [launcher] = shlex.split(expand_command(line.command, table, home))
-        package = table.runtimes[line.runtime].package_dir(home)
-        # Keep ~/ relative to the eventual shell's home, as in the native bridge.
-        launcher = ("~/" + shlex.quote(launcher[2:]) if launcher.startswith("~/") else shlex.quote(launcher))
-        args = [binding.event, "--runtime", str(package), "--search-path", ":".join(table.search_directories(home))]
-        option = "--guard" if binding.event == "Stop" else "--delegate"
-        for delegate in line.delegates:
-            args.extend([option, shlex.join(delegate)])
-        return f"{BRIDGE_INTERPRETER} {launcher} {shlex.join(args)}"
     if line.kind == "native":
         return expand_command(line.command, table, home)
     command, script = table.runtimes[line.runtime].argv(home)

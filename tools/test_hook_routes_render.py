@@ -3,6 +3,7 @@ from dataclasses import replace
 from hashlib import sha256
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -164,9 +165,16 @@ def test_a_schema_3_runtime_needs_a_search_path(tmp_path):
     path = edited_table(tmp_path, (RUNTIME, RUNTIME + 'subscriber_schema = 3\n'), (current, removed))
     with pytest.raises(ValueError, match='search_path'):
         load(path)
-    # Schema 2 files need none, but the agy bridges look their delegates up in it.
+    # Schema 2 files need none.
     path.write_text(path.read_text().replace('subscriber_schema = 3\n', ''))
-    with pytest.raises(ValueError, match='homes.agy:SessionStart.*bridge needs a search_path'):
+    load(path)
+
+
+def test_a_line_with_a_command_and_a_runtime_is_refused(tmp_path):
+    # A retired agy bridge line: its command must not be dropped in favour of the relay hook.
+    line = 'policies = ["relay-hooks", "familiar"], runtime = "v0.5.0", relay_kind = "turn-end"'
+    path = edited_table(tmp_path, (line, 'command = "~/.local/bin/agy-hook", ' + line))
+    with pytest.raises(ValueError, match='own command or a relay runtime, not both'):
         load(path)
 
 
@@ -377,15 +385,38 @@ def test_ask_line_renders_relay_ask_command_and_validates_shape(tmp_path):
         'matcher': 'AskUserQuestion',
         'hooks': [{'type': 'command', 'command': f"'/usr/bin/node' {script} ask --harness claude-code PostToolUse", 'timeout': 10}],
     }]
-    for bad in [
-        '[homes.codex]\nharness = "codex"\npath = "harnesses/codex/hooks.json"\nbindings = [\n  { event = "PreToolUse", matcher = "AskUserQuestion", lines = [{ policies = ["claude-ask"], runtime = "v0.7.0", ask = true, timeout = 86400 }] },',
-        '  { event = "PostToolUse", matcher = "AskUserQuestion", lines = [{ policies = ["claude-ask"], runtime = "v0.7.0", ask = true, handback = true, timeout = 10 }] },',
-        '  { event = "PreToolUse", matcher = "*", lines = [{ policies = ["claude-ask"], runtime = "v0.7.0", ask = true, timeout = 86400 }] },',
-        '  { event = "PreToolUse", matcher = "AskUserQuestion", lines = [{ policies = ["claude-ask"], command = "echo", handback = true }] },',
-    ]:
-        base = '[states.claude-ask]\nstate = "ask"\nowner = "relay-f58531"\nevidence = "probe@2.1.332"\n\n'
-        target = '[homes.codex]\nharness = "codex"\npath = "harnesses/codex/hooks.json"\nbindings = [' if bad.startswith('[homes.codex]') else '  { event = "SessionStart", matcher = "startup|resume", lines = [{ policies = ["tasks-notices"], command = "tasks notices --pretty", timeout = 5 }] },'
-        replacement = bad if bad.startswith('[homes.codex]') else f'{target}\n{bad}'
-        path = edited_table(tmp_path / str(abs(hash(bad))), ('[states.claude-sessionstart]\n', base + '[states.claude-sessionstart]\n'), (target, replacement))
-        with pytest.raises(ValueError, match='ask|handback'):
+
+
+ASK_ERROR = 'ask line needs Claude AskUserQuestion'
+NATIVE_ERROR = 'native line needs a command'
+RELAY_ERROR = 'relay line needs a known runtime and subscriber file, budget and timeout'
+RELAY_LINE = 'runtime = "v0.5.0", subscriber_file = "shared-v0.5.0-retired-guard", outer_ms = 5000, timeout = 10'
+
+
+@pytest.mark.parametrize(('home', 'event', 'matcher', 'fields', 'error'), [
+    ('claude', 'PreToolUse', 'AskUserQuestion', 'ask = true, handback = true, timeout = 86400', None),
+    ('claude', 'PostToolUse', 'AskUserQuestion', 'ask = true, timeout = 10', None),
+    ('codex', 'PreToolUse', 'AskUserQuestion', 'ask = true, timeout = 86400', ASK_ERROR),
+    ('claude', 'PostToolUse', 'AskUserQuestion', 'ask = true, handback = true, timeout = 10', ASK_ERROR),
+    ('claude', 'PreToolUse', '*', 'ask = true, timeout = 86400', ASK_ERROR),
+    ('claude', 'PreToolUse', 'AskUserQuestion', 'ask = true', ASK_ERROR),
+    ('claude', 'PreToolUse', 'AskUserQuestion', 'ask = true, timeout = 10, command = "echo"', ASK_ERROR),
+    ('claude', 'PreToolUse', 'AskUserQuestion', 'command = "echo", handback = true', 'handback requires an ask line'),
+    ('claude', 'PreToolUse', 'AskUserQuestion', 'command = "echo", subscriber_file = "live"', NATIVE_ERROR),
+    ('claude', 'PreToolUse', 'AskUserQuestion', 'timeout = 10', NATIVE_ERROR),
+    ('claude', 'PreToolUse', '*', RELAY_LINE, None),
+    ('claude', 'PreToolUse', '*', RELAY_LINE.replace('"v0.5.0"', '"v9.9.9"'), RELAY_ERROR),
+    ('claude', 'PreToolUse', '*', RELAY_LINE.replace('-retired-guard', '-absent'), RELAY_ERROR),
+    ('claude', 'PreToolUse', '*', RELAY_LINE.replace('outer_ms = 5000, ', ''), RELAY_ERROR),
+    ('claude', 'PreToolUse', '*', RELAY_LINE.replace(', timeout = 10', ''), RELAY_ERROR),
+])
+def test_line_shapes(tmp_path, home, event, matcher, fields, error):
+    runtime = 'runtime = "v0.5.0", ' if 'ask = true' in fields else ''
+    line = f'{{ policies = ["claude-ask"], {runtime}{fields} }}'
+    start = re.search(rf'^\[homes\.{home}\]\n(?:.*\n)*?bindings = \[\n', TABLE.read_text(), re.M).group()
+    path = edited_table(tmp_path, (start, f'{start}  {{ event = "{event}", matcher = "{matcher}", lines = [{line}] }},\n'))
+    if error is None:
+        load(path)
+    else:
+        with pytest.raises(ValueError, match=error):
             load(path)

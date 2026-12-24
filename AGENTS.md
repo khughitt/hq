@@ -68,7 +68,7 @@ The generated global Projects block is checked by lore.
 - `examples/harnesses/`: the configs and route table `just setup` seeds into `local/harnesses/`.
 - `harnesses/claude/`, `harnesses/codex/`, `harnesses/agy/`: hq's harness tooling: skill
   registries, `harnesses/agy/bin/agy`, and `harnesses/agy/hook`, which heals detached `agy`
-  settings files and adapts `SessionStart` notices and `Stop` guards for agy. `harnesses/claude/mods/`
+  settings files before `run_command`. `harnesses/claude/mods/`
   holds Claude Code function-hook plugins; `harnesses/claude/probes/` the probes behind Claude Code facts,
   and `harnesses/probes/` those that drive several harnesses.
 - `external/ponytail/`: external integration defaults; `defaultMode` stays `"off"`.
