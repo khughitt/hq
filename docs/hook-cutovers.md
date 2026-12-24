@@ -10,9 +10,10 @@ in [quiet-host holds](quiet-host.md).
 
 ## Rolling back a cutover
 
-Roll back by editing the live route table, not by reverting the cutover's merge. The one
-exception is [Claude Code and agy](#claude-code-and-agy-cutover), whose cutover also changed
-hq's own renderer and bridge. Later changes build on those merges, the operator tree has its own history, and some of the
+Roll back by editing the live route table, not by reverting the cutover's merge. The two
+exceptions are [Claude Code and agy](#claude-code-and-agy-cutover) and the
+[agy bridge retirement](#agy-bridge-retirement), which also changed hq's own renderer and
+bridge: a table with bridge lines does not load in today's renderer. Later changes build on those merges, the operator tree has its own history, and some of the
 commands the old hooks ran are gone. Each cutover below says what its rollback restores and
 what it cannot. A rollback changes live hooks on every host that shares the tree, so get
 approval first.
@@ -108,13 +109,23 @@ those three subscribers beside familiar, and the native `harness-state-refresh` 
 first at SessionStart and at Stop. The policies cite relay's agy record, whose build entry
 covers these exact bytes, so a change to the file or its runtime needs a new measurement.
 
+Two conditions make the cutover safe on each host that shares the tree:
+
+- `deploy live` has installed the subscriber file before the operator merge arrives. Relay
+  denies every agy tool call while the file its hook names is missing.
+- No agy session is open when the hq merge arrives. A running session can keep the hook
+  commands it started with, and `agy-hook Stop` now exits 2, which agy ignores: its claim
+  guard stops without telling anyone.
+
+The operator repository merges first, because hq's renderer refuses the old table.
+
 Relay treats failures differently from the bridges:
 
 - A notice command that fails, or answers later than its limit (three seconds for the profile,
   two for the captures), leaves nothing in the agent's context. The bridge said so there. A
   session with no `profile:` line runs `lore profile session` itself.
 - When the claim guard cannot run, crashes or takes over 12 seconds, the turn ends, even when
-  the session holds a claim. The bridge made agy continue.
+  the session holds a claim. The bridge made agy continue on a turn's first Stop.
 - The same happens when the session's workspace directory no longer exists, for example after
   an agent removes its own worktree before it closes the task.
 

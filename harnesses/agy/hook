@@ -56,8 +56,8 @@ def main(argv, stdin, env):
     if argv != ["PreToolUse"]:
         sys.stderr.write("usage: harnesses/agy/hook PreToolUse\n")
         return 2
-    stdin.read()
     try:
+        stdin.buffer.read()  # Drained as bytes: any payload is fine, and agy never writes to a closed pipe.
         refresh_detached_settings(env)
     except Exception as error:
         sys.stderr.write(f"agy-hook PreToolUse: {error!r}\n")

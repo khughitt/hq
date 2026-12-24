@@ -90,6 +90,16 @@ def test_pre_tool_use_emits_empty_stdout_noop_and_rejects_extra_args(tmp_path):
     assert "usage: harnesses/agy/hook PreToolUse" in extra.stderr
 
 
+@pytest.mark.parametrize("command", ["printf '\\377' | {hook} PreToolUse", "{hook} PreToolUse <&-"], ids=["undecodable", "closed"])
+def test_pre_tool_use_never_fails_the_tool_call_on_unreadable_input(tmp_path, command):
+    # agy fails the tool call when this hook exits 1.
+    result = subprocess.run(["/bin/sh", "-c", command.format(hook=HOOK)], cwd=tmp_path,
+                            env=clean_env(HOME=tmp_path, LANG="en_US.UTF-8", LC_ALL="en_US.UTF-8"),
+                            capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == ""
+
+
 def test_relay_agy_dispatch_with_rendered_subscribers(tmp_path):
     from hook_routes.deploy import deploy, live_files
     from hook_routes.render import subscriber_address, subscriber_bytes
