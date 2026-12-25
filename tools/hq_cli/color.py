@@ -200,6 +200,7 @@ NAME_ROWS = 2
 NAME_SIZES = ((3, 5), (2, 3), (3, 4), (5, 6), (1, 1))
 KITTY_RUN = 7   # kitty limits a run's explicit width to seven scaled cells
 EMOJI = "\U0001f000"   # the first of the blocks that hold emoji, some of them one cell wide
+EMOJI_STYLE = "\ufe0f"   # asks for the emoji form of the character before it
 
 
 def scaled_name(name: str, total: int, largest: int) -> tuple[str, int]:
@@ -226,9 +227,9 @@ def beside_scaled(text: str, *, right: bool = False) -> tuple[str, int]:
     aligned `right`. Wide characters and emoji each get a run of their own: kitty spaces the
     first unevenly within one, and draws a run holding an emoji and other text as empty boxes."""
     runs: list[list] = []   # text, cells, whether it is closed
-    for char in text:
+    for char, after in zip(text, text[1:] + " "):
         width = char_width(char)
-        alone = width == 2 or char >= EMOJI
+        alone = width == 2 or char >= EMOJI or after == EMOJI_STYLE
         if width and (not runs or runs[-1][2] or alone or runs[-1][1] == NAME_ROWS * KITTY_RUN):
             runs.append(["", 0, alone])
         if runs:   # a zero-width character stays with the one before it

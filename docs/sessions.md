@@ -144,7 +144,7 @@ Columns are project, harness, session, time, task and prompt. `--show-home` adds
 or work home after the harness. A cwd outside every project shows the end of its path. A
 worktree or a directory below the project root appears before the prompt as
 `@worktree/path`, after `(cwd missing)` when the directory is gone. A worktree named for the
-task shown is left out.
+task shown is left out, and a long location is cut to leave room for the text after it.
 
 Each session is one line, cut at the terminal width, or at 100 columns when the width is
 unknown. The task title and the prompt take a column each when 60 cells remain beside the

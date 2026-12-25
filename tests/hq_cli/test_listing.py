@@ -34,10 +34,11 @@ def shown(env, width: int, *args: str, **extra) -> list[str]:
     return result.stdout.split("\n\n")[0].splitlines()
 
 
-@pytest.mark.parametrize("width", [30, 40, 60, 80, 100, 140, 200])
+@pytest.mark.parametrize("width", [1, 2, 30, 40, 60, 80, 100, 140, 200])
 def test_no_line_passes_the_terminal_and_colour_changes_no_text(listing, width):
     plain = shown(listing, width)
-    assert all(color.display_width(line) <= width for line in plain), plain
+    if width >= 30:   # a single field can be wider than that
+        assert all(color.display_width(line) <= width for line in plain), plain
     assert [strip(line) for line in shown(listing, width, "--color", "always")] == plain
 
 
@@ -69,6 +70,29 @@ def test_text_goes_below_the_columns_only_without_room_beside_them(listing):
     lines = shown(listing, 60)
     assert len(lines) == 8 and lines[1] == "  title or prompt"
     assert lines[3] == "  Contract output for the session listing" and lines[5] == "  short"
+
+
+def test_text_below_the_columns_takes_the_terminal_width(listing):
+    listing.extra["TASKS_STUB_TOTALS"] = "{}"
+    alpha = listing.project("a-project-with-a-name-of-forty-characters")
+    claude_session(listing.home / ".claude", SID, alpha, display=PROMPT)
+    projects(listing, **{"p" * 40: alpha})
+    stub_list(listing)
+    lines = shown(listing, 80)
+    assert lines[1] == "  prompt" and 78 <= color.display_width(lines[3]) <= 80
+
+
+@pytest.mark.parametrize("width", [100, 160])
+def test_a_long_location_leaves_room_for_the_text(env, width):
+    alpha = env.project("alpha")
+    deep = alpha / ".worktrees" / ("w" * 60) / ("d" * 60)
+    deep.mkdir(parents=True)
+    claude_session(env.home / ".claude", SID, deep, display="still shown")
+    projects(env, al=alpha)
+    stub_list(env, {"id": "al-abcdef", "title": "Contract output", "status": "doing",
+                    "claim": {"session": f"claude-code:{SID}", "live": True, "seen": "2026-12-25T10:00:00Z"}})
+    line = shown(env, width)[1]
+    assert "@www" in line and line.endswith("… Contract output" if width == 100 else "… still shown")
 
 
 def test_a_worktree_named_for_the_shown_task_is_not_repeated(env):
@@ -138,14 +162,22 @@ def test_all_text_beside_a_scaled_name_is_centred_on_it(listing, width):
 def test_one_cell_separates_the_parts_of_a_scaled_text(env):
     """An odd part ends in a blank cell of its own; an even one does not."""
     alpha = env.project("alpha")
-    for name in ("odds", "src"):   # five cells with the slash, and four
+    for name in ("odds", "src", "ab漢"):   # five cells with the slash, four, and a blank inside
         (alpha / name).mkdir()
     claude_session(env.home / ".claude", SID, alpha / "odds", display="first")
     claude_session(env.home / ".claude", SID2, alpha / "src", display="second", age_s=60)
     projects(env, al=alpha)
     env.extra["TASKS_STUB_TOTALS"] = json.dumps({"al": 9})
-    first, second = (strip(OSC_66.sub(r"\2", block)) for block in blocks(scaled(env, 120)))
-    assert "  /odds first" in first and "  /src second" in second
+    claude_session(env.home / ".claude", "c" * 8 + SID[8:], alpha / "ab漢", display="third", age_s=120)
+    first, second, third = (strip(OSC_66.sub(r"\2", block)) for block in blocks(scaled(env, 120)))
+    assert "  /odds first" in first and "  /src second" in second and "/ab 漢 third" in third
+
+
+def test_a_scaled_title_that_fits_is_not_cut(listing):
+    title = "a漢b漢c漢d漢"   # twelve cells, and sixteen once each odd run takes a blank
+    stub_list(listing, {"id": "al-abcdef", "title": title, "status": "doing",
+                        "claim": {"session": f"claude-code:{SID}", "live": True, "seen": "2026-12-25T10:00:00Z"}})
+    assert title in OSC_66.sub(r"\2", blocks(scaled(listing, 160))[0]).replace(" ", "")
 
 
 def test_a_scaled_listing_shows_the_text_of_a_plain_one(listing):
@@ -172,6 +204,7 @@ def test_a_wide_character_or_an_emoji_shares_no_run():
     assert runs("ok 漢字 🎉🎉 go") == ["ok  ", "漢", "字", "  ", "🎉", "🎉", " go "]
     assert runs("a 🗑\ufe0f b") == ["a ", "🗑\ufe0f ", " b"]
     assert runs("a → b ✓") == ["a → b ✓ "]
+    assert runs("⚠\ufe0f ok 1\ufe0f\u20e3") == ["⚠\ufe0f ", " ok ", "1\ufe0f\u20e3 "]
 
 
 def test_a_right_aligned_run_takes_its_blank_cell_first():
