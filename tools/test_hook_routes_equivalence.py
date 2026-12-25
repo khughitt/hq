@@ -363,7 +363,9 @@ def test_owner_commands_come_first_in_a_schema_3_list(tmp_path, search_path, tar
     assert {"lore", "mindful", "tasks", "git-index-health", "harness-state-refresh"} <= names
     # owner.py runs /usr/bin/env, so the sandbox's own must stay there.
     assert ("env" in names) == (target != "/usr/bin")
-    assert {os.readlink(path) for path in source.iterdir()} == {"/fixture/owner.py"}
+    # relay's own presenters run the package under replay.
+    assert os.readlink(source / "relay") == "/packages/relay/bin/relay.js"
+    assert {os.readlink(path) for path in source.iterdir() if path.name != "relay"} == {"/fixture/owner.py"}
 
 
 def test_a_list_the_replay_cannot_use_is_refused(tmp_path):
@@ -405,6 +407,32 @@ def test_schema_3_file_replays_a_notice_through_its_search_path(schema_3_runtime
     row, = equivalence.run(TABLE, review, cases(tmp_path, ["index-needing-repair"]), scratch=tmp_path / "scratch",
                            path_env=os.environ["PATH"])
     assert row.status == "passed", row.line
+
+
+def presenter(**purpose):
+    return {"name": "addressed-delivery", "role": "guard", **purpose, "argv": ["relay", "addressed", "stop", "--include-notices"],
+            "harnesses": ["claude-code"], "kinds": ["turn-end"], "nativeEvents": ["Stop"], "timeoutMs": 750}
+
+
+def test_a_presenter_runs_beside_a_replayed_policy(schema_3_runtime, tmp_path):
+    if not _has_bwrap():
+        pytest.skip("the bwrap namespace is absent")
+    refresh = {"name": "harness-state-refresh", "role": "observer", "registry": "occurrence", "argv": ["harness-state-refresh"],
+               "harnesses": ["claude-code"], "kinds": ["turn-end"], "timeoutMs": 6000}
+    review = candidate(tmp_path / "candidate", [refresh, presenter(purpose="addressed-delivery")], event="Stop", version=PIN,
+                       search_path=TABLE.search_directories(Path.home()))
+    policy, composition = equivalence.run(TABLE, review, cases(tmp_path, ["harness-state-refresh"], event="Stop"),
+                                          scratch=tmp_path / "scratch", path_env=os.environ["PATH"])
+    assert (policy.policy, policy.status) == ("refresh", "passed"), policy.line
+    # relay ran its own presenter, which found no session here to present to: the replay has no harness ancestor.
+    assert composition.status == "failed" and "addressed-delivery Stop UNCONFIRMED" in composition.line
+
+
+def test_relays_presenter_command_is_known_only_by_its_purpose(tmp_path):
+    review = candidate(tmp_path / "candidate", [presenter()], event="Stop")
+    with pytest.raises(ValueError, match="unknown candidate subscriber argv"):
+        equivalence.run(TABLE, review, cases(tmp_path, ["harness-state-refresh"], event="Stop"),
+                        scratch=tmp_path / "scratch", path_env=os.environ["PATH"])
 
 
 def test_sibling_failure_preserves_delivered_notice(portable_replay, tmp_path):

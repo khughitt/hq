@@ -204,7 +204,8 @@ def exercise(side):
     for diagnostic in problems:
         prefix, _, detail = diagnostic.partition(": ")
         name = detail.partition(" ")[0]
-        if prefix in {"NOTICE_FAILED", "NOTICE_DROPPED", "SUBSCRIBER_FAILED", "SUBSCRIBER_SKIPPED"} and name in selected:
+        if prefix in {"NOTICE_FAILED", "NOTICE_DROPPED", "SUBSCRIBER_FAILED", "SUBSCRIBER_SKIPPED",
+                      "ADDRESSED_DELIVERY_FAILED"} and name in selected:
             failures[name] = diagnostic
         elif prefix == "registry" and detail:
             # Publication follows notice collection. Its failure can accompany a delivered reply.
