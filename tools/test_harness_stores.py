@@ -100,7 +100,7 @@ def test_here_filter_drops_a_session_without_cwd(tmp_path):
 def test_a_listing_names_a_session_without_cwd_instead_of_crashing(tmp_path):
     home = agy_home(tmp_path)
     with pytest.raises(cli.UsageError, match="no workspace"):
-        cli.entries([session_without_cwd(tmp_path, home)], links.Index({}, {}))
+        cli.entries([session_without_cwd(tmp_path, home)], links.Index({}, {}, []))
 
 
 def test_launch_refuses_a_session_without_cwd(tmp_path):

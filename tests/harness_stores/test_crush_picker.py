@@ -48,7 +48,7 @@ def picker(tmp_path):
     ]}))
     script(bin_dir, "tasks", """import json, sys
 if sys.argv[1] == "list":
-    print('{"tasks": []}')
+    print('{"tasks": [], "warnings": []}')
     sys.exit()
 print(json.dumps({"results": [{"input": line, "kind": "path", "status": "unregistered"}
                              for line in sys.stdin.read().splitlines()]}))

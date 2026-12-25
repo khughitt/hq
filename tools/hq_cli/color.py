@@ -15,6 +15,10 @@ from functools import cache
 
 import palette
 
+__all__ = ["BOLD", "Colour", "DIM", "Painter", "WORK", "age_colour", "char_width", "display_width",
+           "harness_colour", "pack_fields", "painter", "project_colour", "ramp_colour", "reset_colour",
+           "scaled_name"]
+
 RGB = tuple[int, int, int]
 
 # Age scale: log-spaced from a minute to 90 days; older rows take the oldest colour.

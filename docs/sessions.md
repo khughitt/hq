@@ -128,10 +128,12 @@ after the command, under the shared CLI contract (ops `docs/cli-conventions.md`)
 A nonempty `NO_COLOR` turns colour off unless `--color always` is given. Any other
 value of a setting is a usage error (exit 2). For a personal default, set
 `HQ_FORMAT=pretty` and `HQ_COLOR=auto` in an interactive shell only, so scripts keep JSON.
-With JSON output a failure is one `{"error": {"kind", "detail"}}` object on stderr
-and exit 1. Bare `hq` prints its help on stderr and exits 2.
+With JSON output a failure of `sessions` or `homes` is one
+`{"error": {"kind", "detail"}}` object on stderr and exit 1; `usage` reports an account's
+failure in its report, and `pause` and `quiesce` failures are still text. Bare `hq` prints its help on stderr and exits 2.
 
-The JSON listing has `sessions`, `total`, `unresolved_cwds` and the coverage counts. Each
+The JSON listing has `sessions`, `total`, `unresolved_cwds`, `warnings` and the coverage counts. `warnings` holds what `tasks list`
+reported it could not read, when some task links may be missing. Each
 session has `project`, `worktree`, `relpath`, `harness`, `home`, `profile`, `id`,
 `updated` (null outside the calendar), `archived`, `cwd`, `cwd_missing`, `transcript`,
 `task` and the whole `prompt`.

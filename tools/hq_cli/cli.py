@@ -5,6 +5,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
+import re
 import select
 import shutil
 import socket
@@ -196,13 +197,20 @@ def silence_broken() -> bool:
     return bool(closed)
 
 
+WORKTREE_NAME = re.compile(r"/\.worktrees/([^/]+)")
+
+
 def entries(shown: list[Session], index: links.Index) -> tuple[list[listing.Entry], int]:
     """Each session with its project and task, and how many cwds tasks could not resolve."""
     for s in shown:
         if s.cwd is None:   # an adapter excludes these ("no workspace"); one listed is a bug
             raise UsageError(f"{s.home.harness} session {s.id} has no workspace and cannot be listed")
-    # One id per prefix is enough to learn the colour of a task from another project.
-    asked = {link.prefix: link.id for s in shown if (link := index.link(s, None))}
+    # One id per prefix is enough to learn the colour of a task from another project. The
+    # worktree is not known before the call that also answers for colours, so its name is read
+    # from the cwd here; an id asked for in vain only adds a colour.
+    named = {s.cwd: found[1] if (found := WORKTREE_NAME.search(s.cwd)) else None for s in shown}
+    asked = {link.prefix: link.id for s in shown for worktree in (None, named[s.cwd])
+             if (link := index.link(s, worktree))}
     places, unresolved, found = projects.resolve(sorted({s.cwd for s in shown}), sorted(asked.values()))
     colours = {place.prefix: place.colour for place in places.values() if place}
     colours |= {prefix: found.get(task_id) for prefix, task_id in asked.items()}
@@ -231,11 +239,15 @@ def sessions_command(args, as_json: bool) -> int:
             chosen = collect(args, user_home)
         # An empty listing shows no project or task, so it does not depend on the reads.
         rows, unresolved = entries(chosen.sessions, index.result()) if chosen.sessions else ([], 0)
+        warnings = index.result().warnings if chosen.sessions else []
     if as_json:
         print(json.dumps({"sessions": [listing.record(row) for row in rows], "total": chosen.total,
-                          "unresolved_cwds": unresolved, **chosen.coverage}))
+                          "unresolved_cwds": unresolved, "warnings": warnings, **chosen.coverage}))
         return 0
     notes = chosen.notes + ([f"unresolved cwds: {unresolved}"] if unresolved else [])
+    if warnings:
+        notes.append(f"task links may be missing: tasks list gave {len(warnings)} "
+                     f"warning{'s' if len(warnings) > 1 else ''} (see --json)")
     width = output.terminal_width()
     if args.interactive:
         width = max(1, width - 5)

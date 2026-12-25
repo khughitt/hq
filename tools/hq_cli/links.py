@@ -38,6 +38,7 @@ class TaskLink:
 class Index:
     tasks: dict[str, dict]
     held: dict[tuple[str | None, str], tuple[str, str]]   # (harness slug, session id) -> (via, task id)
+    warnings: list   # what tasks could not read, as it reported it
 
     def link(self, session: Session, worktree: str | None) -> TaskLink | None:
         slug = harness_stores.by_alias(session.home.harness).slug
@@ -60,7 +61,7 @@ def fetch() -> Index:
     outranks a park; among several of a kind the newest wins."""
     payload = projects.read_tasks(["list", "--all-projects", "--json"])
     try:
-        tasks = {task["id"]: task for task in payload["tasks"]}
+        tasks, warnings = {task["id"]: task for task in payload["tasks"]}, list(payload["warnings"])
         ranked: dict[tuple[str | None, str], tuple[int, str, str, str]] = {}
         for task in tasks.values():
             task["title"], task["status"]   # required by every link
@@ -75,4 +76,4 @@ def fetch() -> Index:
                 ranked[slug, session_id] = max(entry, ranked.get((slug, session_id), entry))
     except (KeyError, TypeError, AttributeError) as error:
         raise projects.ProjectError(f"tasks list: unexpected output ({error!r})") from None
-    return Index(tasks, {key: (via, task_id) for key, (_, _, via, task_id) in ranked.items()})
+    return Index(tasks, {key: (via, task_id) for key, (_, _, via, task_id) in ranked.items()}, warnings)

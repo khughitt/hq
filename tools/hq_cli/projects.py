@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from . import color
 
+__all__ = ["Place", "ProjectError", "place", "read_tasks", "resolve", "totals"]
+
 
 class ProjectError(Exception):
     """tasks is missing or answered something unexpected; listing stops."""

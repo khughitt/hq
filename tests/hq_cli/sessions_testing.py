@@ -36,7 +36,8 @@ print(json.dumps({{"tool": {tool!r}, "argv": sys.argv[1:], "cwd": os.getcwd(),
                   "CODEX_HOME": os.environ.get("CODEX_HOME")}}))
 """
 
-# `tasks list --all-projects --json` returns the rows in $TASKS_STUB_LIST, and `tasks projects
+# `tasks list --all-projects --json` returns the rows in $TASKS_STUB_LIST and the
+# warnings in $TASKS_STUB_WARNINGS, and `tasks projects
 # --json` the totals in $TASKS_STUB_TOTALS ({"prefix": total}).
 # `tasks resolve --stdin --json` over the project roots in $TASKS_STUB_ROOTS ({"prefix": root});
 # a path under <root>/.worktrees/<name> is that worktree. A path containing a word from
@@ -66,7 +67,7 @@ if len(sys.argv) == 6 and sys.argv[1:5] == ["show", "--no-fetch", "--json", "--"
     print(json.dumps(records[task_id]))
     sys.exit(0)
 if sys.argv[1:] == ["list", "--all-projects", "--json"]:
-    print('{{"tasks": ' + os.environ.get("TASKS_STUB_LIST", "[]") + ', "warnings": []}}')
+    print('{{"tasks": ' + os.environ.get("TASKS_STUB_LIST", "[]") + ', "warnings": ' + os.environ.get("TASKS_STUB_WARNINGS", "[]") + '}}')
     sys.exit(0)
 if sys.argv[1:] == ["projects", "--json"]:
     totals = json.loads(os.environ["TASKS_STUB_TOTALS"])

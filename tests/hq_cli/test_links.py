@@ -4,7 +4,7 @@ import json
 import pytest
 
 from sessions_testing import (  # noqa: F401  (env is a pytest fixture)
-    SID, SID2, TID, claude_session, codex_db, data, env, projects, rows, stub_list, thread,
+    SID, SID2, TID, claude_session, codex_db, data, env, footer, projects, rows, stub_list, thread,
 )
 
 
@@ -118,3 +118,23 @@ def test_a_task_from_another_project_takes_that_projects_colour(env):
     stub_list(env, task(NAMED))
     out = env.run("sessions", "--color", "always").stdout
     assert "\x1b[38;5;67mal\x1b[0m" in out and f"\x1b[38;5;133m{NAMED}\x1b[0m" in out
+
+
+def test_a_worktree_named_for_another_projects_task_takes_that_projects_colour(env):
+    alpha = env.project("alpha")
+    claude_session(env.home / ".claude", SID, alpha / ".worktrees" / NAMED / "src")
+    projects(env, al=alpha)
+    env.extra["TASKS_STUB_COLORS"] = json.dumps({"sci": "#a05fc0"})
+    env.extra["TASKS_STUB_COLOR_256"] = json.dumps({"sci": 133})
+    stub_list(env, task(NAMED))
+    assert f"\x1b[38;5;133m{NAMED}\x1b[0m" in env.run("sessions", "--color", "always").stdout
+    assert link(env) == (NAMED, "worktree")
+
+
+def test_what_tasks_could_not_read_is_reported(session):
+    assert data(session)["warnings"] == [] and "task links" not in footer(session.run("sessions"))
+    session.extra["TASKS_STUB_WARNINGS"] = json.dumps(["project sci is \x1b[31munreachable"])
+    assert data(session)["warnings"] == ["project sci is \x1b[31munreachable"]
+    shown = session.run("sessions")
+    assert "task links may be missing: tasks list gave 1 warning (see --json)" in footer(shown)
+    assert "\x1b" not in shown.stdout
