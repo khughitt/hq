@@ -1,4 +1,4 @@
-"""Layouts of the pretty `hq sessions` listing: one line, two lines, narrow, and scaled names."""
+"""Layouts of the pretty `hq sessions` listing: two text columns, one, none, and scaled names."""
 import json
 import re
 
@@ -48,13 +48,39 @@ def test_a_wide_terminal_takes_one_line_per_session(listing):
     assert "Contract output" in lines[1] and "Improve the listing" in lines[1]
 
 
-def test_at_100_columns_the_prompt_takes_the_second_line(listing):
-    lines = shown(listing, 100)
-    assert len(lines) == 8 and lines[1] == "  prompt"
-    assert lines[2].endswith("Contract output for the session listing")
-    assert lines[3].startswith("  Improve the listing") and lines[3].endswith("…")
-    assert lines[5] == "  short"
-    assert lines[7] == "  (cwd missing) outside"
+def test_at_100_columns_a_session_shows_its_title_or_its_prompt(listing):
+    head, linked, unlinked, outside = shown(listing, 100)
+    column = head.index("title or prompt")
+    assert linked[column:] == "Contract output for the session listing"
+    assert unlinked[column:] == "short" and outside[column:] == "(cwd missing) outside"
+
+
+def test_without_a_linked_task_the_text_is_the_prompt(listing):
+    stub_list(listing)
+    for width in (100, 160):
+        head, first, *_ = shown(listing, width)
+        assert first[head.index("prompt"):].startswith("Improve the listing") and first.endswith("…")
+        assert "title" not in head
+
+
+def test_text_goes_below_the_columns_only_without_room_beside_them(listing):
+    """The columns and their gaps take 45 cells here, and text needs 16."""
+    assert len(shown(listing, 61)) == 4
+    lines = shown(listing, 60)
+    assert len(lines) == 8 and lines[1] == "  title or prompt"
+    assert lines[3] == "  Contract output for the session listing" and lines[5] == "  short"
+
+
+def test_a_worktree_named_for_the_shown_task_is_not_repeated(env):
+    alpha = env.project("alpha")
+    for name in ("al-abcdef", "other"):
+        (alpha / ".worktrees" / name / "src").mkdir(parents=True)
+    claude_session(env.home / ".claude", SID, alpha / ".worktrees" / "al-abcdef" / "src", display="mine")
+    claude_session(env.home / ".claude", SID2, alpha / ".worktrees" / "other", display="theirs")
+    projects(env, al=alpha)
+    stub_list(env, {"id": "al-abcdef", "title": "Contract output", "status": "doing"})
+    lines = "\n".join(shown(env, 160))
+    assert "/src mine" in lines and "@al-abcdef" not in lines and "@other theirs" in lines
 
 
 def test_a_piped_listing_assumes_100_columns(listing):
@@ -70,25 +96,87 @@ def scaled(env, width: int, **extra) -> str:
     return result.stdout
 
 
+BESIDE = re.compile(r"s=2:n=1:d=2:w=([1-7]):v=2")
+
+
+def blocks(out: str) -> list[str]:
+    """Each session's text, between moves that make its two terminal rows and pass the second."""
+    return re.findall(r"\n\x1b\[1A([^\n]*)\n\n", out)
+
+
+def cells(block: str) -> int:
+    """Terminal cells of a block: scaled runs by their width, spaces between them by count."""
+    sized = sum(2 * int(m[1]) if (m := re.search(r"w=(\d+)", controls)) else 2 * len(text)
+                for controls, text in OSC_66.findall(block))
+    return sized + color.display_width(strip(OSC_66.sub("", block)))
+
+
 def test_scaled_names_follow_project_totals(listing):
-    found = OSC_66.findall(scaled(listing, 120))
-    assert found == [("s=2", "al"), ("s=2:n=3:d=5:w=4:v=2", "longer")]   # 6 cells at 3/5 need 4
+    found = [OSC_66.findall(block)[0] for block in blocks(scaled(listing, 120))]
+    assert found[:2] == [("s=2", "al"), ("s=2:n=3:d=5:w=4:v=2", "longer")]   # 6 cells at 3/5 need 4
+    assert found[2] == ("s=2:n=1:d=2:w=3:v=2", "…/gone")   # no project, so normal size
 
 
-def test_a_scaled_row_moves_past_the_name_on_both_lines(listing):
-    out = scaled(listing, 120)
-    blocks = re.findall(r"\n\x1b\[1A([^\n]*)\n\x1b\[(\d+)C([^\n]*)", out)
-    assert len(blocks) == 3
-    for first, column, second in blocks:
-        name = "".join(text for _, text in OSC_66.findall(first))
-        spec = [controls for controls, _ in OSC_66.findall(first)]
-        width = sum(2 * int(m[1]) if (m := re.search(r"w=(\d+)", s)) else 2 * len(name) for s in spec)
-        rest = strip(OSC_66.sub("", first))
-        if spec:
-            assert width + len(rest) - len(rest.lstrip()) == int(column)
-        assert int(column) + color.display_width(strip(second)) <= 120
-        assert width + color.display_width(rest) <= 120
-    assert "Improve the listing" in blocks[0][2] and "short" in blocks[1][2]
+@pytest.mark.parametrize("width", [75, 100, 101, 120, 160, 161])
+def test_all_text_beside_a_scaled_name_is_centred_on_it(listing, width):
+    out = scaled(listing, width)
+    found = blocks(out)
+    assert len(found) == 3
+    for block in found:
+        assert not strip(OSC_66.sub("", block)).strip()   # nothing but spaces outside the runs
+        for controls, text in OSC_66.findall(block)[1:]:
+            assert 2 * int(BESIDE.fullmatch(controls)[1]) == color.display_width(text)
+        assert cells(block) <= width
+    head = strip(out.splitlines()[0])
+    for name in ("harness", "session", "task"):
+        value = {"harness": "claude", "session": SID[:8], "task": "al-abcdef"}[name]
+        # A task id is wider than one run, so match its first characters.
+        before = found[0][:re.search(rf";{value[:8]}", found[0]).start()]
+        assert cells(before[:before.rindex("\x1b]66")]) == head.index(name)
+
+
+def test_one_cell_separates_the_parts_of_a_scaled_text(env):
+    """An odd part ends in a blank cell of its own; an even one does not."""
+    alpha = env.project("alpha")
+    for name in ("odds", "src"):   # five cells with the slash, and four
+        (alpha / name).mkdir()
+    claude_session(env.home / ".claude", SID, alpha / "odds", display="first")
+    claude_session(env.home / ".claude", SID2, alpha / "src", display="second", age_s=60)
+    projects(env, al=alpha)
+    env.extra["TASKS_STUB_TOTALS"] = json.dumps({"al": 9})
+    first, second = (strip(OSC_66.sub(r"\2", block)) for block in blocks(scaled(env, 120)))
+    assert "  /odds first" in first and "  /src second" in second
+
+
+def test_a_scaled_listing_shows_the_text_of_a_plain_one(listing):
+    for block, plain in zip(blocks(scaled(listing, 170)), shown(listing, 160)[1:]):
+        words = "".join(text for _, text in OSC_66.findall(block))
+        assert re.sub(r"\s", "", words)[:60] == re.sub(r"\s", "", plain)[:60]
+
+
+@pytest.mark.parametrize("text", ["a", "even", "odd", "漢字", "a漢" * 9, "a" + "漢" * 20, "e\u0301" * 30, "x" * 57,
+                                  "an emoji 🎉 between", "a 🗑 b"])
+def test_centred_runs_hold_whole_scaled_cells(text):
+    drawn, taken = color.beside_scaled(text)
+    runs = OSC_66.findall(drawn)
+    assert "".join(run for _, run in runs).replace(" ", "") == text.replace(" ", "")
+    assert OSC_66.sub("", drawn) == "" and not any(run.startswith("\u0301") for _, run in runs)
+    widths = [2 * int(BESIDE.fullmatch(controls)[1]) for controls, _ in runs]
+    assert widths == [color.display_width(run) for _, run in runs] and taken == sum(widths)
+
+
+def test_a_wide_character_or_an_emoji_shares_no_run():
+    """kitty draws a run holding an emoji and other text as empty boxes."""
+    def runs(text):
+        return [run for _, run in OSC_66.findall(color.beside_scaled(text)[0])]
+    assert runs("ok 漢字 🎉🎉 go") == ["ok  ", "漢", "字", "  ", "🎉", "🎉", " go "]
+    assert runs("a 🗑\ufe0f b") == ["a ", "🗑\ufe0f ", " b"]
+    assert runs("a → b ✓") == ["a → b ✓ "]
+
+
+def test_a_right_aligned_run_takes_its_blank_cell_first():
+    assert color.beside_scaled("now", right=True) == ("\x1b]66;s=2:n=1:d=2:w=2:v=2; now\x07", 4)
+    assert color.beside_scaled("now") == ("\x1b]66;s=2:n=1:d=2:w=2:v=2;now \x07", 4)
 
 
 @pytest.mark.parametrize("extra", [{"HQ_TEXT_SIZING": "never"}, {"HQ_TEXT_SIZING": "auto"},
