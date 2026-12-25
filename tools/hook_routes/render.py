@@ -152,11 +152,13 @@ def subscriber_bytes(table, source, home=None):
         result = {"name": name, "role": subscriber.role}
         if subscriber.registry is not None:
             result["registry"] = subscriber.registry
+        if subscriber.purpose is not None:
+            result["purpose"] = subscriber.purpose
         for key in ("harnesses", "kinds", "tools", "nativeEvents"):
             value = getattr(entry, key)
             if value is not None:
                 result[key] = value
-        if subscriber.privateFields:
+        if subscriber.privateFields is not None:
             result["privateFields"] = subscriber.privateFields
         result["argv"] = [_placed(arg, home) for arg in table.selected_argv(entry)]
         result["timeoutMs"] = subscriber.timeoutMs

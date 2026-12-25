@@ -84,7 +84,9 @@ class Subscriber:
     argv: tuple[str, ...]
     timeoutMs: int
     registry: str | None = None
-    privateFields: tuple[dict, ...] = ()
+    purpose: str | None = None
+    # None says nothing about private fields; an empty tuple renders as an explicit empty list.
+    privateFields: tuple[dict, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -279,8 +281,8 @@ def _home(harness, path, bindings):
     return _Home(harness, path, tuple(_binding(**binding) for binding in bindings))
 
 
-def _subscriber(argv, privateFields=(), **fields):
-    return Subscriber(argv=tuple(argv), privateFields=tuple(privateFields), **fields)
+def _subscriber(argv, privateFields=None, **fields):
+    return Subscriber(argv=tuple(argv), privateFields=None if privateFields is None else tuple(privateFields), **fields)
 
 
 def _selections(subscribers, where):

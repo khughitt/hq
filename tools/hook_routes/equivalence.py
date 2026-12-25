@@ -39,6 +39,8 @@ POLICIES = {
 }
 # What a replayed subscriber runs by name: the owner commands, and the env that wraps an observer.
 COMMANDS = ("lore", "mindful", "tasks", "git-index-health", "harness-state-refresh", "familiar", "env")
+# relay's own presenters run the package under replay.
+RELAY_COMMAND = Path("/packages/relay/bin/relay.js")
 ADDRESS = re.compile(r"(v[0-9]+\.[0-9]+\.[0-9]+)-([0-9a-f]{12})/relay/subscribers\.json")
 
 
@@ -136,6 +138,9 @@ def _policies(table, config, home):
                 raise ValueError("refresh must be an occurrence observer")
         elif argv in legacy:
             policy, role = "existing", legacy[argv]
+        elif sub.get("purpose") == "addressed-delivery":
+            # relay's own presenter: it replaces no native hook, so there is nothing to compare it with.
+            policy, role = "presenter", "guard"
         else:
             raise ValueError(f"unknown candidate subscriber argv: {argv}")
         if role != sub["role"]:
@@ -316,6 +321,7 @@ def _assets(table, root, path_env, selected, home):
     _copy(FIXTURES / "owner.py", root / "owner.py")
     for name in COMMANDS:
         (root / "fixture-bin" / name).symlink_to("../owner.py")
+    (root / "fixture-bin/relay").symlink_to(RELAY_COMMAND)
     return binds
 
 
@@ -332,6 +338,7 @@ def _listed(tree, search_path):
             # owner.py runs /usr/bin/env, so the toolchain's own stays itself.
             if not (toolchain and name == "env"):
                 (commands / name).symlink_to("/fixture/owner.py")
+        (commands / "relay").symlink_to(RELAY_COMMAND)
         return [(commands, target)]
     raise ValueError(f"the replay can use no directory of the search path {search_path}")
 

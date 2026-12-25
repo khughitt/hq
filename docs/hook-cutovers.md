@@ -230,8 +230,10 @@ follows notice collection, so a publication failure marks the composition failed
 while an independently confirmed notice can still pass. A failure belonging to
 a subscriber outside the policies compared by that case produces a separate
 failed composition line and a nonzero command exit. `familiar` always gives that line: the
-replay has no harness ancestor, so it cannot prove it owns the session and exits 1. The
-destination must be new.
+replay has no harness ancestor, so it cannot prove it owns the session and exits 1. relay's
+addressed presenter (`purpose = "addressed-delivery"`) gives it at Stop for the same reason: it
+replaces no native hook, so the replay runs it beside the other policies and compares nothing.
+The destination must be new.
 
 The recorded corpus in `tools/fixtures/hook-equivalence/` covers profile
 delivery and failure, instruction drift, missing-index repair, empty and
