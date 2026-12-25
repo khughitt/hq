@@ -71,7 +71,7 @@ def project_colors(env, **colors: str) -> None:
     env.extra["TASKS_STUB_COLOR_256"] = json.dumps({prefix: ALPHA_STAND_IN for prefix in colors})
 
 
-def test_color_never_and_auto_into_a_pipe_are_plain(env):
+def test_default_never_and_auto_into_a_pipe_are_plain(env):
     populate_classes(env)
     for args in ((), ("--color", "auto"), ("--color", "never")):
         result = env.run("sessions", "--archived", *args, COLORTERM="truecolor")
@@ -128,15 +128,17 @@ def run_tty(env, *args: str, **extra: str) -> str:
     return b"".join(chunks).decode()
 
 
-def test_color_auto_paints_a_terminal(env):
+def test_color_auto_paints_a_terminal_and_the_default_does_not(env):
     populate_classes(env)
-    assert "\x1b[" in run_tty(env, "sessions")
+    assert "\x1b" not in run_tty(env, "sessions")
+    assert "\x1b[" in run_tty(env, "sessions", "--color", "auto")
+    assert "\x1b[" in run_tty(env, "sessions", HQ_COLOR="auto")
 
 
 @pytest.mark.parametrize("value, painted", [("0", False), ("1", False), ("", True)])
 def test_color_auto_on_a_terminal_follows_no_color(env, value, painted):
     populate_classes(env)
-    assert ("\x1b[" in run_tty(env, "sessions", NO_COLOR=value)) is painted
+    assert ("\x1b[" in run_tty(env, "sessions", NO_COLOR=value, HQ_COLOR="auto")) is painted
     assert ("\x1b[" in run_tty(env, "sessions", "--color", "auto", NO_COLOR=value)) is painted
     assert "\x1b[" in run_tty(env, "sessions", "--color", "always", NO_COLOR=value)
 
@@ -147,17 +149,17 @@ def row_for(output: str, text: str) -> str:
 
 def test_color_classes(env):
     populate_classes(env)
-    out = env.run("sessions", "--archived", "--color", "always", COLORTERM="truecolor", COLUMNS="240").stdout
+    out = env.run("sessions", "--archived", "--show-home", "--color", "always", COLORTERM="truecolor").stdout
     painter = color.Painter("truecolor")
     claude, codex = "38;2;217;126;56", "38;2;75;153;215"
     assert f"\x1b[{claude}mclaude\x1b[0m" in row_for(out, "claude-personal")
     assert f"\x1b[{codex}mcodex\x1b[0m" in row_for(out, "codex-personal")
     work = f"\x1b[{color.BOLD};{painter.fg(color.WORK)}mwork\x1b[0m"
     assert work in row_for(out, "claude-work") and work in row_for(out, "codex-work")
-    assert "\x1b[0m  personal  \x1b[" in row_for(out, "claude-personal")   # personal stays plain
+    assert "\x1b[0m   personal  \x1b[" in row_for(out, "claude-personal")   # personal stays plain
     gone = row_for(out, "gone-cwd")
     assert "\x1b[1;38;2;219;66;65m(cwd missing)\x1b[0m" in gone
-    assert f"\x1b[{color.DIM}m{env.root / 'removed'}\x1b[0m" in gone
+    assert f"\x1b[{color.DIM}m…/removed\x1b[0m" in gone
     archived = row_for(out, "codex-archived")
     cells = [cell for cell in ANSI.split(archived) if cell.strip()]
     codes = ANSI.findall(archived)
@@ -170,14 +172,15 @@ def test_color_classes(env):
 def test_color_worktree_name_is_dimmed(env):
     populate_classes(env)
     out = env.run("sessions", "--color", "always", COLORTERM="truecolor").stdout
-    assert f"be\x1b[{color.DIM}m@feature\x1b[0m" in row_for(out, "in-worktree")
+    listed = row_for(out, "in-worktree")
+    assert listed.startswith("be ") and f"\x1b[{color.DIM}m@feature\x1b[0m in-worktree" in listed
     gone = row_for(out, "gone-worktree")
-    assert f"\x1b[{color.DIM}mbe\x1b[0m\x1b[{color.DIM}m@removed\x1b[0m" in gone
+    assert gone.startswith(f"\x1b[{color.DIM}mbe\x1b[0m") and f"\x1b[{color.DIM}m@removed\x1b[0m" in gone
 
 
 @pytest.mark.parametrize("colorterm, fg", [("truecolor", "38;2;47;159;177"), ("", f"38;5;{ALPHA_STAND_IN}")])
 def test_color_project_prefix_takes_its_project_colour(env, colorterm, fg):
-    """Only the prefix: the worktree stays dimmed and the relpath plain."""
+    """The prefix, not the worktree and relpath after it, which stay dimmed."""
     alpha = env.project("alpha")
     (alpha / ".worktrees" / "feature" / "src").mkdir(parents=True)
     claude_session(env.home / ".claude", SID, alpha, display="top")
@@ -187,7 +190,8 @@ def test_color_project_prefix_takes_its_project_colour(env, colorterm, fg):
     project_colors(env, al=ALPHA_COLOR)
     out = env.run("sessions", "--color", "always", COLORTERM=colorterm).stdout
     assert f"\x1b[{fg}mal\x1b[0m  " in row_for(out, "top")
-    assert f"\x1b[{fg}mal\x1b[0m\x1b[{color.DIM}m@feature\x1b[0m/src  " in row_for(out, "below")
+    below = row_for(out, "below")
+    assert below.startswith(f"\x1b[{fg}mal\x1b[0m  ") and f"\x1b[{color.DIM}m@feature/src\x1b[0m below" in below
 
 
 def test_color_project_prefix_dims_with_a_gone_worktree(env):
@@ -196,7 +200,9 @@ def test_color_project_prefix_dims_with_a_gone_worktree(env):
     projects(env, al=alpha)
     project_colors(env, al=ALPHA_COLOR)
     out = env.run("sessions", "--color", "always", COLORTERM="truecolor").stdout
-    assert f"\x1b[{color.DIM};38;2;47;159;177mal\x1b[0m\x1b[{color.DIM}m@removed\x1b[0m" in row_for(out, "gone")
+    gone = row_for(out, "gone")
+    assert gone.startswith(f"\x1b[{color.DIM};38;2;47;159;177mal\x1b[0m")
+    assert f"\x1b[{color.DIM}m@removed\x1b[0m" in gone
 
 
 def test_color_project_without_a_colour_stays_plain(env):
@@ -207,8 +213,7 @@ def test_color_project_without_a_colour_stays_plain(env):
     project_colors(env, al=ALPHA_COLOR)
     out = env.run("sessions", "--color", "always", COLORTERM="truecolor").stdout
     assert "\x1b[38;2;47;159;177mal\x1b[0m" in row_for(out, "coloured")
-    uncoloured = row_for(out, "uncoloured")
-    assert "m  be  " in uncoloured and "mbe" not in uncoloured
+    assert next(line for line in out.splitlines() if strip(line).endswith("uncoloured")).startswith("be ")
 
 
 def test_color_project_prefix_dims_with_its_row(env):
@@ -259,14 +264,17 @@ def test_missing_project_terminal_index_is_an_error(env):
     assert result.returncode == 1 and "color_256" in result.stderr
 
 
-def test_color_age_cell_takes_the_age_colormap(env):
+def test_color_age_cell_takes_the_ramp_of_its_project(env):
     populate_classes(env)
     out = env.run("sessions", "--color", "always", COLORTERM="truecolor").stdout
     painter = color.Painter("truecolor")
-    old = row_for(out, " old")
-    assert f"\x1b[{painter.age(200 * 86_400)}m" in old
-    fresh = row_for(out, "claude-personal")
-    assert f"\x1b[{painter.age(0)}mnow\x1b[0m" in fresh
+    hue = color.Colour((0x2f, 0x9f, 0xb1), ALPHA_STAND_IN)
+    assert f"\x1b[{painter.age(200 * 86_400, hue)}m" in row_for(out, " old")
+    assert f"\x1b[{painter.age(0, hue)}mnow\x1b[0m" in row_for(out, "claude-personal")
+    # A project without a colour, and a cwd outside every project, take the neutral ramp.
+    assert f"\x1b[{painter.age(0)}mnow\x1b[0m" in row_for(out, "claude-work")
+    assert f"\x1b[{painter.age(3 * 86_400)}m3d\x1b[0m" in row_for(out, "gone-cwd")
+    assert painter.age(0, hue) != painter.age(0)
 
 
 def test_age_position_is_log_scaled_and_clamped():
@@ -319,6 +327,26 @@ def test_colors_read_on_dark_and_light_backgrounds():
         assert contrast(rgb, DARK) >= 3 and contrast(rgb, LIGHT) >= 3, rgb
 
 
+def test_project_ramps_read_on_dark_and_light_backgrounds_in_every_hue():
+    """A project may declare any colour, so sweep hues at the vividness projects use and at gray."""
+    ages = [color.AGE_MIN_S * 4 ** i for i in range(9)]
+    for chroma in (0.0, 0.05, 0.15):
+        for hue in range(0, 360, 20):
+            project = color.Colour(color.oklch(0.65, chroma, hue), 67)
+            for shade in (color.age_colour(age, project) for age in ages):
+                for rgb in (shade.rgb, xterm256_rgb(shade.index)):
+                    assert contrast(rgb, DARK) >= 3 and contrast(rgb, LIGHT) >= 3, (chroma, hue, rgb)
+
+
+def test_a_project_ramp_keeps_the_hue_and_fades_with_age():
+    import math
+    project = color.Colour((0x2f, 0x9f, 0xb1), ALPHA_STAND_IN)
+    _, a, b = oklab(project.rgb)
+    fresh, old = oklab(color.age_colour(0, project).rgb), oklab(color.age_colour(90 * 86_400, project).rgb)
+    assert abs(math.atan2(b, a) - math.atan2(fresh[2], fresh[1])) < 0.1
+    assert fresh[0] > old[0] and math.hypot(*fresh[1:]) > 3 * math.hypot(*old[1:])
+
+
 @pytest.mark.parametrize("pick", [lambda c: c.rgb, lambda c: xterm256_rgb(c.index)], ids=["truecolor", "256"])
 def test_harness_hues_are_apart(pick):
     """Every pair of harness colours, since any two can sit side by side in a listing."""
@@ -352,7 +380,8 @@ def test_fzf_gets_ansi_only_with_colour(env, tmp_path, when, painted):
 
 def test_numbered_prompt_is_painted_like_the_listing(env):
     populate_all(env)
-    listing = env.run("sessions", "--color", "always", COLUMNS="240").stdout.splitlines()[:-1]
+    listing = env.run("sessions", "--color", "always", COLUMNS="240").stdout.splitlines()[1:-2]
+    assert len(listing) == 4
     result = env.run("sessions", "-i", "--color", "always", input="1\n", COLUMNS="245")
     assert result.returncode == 0, result.stderr
     assert all(f"{n:>3}  {line}" in result.stdout for n, line in enumerate(listing, 1))
@@ -363,7 +392,7 @@ def test_numbered_prompt_is_painted_like_the_listing(env):
 def test_narrow_picker_keeps_each_session_and_its_details(env, tmp_path, fzf):
     alpha = env.project("alpha")
     projects(env, alpha=alpha)
-    claude_session(env.home / ".claude", SID, alpha, display="Check the nearby report")
+    claude_session(env.home / ".claude", SID, alpha, display="Check the nearby report, then file it")
     record = tmp_path / "fzf-args.json"
     if fzf:
         env.script("fzf", FZF_RECORDING.format(python=sys.executable))
@@ -378,7 +407,7 @@ def test_narrow_picker_keeps_each_session_and_its_details(env, tmp_path, fzf):
         details = row.split("\t", 1)[1]
     else:
         details = result.stdout.split("1 of 1 shown")[0]
-        assert details.count("1  claude") == 1
-    assert "cwd: alpha" in details
-    assert "Check the nearby report" in " ".join(details.split())
+        assert details.count("1  alpha") == 1
+    assert "alpha" in details and "claude" in details and SID[:8] in details
+    assert "Check the nearby" in details
     assert "\n" in details and all(len(line) <= 28 for line in details.splitlines())

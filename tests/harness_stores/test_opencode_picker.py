@@ -61,6 +61,9 @@ command = sys.argv[sys.argv.index("--") + 1:]
 os.execv(command[0], command)
 """)
     script("tasks", """import json, sys
+if sys.argv[1] == "list":
+    print('{"tasks": [], "warnings": []}')
+    sys.exit()
 print(json.dumps({"results": [{"input": line, "kind": "path", "status": "unregistered"}
                              for line in sys.stdin.read().splitlines()]}))
 """)
@@ -77,7 +80,7 @@ else:
 """)
 
     def run(*args):
-        env = {"HOME": str(home), "PATH": f"{bin_dir}{os.pathsep}{os.defpath}", "COLUMNS": "240",
+        env = {"HOME": str(home), "PATH": f"{bin_dir}{os.pathsep}{os.defpath}", "COLUMNS": "240", "HQ_FORMAT": "pretty",
                "XDG_DATA_HOME": str(data.parent), "OPENCODE_DB": ":memory:"}
         return subprocess.run([sys.executable, str(HQ), "sessions", "--harness", "opencode", *args],
                               cwd=workspace, env=env, capture_output=True, text=True, timeout=25)

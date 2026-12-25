@@ -11,7 +11,7 @@ sys.path.insert(0, str(TOOLS))
 import harness_stores  # noqa: E402
 import pytest  # noqa: E402
 from harness_evidence.homes import Home  # noqa: E402
-from hq_cli import cli, color, launch  # noqa: E402
+from hq_cli import cli, launch, links  # noqa: E402
 
 
 def test_every_adapter_slug_is_a_declared_harness(tmp_path):
@@ -97,10 +97,10 @@ def test_here_filter_drops_a_session_without_cwd(tmp_path):
     assert cli.here_filter({str(tmp_path)})(session_without_cwd(tmp_path, home)) is False
 
 
-def test_format_rows_names_a_session_without_cwd_instead_of_crashing(tmp_path):
+def test_a_listing_names_a_session_without_cwd_instead_of_crashing(tmp_path):
     home = agy_home(tmp_path)
     with pytest.raises(cli.UsageError, match="no workspace"):
-        cli.format_rows([session_without_cwd(tmp_path, home)], {}, tmp_path, color.Painter(None))
+        cli.entries([session_without_cwd(tmp_path, home)], links.Index({}, {}, []))
 
 
 def test_launch_refuses_a_session_without_cwd(tmp_path):

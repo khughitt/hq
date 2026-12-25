@@ -91,7 +91,8 @@ def account(root: Path, name: str, transport, now=NOW) -> usage.Account:
 
 
 def args(*argv: str) -> argparse.Namespace:
-    return parser().parse_args(["usage", "--color", "never", *argv])
+    """The pretty report's arguments, unless the test asks for JSON."""
+    return parser().parse_args(["usage", *([] if "--json" in argv else ["--pretty"]), "--color", "never", *argv])
 
 
 def test_claude_reads_weekly_and_scoped_limits(tmp_path):
@@ -254,9 +255,13 @@ def test_quota_threshold_roles_stay_distinct_in_plain_text():
 def test_usage_color_precedence(tmp_path, capsys, monkeypatch):
     homes = write_homes(tmp_path)
     cases = (
-        ([], {}, (False, True)),
-        ([], {"NO_COLOR": ""}, (False, True)),
-        ([], {"NO_COLOR": "0"}, (False, False)),
+        ([], {}, (False, False)),
+        ([], {"HQ_COLOR": "auto"}, (False, True)),
+        ([], {"HQ_COLOR": "auto", "NO_COLOR": ""}, (False, True)),
+        ([], {"HQ_COLOR": "auto", "NO_COLOR": "0"}, (False, False)),
+        ([], {"HQ_COLOR": "always"}, (True, True)),
+        ([], {"HQ_COLOR": "always", "NO_COLOR": "1"}, (False, False)),
+        (["--color", "never"], {"HQ_COLOR": "always"}, (False, False)),
         (["--color", "always"], {"NO_COLOR": "0"}, (True, True)),
         (["--color", "never"], {}, (False, False)),
         (["--color", "auto"], {}, (False, True)),
@@ -267,7 +272,7 @@ def test_usage_color_precedence(tmp_path, capsys, monkeypatch):
     for flags, env, expected in cases:
         for tty, painted in zip((False, True), expected, strict=True):
             monkeypatch.setattr(sys.stdout, "isatty", lambda: tty)
-            assert usage.run(parser().parse_args(["usage", *flags]), homes, env, fake_all()) == 0
+            assert usage.run(parser().parse_args(["usage", "--pretty", *flags]), homes, env, fake_all()) == 0
             assert ("\x1b[" in capsys.readouterr().out) is painted, (flags, env, tty)
 
 

@@ -12,21 +12,21 @@ import pytest
 
 from sessions_testing import (  # noqa: F401  (env is a pytest fixture)
     AID, FZF_STUB, NOW_MS, SID, SID2, TID, TID2, TID3, TOOL,
-    agy_db, agy_row, claude_session, codex_db, env, footer, history, labels, launched,
+    agy_db, agy_row, claude_session, codex_db, data, env, footer, history, labels, launched,
     populate_all, projects, prompt, rows, strip, stub_tasks, thread, transcript,
 )
 
 # --- listing --------------------------------------------------------------------------
 
 
-def test_claude_row_shows_harness_home_id_cwd_and_first_prompt(env):
+def test_claude_row_shows_place_harness_id_time_and_first_prompt(env):
     project = env.project("alpha")
     history(env.home / ".claude", prompt(SID, project, "first   prompt\nline two"),
             prompt(SID, project, "second prompt"))
     transcript(env.home / ".claude", SID)
     [row] = rows(env.run("sessions"))
-    assert row.split()[:3] == ["claude", "personal", SID[:8]]
-    assert str(project) in row
+    assert row.split()[1:4] == ["claude", SID[:8], "now"]
+    assert row.split()[0].startswith("…") and str(project).endswith(row.split()[0].lstrip("…"))
     assert "first prompt line two" in row
     assert "second prompt" not in row
 
@@ -41,7 +41,9 @@ def test_claude_transcript_found_under_any_project_directory(env):
 def test_claude_work_row(env):
     claude_session(env.home / ".claude-work", SID, env.project("alpha"))
     [row] = rows(env.run("sessions"))
-    assert row.split()[:2] == ["claude", "work"]
+    assert row.split()[1] == "claude" and "work" not in row.split()
+    [row] = rows(env.run("sessions", "--show-home"))
+    assert row.split()[1:3] == ["claude", "work"]
 
 
 def test_codex_rows_label_with_name_else_title(env):
@@ -49,7 +51,7 @@ def test_codex_rows_label_with_name_else_title(env):
     codex_db(env.home / ".codex", [thread(env.home / ".codex", TID, project, name="Named thread"),
                                    thread(env.home / ".codex", TID2, project, age_s=60, title="Titled  thread")])
     first, second = rows(env.run("sessions"))
-    assert first.split()[:3] == ["codex", "personal", TID[-8:]]
+    assert first.split()[1:3] == ["codex", TID[-8:]]
     assert "Named thread" in first and "a title" not in first
     assert "Titled thread" in second
 
@@ -65,7 +67,8 @@ def test_codex_short_id_is_the_random_tail_not_the_timestamp_head(env):
 def test_codex_work_row(env):
     codex_db(env.home / ".codex-work", [thread(env.home / ".codex-work", TID, env.project("beta"))])
     [row] = rows(env.run("sessions"))
-    assert row.split()[:2] == ["codex", "work"]
+    assert row.split()[1] == "codex"
+    assert data(env)["sessions"][0]["home"] == "codex-work"
 
 
 def test_cwd_under_home_is_shortened(env):
@@ -125,18 +128,22 @@ def test_session_rows_reflow_on_a_narrow_terminal(env):
                for line in plain.splitlines()[:-1])
 
 
-def test_long_label_is_trimmed(env):
+@pytest.mark.parametrize("width", [100, 140])
+def test_long_label_is_trimmed_to_the_line(env, width):
     claude_session(env.home / ".claude", SID, env.project("alpha"), display="x" * 200)
-    [row] = rows(env.run("sessions"))
-    assert "x" * 61 not in row and "x" * 50 in row
+    result = env.run("sessions", COLUMNS=str(width))
+    trimmed = next(line for line in result.stdout.splitlines() if "xxx" in line)
+    assert len(trimmed) == width and trimmed.endswith("x…")
+    assert data(env)["sessions"][0]["prompt"] == "x" * 200
 
 
 # --- project names ----------------------------------------------------------------------
 
 
 def place(row: str) -> str:
-    """The place column: the fifth whitespace-separated field."""
-    return row.split()[4]
+    """The project column, and the worktree and relpath tag that follows the time."""
+    fields = row.replace("(cwd missing) ", "").split()
+    return fields[0] + (fields[4] if fields[4].startswith(("@", "/")) else "")
 
 
 def test_cwd_in_a_project_shows_its_prefix(env):
@@ -172,7 +179,7 @@ def test_removed_worktree_keeps_its_name_and_is_marked_missing(env):
     claude_session(env.home / ".claude", SID, alpha / ".worktrees" / "gone")
     projects(env, al=alpha)
     [row] = rows(env.run("sessions"))
-    assert "al@gone (cwd missing)" in row
+    assert row.split()[0] == "al" and "(cwd missing) @gone" in row
 
 
 def test_cwd_outside_every_project_keeps_its_path(env):
@@ -201,7 +208,8 @@ def test_ambiguous_cwd_keeps_its_path(env):
     env.extra["TASKS_STUB_STATUS"] = json.dumps({"alpha": "ambiguous"})
     result = env.run("sessions")
     [row] = rows(result)
-    assert place(row) == str(alpha) and "unresolved" not in footer(result)
+    assert str(alpha).endswith(place(row).lstrip("…")) and "unresolved" not in footer(result)
+    assert data(env)["sessions"][0]["project"] is None and data(env)["sessions"][0]["cwd"] == str(alpha)
 
 
 def test_invalid_path_keeps_its_path_and_is_counted(env):
@@ -213,7 +221,8 @@ def test_invalid_path_keeps_its_path_and_is_counted(env):
     projects(env, al=alpha, be=beta)
     env.extra["TASKS_STUB_STATUS"] = json.dumps({"/alpha": "invalid"})
     result = env.run("sessions")
-    assert [place(row) for row in rows(result)] == [str(alpha), "be"]
+    first, second = [place(row) for row in rows(result)]
+    assert str(alpha).endswith(first.lstrip("…")) and second == "be"
     assert "unresolved cwds: 1" in footer(result)
     assert "unresolved" not in footer(env.run("sessions", "-n", "1", "--home", "work"))
 
@@ -238,7 +247,7 @@ def test_resolved_worktree_and_relpath_cannot_carry_controls(env):
     projects(env, al=alpha)
     result = env.run("sessions", "--color", "always", PYTHONIOENCODING="utf-8")
     [row] = rows(result)
-    assert strip(row).split()[4] == "al@w?]0;t?/a?b?2J"
+    assert place(strip(row)) == "al@w?]0;t?/a?b?2J"
     assert "\x07" not in result.stdout and "\t" not in result.stdout and "\u009b" not in result.stdout
 
 
@@ -277,6 +286,15 @@ def test_cwd_with_a_line_break_keeps_its_path_and_is_counted(env):
     assert "al/" not in result.stdout
 
 
+def test_no_sendable_cwd_makes_no_resolve_call(env, tmp_path):
+    history(env.home / ".claude", prompt(SID, env.project("alpha") / "a\nb", "newline"))
+    transcript(env.home / ".claude", SID)
+    log = tmp_path / "resolve.log"
+    result = env.run("sessions", TASKS_STUB_LOG=str(log))
+    assert len(rows(result)) == 1 and "unresolved cwds: 1" in footer(result)
+    assert not log.exists()
+
+
 def test_storage_row_with_a_relpath_is_an_error(env):
     """The contract leaves relpath empty when a storage match names no worktree."""
     from hq_cli import projects as hq_projects
@@ -305,7 +323,7 @@ def test_lone_surrogates_print_as_replacements_and_the_cwd_is_counted(env):
     projects(env, al=alpha)
     result = env.run("sessions", PYTHONIOENCODING="utf-8")
     [row] = rows(result)
-    assert f"{alpha}/x? (cwd missing)" in row and row.endswith("odd ? prompt")
+    assert row.split()[0].endswith("/x?") and row.endswith("(cwd missing) odd ? prompt")
     assert "unresolved cwds: 1" in footer(result)
 
 
@@ -336,9 +354,10 @@ def test_one_resolve_call_for_the_shown_rows_only(env, tmp_path):
     assert [json.loads(line) for line in log.read_text().splitlines()] == [[str(beta)]]
 
 
-def test_no_rows_needs_no_resolve(env):
+def test_an_empty_listing_does_not_depend_on_tasks(env):
     (env.bin / "tasks").unlink()
     assert rows(env.run("sessions")) == []
+    assert data(env)["sessions"] == []
 
 
 def test_launch_uses_the_cwd_not_the_project_name(env):
@@ -383,9 +402,9 @@ def test_archived_listing_survives_out_of_range_recency_and_resumes_row(env):
     assert plain.returncode == 0, plain.stderr
     assert "Traceback" not in plain.stderr
     first, second = rows(plain)
-    assert first.split()[:4] == ["codex", "personal", TID[-8:], "2m"]
+    assert first.split()[1:4] == ["codex", TID[-8:], "2m"]
     assert first.endswith("ordinary-row")
-    assert second.split()[:4] == ["codex", "personal", TID2[-8:], "unknown"]
+    assert second.split()[1:4] == ["codex", TID2[-8:], "unknown"]
     assert second.endswith("bad-stamp")
     assert footer(plain).startswith("2 of 2 shown")
     painted = env.run("sessions", "--archived", "--color", "always", COLORTERM="truecolor")
@@ -396,16 +415,20 @@ def test_archived_listing_survives_out_of_range_recency_and_resumes_row(env):
 
 
 def test_age_formats_valid_and_out_of_range_timestamps():
-    from hq_cli import cli
+    from hq_cli import listing
 
     now_ms = 1_760_000_000_000
-    assert cli.age(now_ms - 5_000, now_ms) == "now"
-    assert cli.age(now_ms - 5 * 60_000, now_ms) == "5m"
-    assert cli.age(now_ms - 2 * 3_600_000, now_ms) == "2h"
-    assert cli.age(now_ms - 3 * 86_400_000, now_ms) == "3d"
-    assert cli.age(0, now_ms) == datetime.fromtimestamp(0).strftime("%Y-%m-%d")
-    assert cli.age(-62167219200000, now_ms) == "unknown"
-    assert cli.age(-10**20, now_ms) == "unknown"
+    assert listing.age(now_ms - 5_000, now_ms) == "now"
+    assert listing.age(now_ms - 5 * 60_000, now_ms) == "5m"
+    assert listing.age(now_ms - 2 * 3_600_000, now_ms) == "2h"
+    assert listing.age(now_ms - 3 * 86_400_000, now_ms) == "3d"
+    assert listing.age(0, now_ms) == datetime.fromtimestamp(0).strftime("%Y-%m-%d")
+    assert listing.age(-62167219200000, now_ms) == "unknown"
+    assert listing.age(-10**20, now_ms) == "unknown"
+
+
+def excluded(env, harness: str, *args: str) -> dict[str, int]:
+    return data(env, *args)["excluded"][harness]
 
 
 def test_empty_preview_codex_rows_stay_hidden_and_uncounted(env):
@@ -416,15 +439,16 @@ def test_empty_preview_codex_rows_stay_hidden_and_uncounted(env):
         thread(env.home / ".codex", TID3, project, preview="", rollout=False),
     ])
     result = env.run("sessions", "--archived")
-    assert rows(result) == []
-    assert "codex 0 non-interactive, 0 transcript gone" in footer(result)
+    assert rows(result) == [] and "excluded" not in footer(result)
+    assert excluded(env, "codex", "--archived") == {"non-interactive": 0, "transcript gone": 0}
 
 
 def test_archived_codex_rows_are_counted_only_with_archived(env):
     project = env.project("alpha")
     codex_db(env.home / ".codex", [thread(env.home / ".codex", TID, project, archived=1, source="exec"),
                                    thread(env.home / ".codex", TID2, project, archived=1, rollout=False)])
-    assert "codex 0 non-interactive, 0 transcript gone" in footer(env.run("sessions"))
+    assert "excluded" not in footer(env.run("sessions"))
+    assert excluded(env, "codex") == {"non-interactive": 0, "transcript gone": 0}
     assert "codex 1 non-interactive, 1 transcript gone" in footer(env.run("sessions", "--archived"))
 
 
@@ -508,7 +532,7 @@ def test_footer_counts_only_selected_harness(env):
     populate_all(env)
     line = footer(env.run("sessions", "--harness", "codex"))
     assert "claude" not in line
-    assert "codex 0 non-interactive, 0 transcript gone" in line
+    assert set(data(env, "--harness", "codex")["excluded"]) == {"codex"}
 
 
 def test_absent_home_is_named_not_an_error(env):
@@ -520,16 +544,16 @@ def test_absent_home_is_named_not_an_error(env):
 def test_line_separator_inside_a_prompt_keeps_the_line_whole(env):
     claude_session(env.home / ".claude", SID, env.project("alpha"), display="before\u2028after")
     result = env.run("sessions")
-    assert len(rows(result)) == 1
-    assert "0 without sessionId, 0 malformed" in footer(result)
+    assert len(rows(result)) == 1 and "skipped" not in footer(result)
+    assert set(data(env)["skipped"]["claude"].values()) == {0}
 
 
 def test_blank_history_lines_are_skipped_not_malformed(env):
     claude_session(env.home / ".claude", SID, env.project("alpha"))
     history(env.home / ".claude", "", "   ", "\t")
     result = env.run("sessions")
-    assert len(rows(result)) == 1
-    assert "0 without sessionId, 0 malformed" in footer(result)
+    assert len(rows(result)) == 1 and "skipped" not in footer(result)
+    assert set(data(env)["skipped"]["claude"].values()) == {0}
 
 
 def test_claude_relative_project_is_a_malformed_line(env):
@@ -544,7 +568,8 @@ def test_codex_rollout_that_is_a_directory_counts_as_gone(env):
     row = thread(env.home / ".codex", TID, env.project("beta"), rollout=False)
     Path(row["rollout_path"]).mkdir(parents=True)
     codex_db(env.home / ".codex", [row])
-    assert "codex 0 non-interactive, 1 transcript gone" in footer(env.run("sessions"))
+    assert "excluded: codex 1 transcript gone" in footer(env.run("sessions"))
+    assert excluded(env, "codex") == {"non-interactive": 0, "transcript gone": 1}
 
 
 def test_listing_survives_a_closed_pipe(env):
@@ -881,7 +906,7 @@ def test_numbered_prompt_picks_by_row_number(env):
     listing = rows(env.run("sessions"))
     second = listing[1].split()
     out = launched(env.run("sessions", "-i", input="2\n"))
-    assert out["tool"] == second[0]
+    assert out["tool"] == second[1]
     assert any(second[2] in arg for arg in out["argv"])
 
 
@@ -899,7 +924,7 @@ def test_fzf_picks_when_on_path(env):
     listing = rows(env.run("sessions"))
     third = listing[2].split()
     out = launched(env.run("sessions", "-i", FZF_PICK="3"))
-    assert out["tool"] == third[0]
+    assert out["tool"] == third[1]
     assert any(third[2] in arg for arg in out["argv"])
 
 
@@ -1000,14 +1025,11 @@ def test_task_ownership_order_alias_normalization_and_dedup(env):
         )
     })
     result = env.run("sessions", "--task", "hq-111111")
-    listed = rows(result)
-    assert [row.split()[-1] for row in listed] == [
+    assert [row.split()[-1] for row in rows(result)] == [
         "claim-primary", "claim-root", "park-work", "note-newer", "note-older",
     ]
-    assert [row.split()[:2] for row in listed] == [
-        ["claude", "personal"], ["codex", "personal"], ["claude", "work"],
-        ["agy", "personal"], ["codex", "work"],
-    ]
+    assert [row["home"] for row in data(env, "--task", "hq-111111")["sessions"]] == [
+        "claude", "codex", "claude-work", "agy", "codex-work"]
     line = footer(result)
     assert line.startswith("task hq-111111: 5 of 5 shown")
     assert "unmatched:" not in line
@@ -1048,7 +1070,7 @@ def test_task_bare_claim_session_infers_slug_and_falls_back_across_adapters(env)
     assert [row.split()[-1] for row in rows(res2)] == ["codex-worker", "codex-root"]
 
     res3 = env.run("sessions", "--task", "hq-222224")
-    assert [row.split()[:2] for row in rows(res3)] == [["claude", "work"]]
+    assert [row["home"] for row in data(env, "--task", "hq-222224")["sessions"]] == ["claude-work"]
     assert [row.split()[-1] for row in rows(res3)] == ["claude-work-only"]
 
 

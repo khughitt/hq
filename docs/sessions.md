@@ -20,7 +20,7 @@ Each entry has four fields.
 - `path` with the absolute harness home path.
 - `stores` with absolute paths keyed by `live` and, for Codex, `archived`.
 
-The command expands manifest paths against the current user's home. It reports
+`--pretty` prints the same registry as a table. The command expands manifest paths against the current user's home. It reports
 declarations even when the directories are absent, and exits nonzero with a
 diagnostic on stderr if the manifest cannot be read or is invalid. Consumers can
 use the home keys and profiles directly.
@@ -36,10 +36,10 @@ When a checkout's records are served by another host, use an authenticated
 session on that host and resume there.
 
 ```sh
-tools/hq sessions -n 20
-tools/hq sessions --harness codex --home personal --here
-tools/hq sessions --archived
-tools/hq sessions --task grain-68b7d2
+tools/hq sessions --pretty --color=auto
+tools/hq sessions --pretty -n 40 --harness codex --home personal --here
+tools/hq sessions --pretty --task grain-68b7d2
+tools/hq sessions --archived               # JSON, the default
 tools/hq sessions --task grain-68b7d2 -i
 tools/hq sessions -i
 ```
@@ -106,15 +106,68 @@ opens the picker, even for a single match, so the session's home, cwd, active-cl
 notice, and any unmatched or other-host diagnostics are visible before resuming
 through the same guarded launch path.
 
-Project names/locations resolve through
-one tasks resolve call; missing or invalid resolver output stops the command.
-Color selection is auto/always/never and respects NO_COLOR in auto mode.
-Harness names use HQ palette v1 and missing working directories use its alert
-role. The list reflows session details in narrow terminals. The picker keeps
-one selectable row per session.
-Project RGB colours and xterm-256 indices come from tasks resolve (`color` and
-`color_256`); hq does not derive terminal stand-ins. A coloured project missing a
-valid terminal index stops the listing with an error.
+### Output formats
+
+Every `hq` command takes `--json`, `--pretty` and `--color auto|always|never`, before or
+after the command, under the shared CLI contract (ops `docs/cli-conventions.md`).
+
+| Command | Default |
+| --- | --- |
+| `sessions`, `usage`, `homes` | JSON |
+| `pause`, `quiesce` | text |
+| `remap` | text only; `--json` is refused |
+
+`sessions -i` is always for a person: it ignores `HQ_FORMAT` and refuses `--json`.
+
+| Setting | Values | Effect |
+| --- | --- | --- |
+| `HQ_FORMAT` | `json`, `pretty` | the format when no flag names one |
+| `HQ_COLOR` | `auto`, `always`, `never` | the colour when no flag names one; `never` when unset |
+| `HQ_TEXT_SIZING` | `auto`, `always`, `never` | scaled project names; `auto` when unset |
+
+A nonempty `NO_COLOR` turns colour off unless `--color always` is given. Any other
+value of a setting is a usage error (exit 2). For a personal default, set
+`HQ_FORMAT=pretty` and `HQ_COLOR=auto` in an interactive shell only, so scripts keep JSON.
+With JSON output a failure of `sessions` or `homes` is one
+`{"error": {"kind", "detail"}}` object on stderr and exit 1; `usage` reports an account's
+failure in its report, and `pause` and `quiesce` failures are still text. Bare `hq` prints its help on stderr and exits 2.
+
+The JSON listing has `sessions`, `total`, `unresolved_cwds`, `warnings` and the coverage counts. `warnings` holds what `tasks list`
+reported it could not read, when some task links may be missing. Each
+session has `project`, `worktree`, `relpath`, `harness`, `home`, `profile`, `id`,
+`updated` (null outside the calendar), `archived`, `cwd`, `cwd_missing`, `transcript`,
+`task` and the whole `prompt`.
+
+### The pretty listing
+
+Columns are project, harness, session, time, task and prompt. `--show-home` adds the personal
+or work home after the harness. A cwd outside every project shows the end of its path. A
+worktree or a directory below the project root appears before the prompt as
+`@worktree/path`, after `(cwd missing)` when the directory is gone.
+
+One listing uses one layout: a line per session where a task title and a prompt fit beside
+the columns, else the prompt on a second line. Text is cut at the terminal width, or at 100
+columns when the width is unknown. The footer names only what was left out.
+
+The task comes from one `tasks list --all-projects` read. The strongest evidence wins,
+and JSON names it in `task.via`:
+
+1. `claim`: the session holds the task's live claim.
+2. `park`: the session parked the task; the newest park wins.
+3. `worktree`: the session's worktree is named for the task.
+4. `prompt`: the first prompt names exactly one open task.
+
+The last two are inferences, so the listing dims their titles. Only open tasks are
+linked, so a session whose task has closed shows none.
+
+Project names and locations resolve through one `tasks resolve` call. A missing or
+invalid answer from `tasks` stops the command, unless there is no session to show.
+Project names take their registry colour. The time takes that project's hue too, vivid
+for a fresh session and near gray by 90 days. RGB colours and xterm-256 indices come from
+`tasks resolve` (`color` and `color_256`); a coloured project without a valid terminal
+index stops the listing. In kitty, outside tmux and with colour on, names are scaled by
+their project's task total as `tasks projects --pretty` does. The picker keeps one
+selectable row per session and never scales names.
 
 ### Crush registry, protected reads and resume
 

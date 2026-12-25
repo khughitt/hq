@@ -1,5 +1,6 @@
 """Colour for `hq sessions` and `hq usage`: class hues and one vivid-to-gray ramp, used as
-the sessions age colormap and the usage reset colormap.
+the sessions age colormap and the usage reset colormap. A project's sessions take the
+ramp in that project's hue. Names can be scaled with kitty text sizing.
 
 Colours are defined in OKLCH and kept inside the lightness band where text reads at
 3:1 or better on both a dark and a light terminal background. Output is 24-bit when
@@ -10,8 +11,13 @@ import math
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import cache
 
 import palette
+
+__all__ = ["BOLD", "Colour", "DIM", "Painter", "WORK", "age_colour", "char_width", "display_width",
+           "harness_colour", "pack_fields", "painter", "project_colour", "ramp_colour", "reset_colour",
+           "scaled_name"]
 
 RGB = tuple[int, int, int]
 
@@ -39,6 +45,21 @@ def oklch(lightness: float, chroma: float, hue: float) -> RGB:
 
 def encode(linear: float) -> float:
     return 12.92 * linear if linear <= 0.0031308 else 1.055 * linear ** (1 / 2.4) - 0.055
+
+
+def decode(channel: int) -> float:
+    c = channel / 255
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def oklab(rgb: RGB) -> tuple[float, float, float]:
+    r, g, b = (decode(c) for c in rgb)
+    l_ = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m_ = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s_ = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (0.2104542553 * l_ + 0.7936177850 * m_ - 0.0040720468 * s_,
+            1.9779984951 * l_ - 2.4285922050 * m_ + 0.4505937099 * s_,
+            0.0259040371 * l_ + 0.7827717662 * m_ - 0.8086757660 * s_)
 
 
 @dataclass(frozen=True)
@@ -87,8 +108,44 @@ def ramp_colour(t: float) -> Colour:
     return Colour(rgb, AGE_LADDER[min(len(AGE_LADDER) - 1, int(t * len(AGE_LADDER)))])
 
 
-def age_colour(age_s: float) -> Colour:
-    return ramp_colour(age_position(age_s))
+def age_colour(age_s: float, project: Colour | None = None) -> Colour:
+    """In the project's own hue when it has one, so a project's rows read as a group."""
+    if project is None:
+        return ramp_colour(age_position(age_s))
+    return project_ramp(project.rgb, age_position(age_s))
+
+
+# xterm-256 entries that keep 3:1 contrast on both a dark (#1e1e1e) and a white background:
+# their relative luminance lies between those two limits.
+LEGIBLE_LUMINANCE = (3 * (0.2126 * decode(0x1e) + 0.7152 * decode(0x1e) + 0.0722 * decode(0x1e) + 0.05) - 0.05,
+                     1.05 / 3 - 0.05)
+
+
+def xterm_rgb(index: int) -> RGB:
+    if index >= 232:
+        return (8 + 10 * (index - 232),) * 3
+    levels = (0, 95, 135, 175, 215, 255)
+    index -= 16
+    return levels[index // 36], levels[index // 6 % 6], levels[index % 6]
+
+
+@cache
+def _legible_xterm() -> dict[int, tuple[float, float, float]]:
+    low, high = LEGIBLE_LUMINANCE
+    return {index: oklab(xterm_rgb(index)) for index in range(16, 256)
+            if low <= sum(w * decode(c) for w, c in zip((0.2126, 0.7152, 0.0722), xterm_rgb(index))) <= high}
+
+
+@cache
+def project_ramp(rgb: RGB, t: float) -> Colour:
+    """The age ramp turned to a project's hue, no more vivid than the project's own colour."""
+    _, a, b = oklab(rgb)
+    vivid = min(math.hypot(a, b), AGE_NEW[1])
+    shade = oklch(AGE_NEW[0] + t * (AGE_OLD[0] - AGE_NEW[0]), vivid + t * (min(vivid, AGE_OLD[1]) - vivid),
+                  math.degrees(math.atan2(b, a)))
+    lab = oklab(shade)
+    index = min(_legible_xterm().items(), key=lambda entry: math.dist(entry[1], lab))[0]
+    return Colour(shade, index)
 
 
 def reset_colour(ahead: float) -> Colour:
@@ -118,8 +175,8 @@ class Painter:
             params += (self.fg(Colour(role.colour.rgb, role.colour.xterm)),)
         return params
 
-    def age(self, age_s: float) -> str:
-        return self.fg(age_colour(age_s))
+    def age(self, age_s: float, project: Colour | None = None) -> str:
+        return self.fg(age_colour(age_s, project))
 
     def paint(self, text: str, *params: str) -> str:
         if self.depth is None or not text or not params:
@@ -127,10 +184,38 @@ class Painter:
         return f"\x1b[{';'.join(params)}m{text}\x1b[0m"
 
 
+def char_width(char: str) -> int:
+    if unicodedata.category(char) in {"Mn", "Me", "Cf"}:
+        return 0
+    return 2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1
+
+
 def display_width(text: str) -> int:
-    plain = re.sub(r"\x1b\[[0-9;]*m", "", text)
-    return sum(0 if unicodedata.category(char) in {"Mn", "Me", "Cf"} else
-               2 if unicodedata.east_asian_width(char) in {"W", "F"} else 1 for char in plain)
+    return sum(map(char_width, re.sub(r"\x1b\[[0-9;]*m", "", text)))
+
+
+# kitty text sizing (OSC 66), as `tasks projects` draws names: a block two rows tall holding
+# text at up to twice the normal size, in log-spaced fractions of that.
+NAME_ROWS = 2
+NAME_SIZES = ((3, 5), (2, 3), (3, 4), (5, 6), (1, 1))
+KITTY_RUN = 7   # kitty limits a run's explicit width to seven scaled cells
+
+
+def scaled_name(name: str, total: int, largest: int) -> tuple[str, int]:
+    """An ASCII project prefix scaled by its share of the largest total on a log scale,
+    centred over its two rows, and the terminal cells it takes."""
+    along = math.log1p(total) / math.log1p(largest) if largest else 1
+    top, bottom = NAME_SIZES[min(int(along * len(NAME_SIZES)), len(NAME_SIZES) - 1)]
+    if top == bottom:
+        return f"\x1b]66;s={NAME_ROWS};{name}\x07", NAME_ROWS * len(name)
+    length = KITTY_RUN * bottom // top
+    text, cells = "", 0
+    for start in range(0, len(name), length):
+        run = name[start:start + length]
+        width = math.ceil(len(run) * top / bottom)
+        text += f"\x1b]66;s={NAME_ROWS}:n={top}:d={bottom}:w={width}:v=2;{run}\x07"
+        cells += NAME_ROWS * width
+    return text, cells
 
 
 def pack_fields(fields, width: int, *, indent: str = "") -> list[str]:

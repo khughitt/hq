@@ -2,9 +2,13 @@
 
 import json
 from pathlib import Path
+import sys
 import tomllib
 
 from harness_evidence.homes import SLUG
+
+from . import color, output
+from .table import Cell, column_widths, line
 
 __all__ = ["RegistryError", "add_parser", "load", "run"]
 
@@ -16,8 +20,7 @@ class RegistryError(ValueError):
 
 
 def add_parser(commands) -> None:
-    parser = commands.add_parser("homes", help="list declared harness homes and transcript stores")
-    parser.add_argument("--json", action="store_true", required=True, help="emit the registry as JSON")
+    commands.add_parser("homes", help="list declared harness homes and transcript stores")
 
 
 def _relative_path(value: object, field: str) -> Path:
@@ -70,6 +73,20 @@ def load(user_home: Path) -> dict:
         raise RegistryError(f"{REGISTRY}: {error}") from error
 
 
-def run(user_home: Path) -> int:
-    print(json.dumps(load(user_home)))
+def run(args, user_home: Path, env: dict[str, str]) -> int:
+    registry = load(user_home)
+    if output.wants_json(args, env, "json"):
+        print(json.dumps(registry))
+        return 0
+    painter = output.painter(args, env, sys.stdout.isatty())
+    head = [Cell(name, (color.DIM,)) for name in ("home", "harness", "profile", "path", "stores")]
+    rows = [head]
+    for name, home in registry["homes"].items():
+        hue = color.harness_colour(home["harness"])
+        stores = ", ".join(f"{kind} {Path(path).relative_to(home['path'])}" for kind, path in home["stores"].items())
+        rows.append([Cell(name), Cell(home["harness"], (painter.fg(hue),) if hue else ()), Cell(home["profile"]),
+                     Cell(home["path"]), Cell(stores)])
+    widths = column_widths(rows)
+    for row in rows:
+        print(line(row, widths, painter))
     return 0

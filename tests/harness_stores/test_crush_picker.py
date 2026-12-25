@@ -47,6 +47,9 @@ def picker(tmp_path):
         {"path": str(project), "data_dir": str(data_dir)} for project, data_dir in entries
     ]}))
     script(bin_dir, "tasks", """import json, sys
+if sys.argv[1] == "list":
+    print('{"tasks": [], "warnings": []}')
+    sys.exit()
 print(json.dumps({"results": [{"input": line, "kind": "path", "status": "unregistered"}
                              for line in sys.stdin.read().splitlines()]}))
 """)
@@ -86,7 +89,7 @@ print(parts[0])
 
     def run(*args, cwd=tmp_path, **extra):
         env = {"HOME": str(home), "PATH": str(bin_dir), "CRUSH_GLOBAL_DATA": str(registry),
-               "COLUMNS": "240", "VERSION_PROBE": str(tmp_path / "version-probe"), **extra}
+               "COLUMNS": "240", "HQ_FORMAT": "pretty", "VERSION_PROBE": str(tmp_path / "version-probe"), **extra}
         return subprocess.run([sys.executable, str(TOOL), *args], cwd=cwd, env=env,
                               capture_output=True, text=True, timeout=10)
 

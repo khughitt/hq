@@ -36,7 +36,10 @@ print(json.dumps({{"tool": {tool!r}, "argv": sys.argv[1:], "cwd": os.getcwd(),
                   "CODEX_HOME": os.environ.get("CODEX_HOME")}}))
 """
 
-# `tasks resolve --stdin` over the project roots in $TASKS_STUB_ROOTS ({"prefix": root});
+# `tasks list --all-projects --json` returns the rows in $TASKS_STUB_LIST and the
+# warnings in $TASKS_STUB_WARNINGS, and `tasks projects
+# --json` the totals in $TASKS_STUB_TOTALS ({"prefix": total}).
+# `tasks resolve --stdin --json` over the project roots in $TASKS_STUB_ROOTS ({"prefix": root});
 # a path under <root>/.worktrees/<name> is that worktree. A path containing a word from
 # $TASKS_STUB_STATUS ({"word": "ambiguous" | "invalid"}) gets that status; a prefix in
 # $TASKS_STUB_COLORS ({"prefix": "#rrggbb"}) carries that colour; $TASKS_STUB_FAIL makes
@@ -63,7 +66,15 @@ if len(sys.argv) == 6 and sys.argv[1:5] == ["show", "--no-fetch", "--json", "--"
         sys.exit(1)
     print(json.dumps(records[task_id]))
     sys.exit(0)
-if sys.argv[1:] != ["resolve", "--stdin"]:
+if sys.argv[1:] == ["list", "--all-projects", "--json"]:
+    print('{{"tasks": ' + os.environ.get("TASKS_STUB_LIST", "[]") + ', "warnings": ' + os.environ.get("TASKS_STUB_WARNINGS", "[]") + '}}')
+    sys.exit(0)
+if sys.argv[1:] == ["projects", "--json"]:
+    totals = json.loads(os.environ["TASKS_STUB_TOTALS"])
+    print(json.dumps({{"projects": [{{"prefix": prefix, "total": total, "reachable": True}}
+                                  for prefix, total in totals.items()], "warnings": []}}))
+    sys.exit(0)
+if sys.argv[1:] != ["resolve", "--stdin", "--json"]:
     sys.exit("unexpected arguments: " + " ".join(sys.argv[1:]))
 if os.environ.get("TASKS_STUB_FAIL"):
     print('{{"error":{{"kind":"registry","detail":"broken registry"}}}}', file=sys.stderr)
@@ -78,6 +89,14 @@ indices = json.loads(os.environ.get("TASKS_STUB_COLOR_256", "{{}}"))
 forced = json.loads(os.environ.get("TASKS_STUB_STATUS", "{{}}"))
 results = []
 for path in paths:
+    if "/" not in path:
+        prefix = path.rsplit("-", 1)[0]
+        row = {{"input": path, "kind": "id", "status": "resolved", "id": path, "prefix": prefix}}
+        if prefix in colors:
+            row["color"] = colors[prefix]
+            row["color_256"] = indices[prefix]
+        results.append(row)
+        continue
     row = {{"input": path, "kind": "path", "status": "unregistered"}}
     for word, status in forced.items():
         if word in path:
@@ -131,7 +150,9 @@ class Env:
             self.script(tool, STUB.format(python=sys.executable, tool=tool))
         self.script("tasks", TASKS_STUB.format(python=sys.executable))
         (self.bin / "git").symlink_to(shutil.which("git"))
-        self.extra: dict[str, str] = {}
+        # The pretty listing, wide enough for one line per session; tests of the contract's
+        # defaults and of narrow layouts set their own.
+        self.extra: dict[str, str] = {"HQ_FORMAT": "pretty", "COLUMNS": "240"}
 
     def script(self, name: str, text: str) -> None:
         path = self.bin / name
@@ -242,20 +263,26 @@ def agy_row(home: Path, cid: str, workspace: Path | None, age_s: float = 0, tran
 
 
 def rows(result: subprocess.CompletedProcess) -> list[str]:
+    """The session lines of a one-line-per-session listing, without its heading."""
     assert result.returncode == 0, result.stderr
-    lines = result.stdout.splitlines()
-    joined = []
-    for line in lines[:-1]:
-        if line.startswith("  "):
-            joined[-1] += "  " + line.strip()
-        elif line.strip():
-            joined.append(line)
-    return joined
+    listed, _, _ = result.stdout.rpartition("\n\n")
+    return listed.splitlines()[1:]
 
 
 def footer(result: subprocess.CompletedProcess) -> str:
     assert result.returncode == 0, result.stderr
-    return result.stdout.splitlines()[-1]
+    return " ".join(result.stdout.rpartition("\n\n")[2].splitlines())
+
+
+def data(env, *args: str, **kwargs) -> dict:
+    """The JSON listing of the same arguments."""
+    result = env.run("sessions", "--json", *args, **kwargs)
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+def stub_list(env, *tasks: dict) -> None:
+    env.extra["TASKS_STUB_LIST"] = json.dumps(tasks)
 
 
 def launched(result: subprocess.CompletedProcess) -> dict:
