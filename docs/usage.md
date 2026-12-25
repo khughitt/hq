@@ -6,17 +6,18 @@ account has used and when that window resets. Its colours come from the
 age ramp of the [session picker](sessions.md).
 
 ```sh
-tools/hq usage                        # personal homes, weekly windows
-tools/hq usage --time-window 5h       # the 5-hour windows instead
-tools/hq usage --home work            # or --home all
-tools/hq usage --harness agy --json
+tools/hq usage --pretty                       # personal homes, weekly windows
+tools/hq usage --pretty --time-window 5h      # the 5-hour windows instead
+tools/hq usage --pretty --home work           # or --home all
+tools/hq usage --harness agy                  # JSON, the default
 ```
 
-Each line is one window of one account: the home (on its first line), a scope when the
+The [output settings](sessions.md#output-formats) choose the format and colour. In the
+`--pretty` report each line is one window of one account: the home (on its first line), a scope when the
 window covers only some models (`Fable`, `Claude / GPT`, `Gemini`; blank for the
 account-wide window), percent used, and the reset in local time with the time
 remaining. An account with no window of the chosen span says so. The footer names the
-span and the homes in the selection that have no login file. `--json` reports the same
+span and the homes in the selection that have no login file. JSON reports the same
 selection, windows included only for the chosen span.
 
 The reset time is coloured by how much of the window is still ahead: a reset a whole

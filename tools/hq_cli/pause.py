@@ -50,7 +50,6 @@ def _add_history_filters(parser) -> None:
     parser.add_argument("--since", help="inclusive lower bound (RFC 3339 timestamp with UTC offset)")
     parser.add_argument("--until", help="exclusive upper bound (RFC 3339 timestamp with UTC offset)")
     parser.add_argument("-n", dest="limit", type=int, default=50, help="maximum rows to return (1..1000, default: 50)")
-    parser.add_argument("--json", action="store_true")
 
 
 def add_parser(commands) -> None:
@@ -62,9 +61,7 @@ def add_parser(commands) -> None:
     status.add_argument("--session", help="root, worker or shell-launched child session id (default: $CODEX_THREAD_ID, "
                                           "else $CLAUDE_CODE_SESSION_ID, else the newest state for the "
                                           "current directory or, from a linked worktree, its main checkout)")
-    status.add_argument("--json", action="store_true")
-    show = sub.add_parser("limits", help="the default turn limits", description=GUIDANCE)
-    show.add_argument("--json", action="store_true")
+    sub.add_parser("limits", help="the default turn limits", description=GUIDANCE)
     hist = sub.add_parser("history", help="bounded turn-pause transition events across local root records",
                           description=GUIDANCE)
     _add_history_filters(hist)

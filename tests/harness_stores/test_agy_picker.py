@@ -8,7 +8,7 @@ import pytest
 
 from sessions_testing import (  # noqa: F401  (env is a pytest fixture)
     AGY_COLUMNS, AID, AID2, SID,
-    agy_db, agy_row, claude_session, env, footer, labels, launched, populate_all, rows,
+    agy_db, agy_row, claude_session, data, env, footer, labels, launched, populate_all, rows,
 )
 
 
@@ -16,8 +16,8 @@ def test_agy_row_shows_harness_cwd_and_title(env):
     home, project = env.home / ".gemini" / "antigravity-cli", env.project("alpha")
     agy_db(home, [agy_row(home, AID, project)])
     [row] = rows(env.run("sessions", "--harness", "agy"))
-    assert row.split()[:3] == ["agy", "personal", AID[:8]]
-    assert str(project) in row and row.endswith("an agy title")
+    assert row.split()[1:3] == ["agy", AID[:8]] and row.endswith("an agy title")
+    assert data(env, "--harness", "agy")["sessions"][0]["cwd"] == str(project)
 
 
 def test_agy_label_falls_back_to_preview(env):
@@ -31,7 +31,7 @@ def test_agy_subagent_rows_are_counted_non_interactive(env):
     agy_db(home, [agy_row(home, AID, project), agy_row(home, AID2, project, parent_conversation_id=AID)])
     result = env.run("sessions", "--harness", "agy")
     assert len(rows(result)) == 1
-    assert "agy 1 non-interactive, 0 transcript gone, 0 no workspace" in footer(result)
+    assert "excluded: agy 1 non-interactive" in footer(result)
 
 
 def test_agy_row_without_transcript_is_counted_gone(env):
@@ -39,7 +39,7 @@ def test_agy_row_without_transcript_is_counted_gone(env):
     agy_db(home, [agy_row(home, AID, project, transcript=False)])
     result = env.run("sessions", "--harness", "agy")
     assert rows(result) == []
-    assert "agy 0 non-interactive, 1 transcript gone, 0 no workspace" in footer(result)
+    assert "excluded: agy 1 transcript gone" in footer(result)
 
 
 def test_agy_workspace_uri_is_percent_decoded(env):
@@ -48,7 +48,7 @@ def test_agy_workspace_uri_is_percent_decoded(env):
     row["workspace_uris"] = json.dumps([f"file://{str(project).replace(' ', '%20')}"])
     assert "%20" in row["workspace_uris"]
     agy_db(home, [row])
-    assert str(project) in rows(env.run("sessions", "--harness", "agy"))[0]
+    assert data(env, "--harness", "agy")["sessions"][0]["cwd"] == str(project)
 
 
 def test_agy_empty_string_workspace_is_no_workspace(env):
@@ -59,7 +59,7 @@ def test_agy_empty_string_workspace_is_no_workspace(env):
     result = env.run("sessions", "--harness", "agy")
     assert result.returncode == 0, result.stderr
     assert len(rows(result)) == 1
-    assert "agy 0 non-interactive, 0 transcript gone, 1 no workspace" in footer(result)
+    assert "excluded: agy 1 no workspace" in footer(result)
 
 
 def test_agy_row_without_workspace_is_excluded_and_never_matches_here(env):
@@ -67,7 +67,7 @@ def test_agy_row_without_workspace_is_excluded_and_never_matches_here(env):
     agy_db(home, [agy_row(home, AID, None), agy_row(home, AID2, project)])
     result = env.run("sessions", "--harness", "agy")
     assert len(rows(result)) == 1
-    assert "agy 0 non-interactive, 0 transcript gone, 1 no workspace" in footer(result)
+    assert "excluded: agy 1 no workspace" in footer(result)
     subprocess.run(["git", "init", "-q", str(project)], check=True,
                    env={"PATH": os.environ["PATH"], "HOME": str(env.home), "GIT_CONFIG_GLOBAL": os.devnull,
                         "GIT_CONFIG_NOSYSTEM": "1"})

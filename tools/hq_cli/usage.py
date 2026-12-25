@@ -13,7 +13,6 @@ from __future__ import annotations
 import base64
 import json
 import sys
-import shutil
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -24,7 +23,7 @@ from typing import Callable
 
 from harness_evidence.homes import Home, homes
 
-from . import color
+from . import color, output
 
 __all__ = ["Account", "Window", "add_parser", "read_account", "run"]
 
@@ -279,8 +278,6 @@ def add_parser(commands) -> None:
     usage.add_argument("--harness", choices=tuple(READERS))
     usage.add_argument("--home", choices=("personal", "work", "all"), default="personal",
                        help="which homes to read (default personal)")
-    usage.add_argument("--json", action="store_true")
-    usage.add_argument("--color", choices=("auto", "always", "never"), default="auto")
 
 
 def selected(args, user_home: Path) -> tuple[list[Home], list[str]]:
@@ -298,13 +295,13 @@ def run(args, user_home: Path, environ: dict[str, str], transport: Transport = h
     with ThreadPoolExecutor(max_workers=max(1, len(present))) as pool:
         read = list(pool.map(lambda home: read_account(home, transport, now), present))
     accounts = [in_view(account, args.time_window) for account in read]
-    if args.json:
+    if output.wants_json(args, environ, "json"):
         print(json.dumps({"as_of": now.isoformat(), "time_window": args.time_window,
                           "accounts": [asdict(a) for a in accounts], "absent": absent},
                          default=lambda value: value.isoformat(), indent=1))
     else:
-        painter = color.painter(args.color, sys.stdout.isatty(), environ)
-        width = shutil.get_terminal_size((100, 0)).columns
+        painter = output.painter(args, environ, sys.stdout.isatty())
+        width = output.terminal_width()
         for line in format_accounts(accounts, args.time_window, painter, now, width=width):
             print(line)
         footer = f"{args.time_window} windows as of {now.astimezone():%H:%M}"

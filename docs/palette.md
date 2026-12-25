@@ -53,8 +53,7 @@ hash or a guess, since that would claim an identity the palette does not hold.
 - Colour is decoration. Plain, JSON and other machine output carries identities, never
   colour codes.
 - Whether to colour at all: `--color always` and `--color never` win. `auto` colours
-  only when the output stream is a terminal and `NO_COLOR` is unset or empty, as
-  `hq sessions` does. ops `docs/cli-conventions.md` sets the flag's spelling, its default
+  only when the output stream is a terminal and `NO_COLOR` is unset or empty. ops `docs/cli-conventions.md` sets the flag's spelling, its default
   and the `<NAME>_COLOR` override of that default.
 - Use `rgb` when `COLORTERM` is `truecolor` or `24bit`, and `xterm` otherwise.
 - Pad and align plain text first and add escape codes last, so styling never changes

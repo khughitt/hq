@@ -75,12 +75,10 @@ def add_parser(commands) -> None:
                                                                     "quiet-host hold")
     req.add_argument("--external-gap", action="append", help="a writer outside this host's fence (strong holds; "
                                                              "at most four)")
-    req.add_argument("--json", action="store_true")
     for name, text in (("status", "show the recorded hold state"),
                        ("verify", "refresh every row through HQ's verifier, then show the state")):
         p = verb(name, text)
         p.add_argument("id", type=uuid_text)
-        p.add_argument("--json", action="store_true")
         if name == "verify":
             p.add_argument("--operation-id", type=uuid_text, help="replay one row's check (strong holds)")
     wait = verb("wait", "wait one slice for the hold's release")
@@ -88,17 +86,14 @@ def add_parser(commands) -> None:
     wait.add_argument("--slice", type=int, default=DEFAULT_SLICE_S, help=f"seconds, 1-{MAX_SLICE_S} "
                                                                          f"(default {DEFAULT_SLICE_S})")
     wait.add_argument("--attachment-id", type=uuid_text)
-    wait.add_argument("--json", action="store_true")
     rel = verb("release", "release the hold (takes a verified read first)")
     rel.add_argument("id", type=uuid_text)
     rel.add_argument("--operation-id", type=uuid_text)
-    rel.add_argument("--json", action="store_true")
     ext = verb("extend", "move the hold's expiry later")
     ext.add_argument("id", type=uuid_text)
     ext.add_argument("--revision", required=True, type=int)
     ext.add_argument("--expires", required=True)
     ext.add_argument("--operation-id", type=uuid_text)
-    ext.add_argument("--json", action="store_true")
 
 
 def uuid_text(text: str) -> str:

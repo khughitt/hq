@@ -79,8 +79,8 @@ Find a previous session from native harness metadata. Install `tasks` on PATH
 and register the relevant checkouts for working-directory resolution.
 
 ```sh
-tools/hq sessions -n 20
-tools/hq sessions --harness codex --home personal --here
+tools/hq sessions --pretty
+tools/hq sessions --pretty --harness codex --home personal --here
 tools/hq sessions -i
 ```
 
@@ -92,8 +92,11 @@ See how much of each account's weekly (or `--time-window 5h`) quota is used, and
 ([plan usage](docs/usage.md)):
 
 ```sh
-tools/hq usage
+tools/hq usage --pretty
 ```
+
+These commands print JSON by default. `HQ_FORMAT=pretty` and `HQ_COLOR=auto` make text the
+default in your own shell ([output formats](docs/sessions.md#output-formats)).
 
 Use `tools/harness-evidence` to discover and decode transcript files. The
 [decoder protocol](docs/harness-evidence.md) covers formats, replay and the

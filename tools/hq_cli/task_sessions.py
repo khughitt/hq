@@ -11,6 +11,8 @@ import subprocess
 import harness_stores
 from harness_stores import Adapter, Home, Session
 
+from .selection import Selection
+
 __all__ = [
     "LiveClaim",
     "TaskSessionError",
@@ -18,6 +20,7 @@ __all__ = [
     "collect",
     "extract_refs",
     "fetch_task",
+    "parse_ref",
 ]
 
 
@@ -67,7 +70,7 @@ def _resolve_adapter(prefix: str) -> Adapter | None:
         return None
 
 
-def _parse_raw_ref(raw: str) -> tuple[str | None, str | None, str]:
+def parse_ref(raw: str) -> tuple[str | None, str | None, str]:
     if ":" not in raw:
         return None, None, raw
     prefix, session_id = raw.split(":", 1)
@@ -166,7 +169,7 @@ def extract_refs(payload: dict, task_id: str) -> tuple[list[TaskSessionRef], Liv
         unverified = _optional_str(claim, "unverified", "claim.unverified", task_id)
         raw_entries.append((session, "claim", host, True))
         if root_session is not None:
-            claim_root_slug, _, _ = _parse_raw_ref(root_session)
+            claim_root_slug, _, _ = parse_ref(root_session)
             raw_entries.append((root_session, "claim", host, False))
         if live:
             live_meta = (host, pid, unverified)
@@ -199,7 +202,7 @@ def extract_refs(payload: dict, task_id: str) -> tuple[list[TaskSessionRef], Liv
             if root_session is not None:
                 raw_entries.append((root_session, "note", None, False))
 
-    parsed = [(*_parse_raw_ref(raw), raw, source, host, is_claim_primary)
+    parsed = [(*parse_ref(raw), raw, source, host, is_claim_primary)
               for raw, source, host, is_claim_primary in raw_entries]
 
     tagged_slugs_by_id: dict[str, set[str]] = {}
@@ -242,8 +245,8 @@ def _format_live_claim(claim: LiveClaim, display: str, local_host: str) -> str:
     return f"active claim: {safe_ref}"
 
 
-def collect(args, user_home: Path, keep: Callable[[Session], bool]) -> tuple[list[Session], str]:
-    """Matched resumable sessions in ownership order and the task-mode footer."""
+def collect(args, user_home: Path, keep: Callable[[Session], bool]) -> Selection:
+    """Matched resumable sessions in ownership order, and what the task names beyond them."""
     task_id = args.task
     task = fetch_task(task_id)
     refs, live_claim = extract_refs(task, task_id)
@@ -366,4 +369,11 @@ def collect(args, user_home: Path, keep: Callable[[Session], bool]) -> tuple[lis
             f"{_printable(name)} ({reason})" for name, reason in unmatched))
     if absent_homes:
         parts.append("absent: " + ", ".join(absent_homes))
-    return listed[:args.limit], " · ".join(parts)
+    coverage = {
+        "task": task_id,
+        "active_claim": {"session": live_display, "host": live_claim.host, "pid": live_claim.pid,
+                         "unverified": live_claim.unverified} if live_claim is not None else None,
+        "unmatched": [{"session": name, "reason": reason} for name, reason in unmatched],
+        "absent": absent_homes,
+    }
+    return Selection(listed[:args.limit], len(listed), coverage, parts)

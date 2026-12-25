@@ -10,7 +10,7 @@ import pytest
 
 from sessions_testing import (  # noqa: F401  (env is a pytest fixture)
     FZF_STUB, NOW_MS, SID,
-    claude_session, env, footer, labels, launched, populate_all, rows,
+    claude_session, data, env, footer, labels, launched, populate_all, rows,
 )
 
 PID = "01a18264-30aa-73b5-bec6-de3594e99d2c"
@@ -65,8 +65,8 @@ def test_pi_row_shows_harness_tail_id_cwd_and_first_prompt(env):
     home, project = pi_home(env), env.project("alpha")
     pi_session(home, PID, project, pi_user("first words"), pi_user("later words", "00000002", "00000001"))
     [row] = rows(env.run("sessions", "--harness", "pi"))
-    assert row.split()[:3] == ["pi", "personal", PID[-8:]]
-    assert str(project) in row and row.endswith("first words")
+    assert row.split()[1:3] == ["pi", PID[-8:]] and row.endswith("first words")
+    assert data(env, "--harness", "pi")["sessions"][0]["cwd"] == str(project)
 
 
 def test_pi_string_content_prompt_is_the_label(env):
@@ -102,7 +102,7 @@ def test_pi_header_without_a_final_newline_is_read_as_pi_reads_it(env):
     home = pi_home(env)
     path = pi_session(home, PID, env.project("alpha"))
     path.write_text(path.read_text().rstrip("\n"))
-    assert rows(env.run("sessions", "--harness", "pi"))[0].split()[:3] == ["pi", "personal", PID[-8:]]
+    assert rows(env.run("sessions", "--harness", "pi"))[0].split()[1:3] == ["pi", PID[-8:]]
 
 
 def test_pi_home_without_a_sessions_directory_lists_nothing(env):

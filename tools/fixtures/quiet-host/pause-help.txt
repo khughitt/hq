@@ -1,4 +1,5 @@
-usage: hq pause [-h] {status,limits,history,list} ...
+usage: hq pause [-h] [--json] [--pretty] [--color {auto,always,never}]
+                {status,limits,history,list} ...
 
 Turn pause: counters, limits and durable transition history. Calls count root attempts only;
 spawns count the whole tree; compactions count the root. Active time includes in-flight worker
@@ -16,3 +17,8 @@ positional arguments:
 
 options:
   -h, --help            show this help message and exit
+  --json                JSON output (also HQ_FORMAT=json)
+  --pretty              text for a person (also HQ_FORMAT=pretty)
+  --color {auto,always,never}
+                        color pretty output: auto (when stdout is a terminal and NO_COLOR is unset
+                        or empty), always, or never (the default; also HQ_COLOR)
