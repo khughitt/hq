@@ -115,6 +115,30 @@ def test_a_selection_replaces_its_subscribers_command_in_that_file_only():
     assert json.loads(subscriber_bytes(table, source)) == before
 
 
+def test_a_subscriber_renders_its_purpose_and_an_empty_private_field_list(tmp_path):
+    path = edited_table(tmp_path, ('[subscribers.familiar]\n', """[subscribers.addressed-context]
+policy = "familiar"
+role = "guard"
+purpose = "addressed-delivery"
+privateFields = []
+argv = ["relay", "addressed", "context"]
+timeoutMs = 750
+
+[subscribers.familiar]
+"""))
+    table = load(path)
+    source = table.subscriber_files[table.reconciliation_file]
+    before = json.loads(subscriber_bytes(table, source))['subscribers']
+    context = replace(source.subscribers[0], name='addressed-context', harnesses=['codex'], kinds=['before-tool'],
+                      nativeEvents=['PreToolUse'], argv=None)
+    *kept, added = json.loads(subscriber_bytes(table, replace(source, subscribers=(*source.subscribers, context))))['subscribers']
+    # relay's mid-turn guard must say that it projects no private field; the others stay silent about it.
+    assert kept == before and not any('purpose' in entry for entry in kept)
+    assert added == {'name': 'addressed-context', 'role': 'guard', 'purpose': 'addressed-delivery', 'harnesses': ['codex'],
+                     'kinds': ['before-tool'], 'nativeEvents': ['PreToolUse'], 'privateFields': [],
+                     'argv': ['relay', 'addressed', 'context'], 'timeoutMs': 750}
+
+
 @pytest.mark.parametrize('argv', ['[]', '"familiar"', '["familiar", 1]', '[""]'])
 def test_a_selection_command_that_is_not_an_argument_list_is_refused(tmp_path, argv):
     path = edited_table(tmp_path, ('{ name = "familiar", harnesses', f'{{ name = "familiar", argv = {argv}, harnesses'))
