@@ -143,11 +143,14 @@ session has `project`, `worktree`, `relpath`, `harness`, `home`, `profile`, `id`
 Columns are project, harness, session, time, task and prompt. `--show-home` adds the personal
 or work home after the harness. A cwd outside every project shows the end of its path. A
 worktree or a directory below the project root appears before the prompt as
-`@worktree/path`, after `(cwd missing)` when the directory is gone.
+`@worktree/path`, after `(cwd missing)` when the directory is gone. A worktree named for the
+task shown is left out, and a long location is cut to leave room for the text after it.
 
-One listing uses one layout: a line per session where a task title and a prompt fit beside
-the columns, else the prompt on a second line. Text is cut at the terminal width, or at 100
-columns when the width is unknown. The footer names only what was left out.
+Each session is one line, cut at the terminal width, or at 100 columns when the width is
+unknown. The task title and the prompt take a column each when 60 cells remain beside the
+other columns. With less room they share one, headed `title or prompt`: a session shows its
+title, or its prompt when no task is linked. `--json` always has both. Only when fewer than
+16 cells remain does the text go below the columns. The footer names only what was left out.
 
 The task comes from one `tasks list --all-projects` read. The strongest evidence wins,
 and JSON names it in `task.via`:
@@ -166,7 +169,9 @@ Project names take their registry colour. The time takes that project's hue too,
 for a fresh session and near gray by 90 days. RGB colours and xterm-256 indices come from
 `tasks resolve` (`color` and `color_256`); a coloured project without a valid terminal
 index stops the listing. In kitty, outside tmux and with colour on, names are scaled by
-their project's task total as `tasks projects --pretty` does. The picker keeps one
+their project's task total as `tasks projects --pretty` does. A scaled name is two terminal
+rows tall, and the session's text is drawn at normal size centred over the same two rows, so
+that name and text share a midline. The picker keeps one
 selectable row per session and never scales names.
 
 ### Crush registry, protected reads and resume

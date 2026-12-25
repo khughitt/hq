@@ -11,14 +11,15 @@ from harness_stores import Session
 from . import color
 from .links import TaskLink
 from .projects import Place
-from .table import GAP, Cell, clip, clip_parts, column_widths, line
+from .table import GAP, Cell, clip, clip_parts, column_widths
 
 __all__ = ["Entry", "age", "footer", "record", "render"]
 
 PATH_WIDTH = 24        # a cwd outside every project keeps this many cells of its tail
-ONE_LINE_ROOM = 60     # cells a title and a prompt need to share the row; fewer gives the prompt its own line
-SIZED_ROOM = 16        # cells left for a title beside a scaled name; fewer keeps names at normal size
+BOTH_ROOM = 60         # cells a title and a prompt need side by side; fewer shows one of them
+TEXT_ROOM = 16         # cells one of them needs beside the columns; fewer puts it below them
 INDENT = "  "
+MISSING = "(cwd missing)"
 
 
 @dataclass(frozen=True)
@@ -126,31 +127,96 @@ def _cells(entry: Entry, user_home: Path, painter: color.Painter, now_ms: int, *
     return cells
 
 
-def _prompt(entry: Entry, painter: color.Painter) -> list[Cell]:
-    """The prompt, after what the project column leaves out: a missing cwd, and where in the
-    project the session ran."""
+def _where(entry: Entry, painter: color.Painter) -> list[Cell]:
+    """What the project and task columns leave out: a missing cwd, and where in the project the
+    session ran, unless that is the worktree of the task shown beside it."""
     row = (color.DIM,) if entry.session.archived else ()
-    parts = []
-    if entry.cwd_missing:
-        parts.append(Cell("(cwd missing)", row + painter.role("alert")))
+    parts = [Cell(MISSING, row + painter.role("alert"))] if entry.cwd_missing else []
     if place := entry.place:
-        where = (f"@{place.worktree}" if place.worktree else "") + (f"/{place.relpath}" if place.relpath else "")
+        shown = entry.task is not None and place.worktree == entry.task.id
+        where = (f"@{place.worktree}" if place.worktree and not shown else "") + (
+            f"/{place.relpath}" if place.relpath else "")
         if where:
             parts.append(Cell(printable(where), (color.DIM,)))
-    if text := _flat(entry.session.label):
-        parts.append(Cell(text, row))
     return parts
 
 
-def _paint(parts: list[Cell], painter: color.Painter) -> str:
-    return " ".join(painter.paint(part.text, *part.params) for part in parts)
+def _title(entry: Entry) -> list[Cell]:
+    if entry.task is None:
+        return []
+    return [Cell(_flat(entry.task.title), (color.DIM,) if entry.task.inferred or entry.session.archived else ())]
+
+
+def _prompt(entry: Entry) -> list[Cell]:
+    text = _flat(entry.session.label)
+    return [Cell(text, (color.DIM,) if entry.session.archived else ())] if text else []
+
+
+def _placed(where: list[Cell], text: list[Cell], room: int) -> list[Cell]:
+    """The text after where the session ran, whose location is cut to leave the text half of
+    what a missing cwd leaves of `room`."""
+    if text and where and where[-1].text != MISSING:
+        left = room - sum(color.display_width(part.text) + 1 for part in where[:-1])
+        location = clip(where[-1].text, max(0, left // 2))
+        where = [*where[:-1], *([Cell(location, where[-1].params)] if location else [])]
+    return where + text
+
+
+def _texts(entries: list[Entry], room: int, painter: color.Painter, draw, *,
+           both: bool) -> tuple[list[str], list[int], list[list[list[Cell]]]]:
+    """What follows the aligned columns in `room` cells: headings, widths, and each session's
+    text. Title and prompt take a column each for `both`; else they share one, and a session
+    shows its title, or its prompt when no task is linked."""
+    titles, prompts = [_title(entry) for entry in entries], [_prompt(entry) for entry in entries]
+    where = [_where(entry, painter) for entry in entries]
+    if not any(titles):
+        return ["prompt"], [room], [[_placed(place, prompt, room)] for place, prompt in zip(where, prompts)]
+    if not both:
+        return (["title or prompt"], [room],
+                [[_placed(place, title or prompt, room)] for place, title, prompt in zip(where, titles, prompts)])
+    longest = max(draw(title[0].text)[1] for title in titles if title)
+    title_width = _even(min(longest, room * 2 // 5))
+    left = room - title_width - len(GAP)
+    return (["", "prompt"], [title_width, left],
+            [[title, _placed(place, prompt, left)] for place, title, prompt in zip(where, titles, prompts)])
+
+
+def _even(cells: int) -> int:
+    return cells + cells % 2
+
+
+def _plain(text: str, *, right: bool = False) -> tuple[str, int]:
+    return text, color.display_width(text)
+
+
+def _line(columns: list[list[Cell]], widths: list[int], painter: color.Painter, draw=_plain) -> str:
+    """One row of columns, each holding space-separated parts cut to its width. `draw` gives a
+    text's terminal form and the cells it takes there."""
+    row = ""
+    for parts, width in zip(columns, widths, strict=True):
+        right = any(part.right for part in parts)
+        # A drawn text can take a cell or more beyond its characters, so cut until it fits.
+        for limit in range(width, -1, -1):
+            text, cells = "", 0
+            for part in clip_parts(parts, limit):
+                drawn, taken = draw(part.text, right=right)
+                # A blank cell at the end of a drawn part already separates it from the next.
+                gap = " " if text and not blank else ""
+                text += gap + painter.paint(drawn, *part.params)
+                cells += len(gap) + taken
+                blank = drawn.endswith(" \x07")
+            if cells <= width:
+                break
+        pad = " " * (width - cells)
+        row += (pad + text if right else text + pad) + GAP
+    return row.rstrip()
 
 
 def render(entries: list[Entry], painter: color.Painter, *, user_home: Path, now_ms: int, width: int,
            homes: bool = False, totals: dict[str, int] | None = None) -> tuple[list[str], list[str]]:
-    """The heading lines, and one string per session. Every session in a listing has the same
-    layout: one line where a task title and a prompt fit beside the columns, else the prompt on
-    a second line. `totals` (tasks per project) scales project names over both lines."""
+    """The heading lines, and one string per session. A session is one line, its text cut at
+    the terminal's edge, unless the aligned columns leave no room for text beside them.
+    `totals` (tasks per project) scales project names, two terminal rows to a session."""
     if not entries:
         return [], []
     tasks = any(entry.task for entry in entries)
@@ -158,72 +224,54 @@ def render(entries: list[Entry], painter: color.Painter, *, user_home: Path, now
     head = [Cell(name, (color.DIM,)) for name in names]
     rows = [_cells(entry, user_home, painter, now_ms, homes=homes, tasks=tasks) for entry in entries]
     widths = column_widths([head, *rows])
-    titles = [Cell(_flat(entry.task.title), (color.DIM,) if entry.task.inferred or entry.session.archived else ())
-              if entry.task else Cell("") for entry in entries]
-    prompts = [_prompt(entry, painter) for entry in entries]
 
-    def room(columns: list[int]) -> int:
-        """Cells right of the aligned columns."""
-        return width - sum(columns) - len(GAP) * len(columns)
+    def heading(texts: list[str]) -> list[list[Cell]]:
+        return [[Cell(text, (color.DIM,))] for text in texts]
 
     if totals is not None:
         largest = max(totals.values(), default=0)
         scaled = [color.scaled_name(row[0].text, totals[entry.place.prefix], largest)
                   if entry.place and entry.place.prefix in totals
-                  else (row[0].text, color.display_width(row[0].text)) for entry, row in zip(entries, rows)]
-        name_width = max(len(names[0]), *(cells for _, cells in scaled))
-        sized = [name_width, *widths[1:]]
-        if room(sized) >= SIZED_ROOM:
-            return _scaled(rows, scaled, titles, prompts, head, sized, room(sized), width, painter)
+                  else color.beside_scaled(row[0].text) for entry, row in zip(entries, rows)]
+        # Text beside a scaled name takes an even number of cells, so every column does.
+        sized = [_even(cells) for cells in (max(len(names[0]), *(cells for _, cells in scaled)), *widths[1:])]
+        if (room := _room(sized, width)) >= TEXT_ROOM:
+            titles, text_widths, texts = _texts(entries, room, painter, color.beside_scaled, both=room >= BOTH_ROOM)
+            return ([_line([*([cell] for cell in head), *heading(titles)], [*sized, *text_widths], painter)],
+                    [_beside_name(name, row, text, [*sized, *text_widths], painter)
+                     for name, row, text in zip(scaled, rows, texts)])
 
-    prompt_head = painter.paint("prompt", color.DIM)
-    if room(widths) >= ONE_LINE_ROOM:
-        if tasks:
-            title_width = min(max(color.display_width(title.text) for title in titles), room(widths) * 2 // 5)
-            rows = [[*row, _clipped(title, title_width)] for row, title in zip(rows, titles)]
-            head, widths = [*head, Cell("")], [*widths, title_width]
-        left = room(widths)
-        return ([_beside(line(head, widths, painter), prompt_head, width - left)],
-                [_beside(line(row, widths, painter), _paint(clip_parts(prompt, left), painter), width - left)
-                 for row, prompt in zip(rows, prompts)])
+    if (room := _room(widths, width)) >= TEXT_ROOM:
+        titles, text_widths, texts = _texts(entries, room, painter, _plain, both=room >= BOTH_ROOM)
+        return ([_line([*([cell] for cell in head), *heading(titles)], [*widths, *text_widths], painter)],
+                [_line([*([cell] for cell in row), *text], [*widths, *text_widths], painter)
+                 for row, text in zip(rows, texts)])
 
-    def stacked(row: list[Cell], title: Cell, below: str) -> str:
-        left = room(widths)
-        if left < -len(GAP):   # even the aligned columns are too wide
+    titles, text_widths, texts = _texts(entries, max(0, width - len(INDENT)), painter, _plain, both=False)
+
+    def stacked(row: list[Cell], text: list[list[Cell]]) -> list[str]:
+        if room < -len(GAP):   # even the aligned columns are too wide
             lines = color.pack_fields([painter.paint(cell.text, *cell.params) for cell in row], width)
         else:
-            shown = _clipped(title, left)
-            lines = [_beside(line(row, widths, painter), painter.paint(shown.text, *shown.params), width - left)]
-        return "\n".join([*lines, *([INDENT + below] if below else [])])
+            lines = [_line([[cell] for cell in row], widths, painter)]
+        shown = _line(text, text_widths, painter)
+        return [*lines, *([INDENT + shown] if shown else [])]
 
-    return (stacked(head, Cell(""), prompt_head).split("\n"),
-            [stacked(row, title, _paint(clip_parts(prompt, width - len(INDENT)), painter))
-             for row, title, prompt in zip(rows, titles, prompts)])
+    return stacked(head, heading(titles)), ["\n".join(stacked(row, text)) for row, text in zip(rows, texts)]
 
 
-def _clipped(cell: Cell, width: int) -> Cell:
-    return Cell(clip(cell.text, width), cell.params, cell.right)
+def _room(widths: list[int], width: int) -> int:
+    """Cells right of the aligned columns."""
+    return width - sum(widths) - len(GAP) * len(widths)
 
 
-def _beside(left: str, right: str, start: int) -> str:
-    """`right` at display column `start`, after `left`."""
-    return left + " " * (start - color.display_width(left)) + right if right else left
-
-
-def _scaled(rows, scaled, titles, prompts, head, widths, title_room, width, painter) -> tuple[list[str], list[str]]:
-    """Two terminal rows per session, with the name drawn over both by kitty text sizing. A
-    block two rows tall needs the second row to exist first, and text on that row must move
-    past the name rather than print spaces over it."""
-    column = widths[0] + len(GAP)
-    items = []
-    for row, (name, cells), title, prompt in zip(rows, scaled, titles, prompts):
-        shown = _clipped(title, title_room)
-        first = _beside(line(row[1:], widths[1:], painter), painter.paint(shown.text, *shown.params),
-                        width - title_room - column)
-        second = _paint(clip_parts(prompt, width - column), painter)
-        items.append(f"\n\x1b[1A{painter.paint(name, *row[0].params)}{' ' * (column - cells)}{first}"
-                     f"\n\x1b[{column}C{second}")
-    return [line(head, widths, painter), " " * column + painter.paint("prompt", color.DIM)], items
+def _beside_name(scaled: tuple[str, int], row: list[Cell], text: list[list[Cell]], widths: list[int],
+                 painter: color.Painter) -> str:
+    """A scaled name and the session's text, each centred over the same two terminal rows, so
+    both sit on one line. A block two rows tall needs its second row to exist first."""
+    name, cells = scaled
+    rest = _line([*([cell] for cell in row[1:]), *text], widths[1:], painter, color.beside_scaled)
+    return f"\n\x1b[1A{painter.paint(name, *row[0].params)}{' ' * (widths[0] - cells)}{GAP}{rest}\n"
 
 
 def footer(notes: list[str], width: int, painter: color.Painter) -> list[str]:

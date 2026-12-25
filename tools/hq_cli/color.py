@@ -15,8 +15,8 @@ from functools import cache
 
 import palette
 
-__all__ = ["BOLD", "Colour", "DIM", "Painter", "WORK", "age_colour", "char_width", "display_width",
-           "harness_colour", "pack_fields", "painter", "project_colour", "ramp_colour", "reset_colour",
+__all__ = ["BOLD", "Colour", "DIM", "Painter", "WORK", "age_colour", "beside_scaled", "char_width",
+           "display_width", "harness_colour", "pack_fields", "painter", "project_colour", "ramp_colour", "reset_colour",
            "scaled_name"]
 
 RGB = tuple[int, int, int]
@@ -199,6 +199,8 @@ def display_width(text: str) -> int:
 NAME_ROWS = 2
 NAME_SIZES = ((3, 5), (2, 3), (3, 4), (5, 6), (1, 1))
 KITTY_RUN = 7   # kitty limits a run's explicit width to seven scaled cells
+EMOJI = "\U0001f000"   # the first of the blocks that hold emoji, some of them one cell wide
+EMOJI_STYLE = "\ufe0f"   # asks for the emoji form of the character before it
 
 
 def scaled_name(name: str, total: int, largest: int) -> tuple[str, int]:
@@ -216,6 +218,30 @@ def scaled_name(name: str, total: int, largest: int) -> tuple[str, int]:
         text += f"\x1b]66;s={NAME_ROWS}:n={top}:d={bottom}:w={width}:v=2;{run}\x07"
         cells += NAME_ROWS * width
     return text, cells
+
+
+def beside_scaled(text: str, *, right: bool = False) -> tuple[str, int]:
+    """Text at normal size, centred over the two rows of a scaled name so that both share a
+    midline, and the terminal cells it takes: always an even number, as a run at half scale
+    fills whole scaled cells. An odd run takes a blank cell, before it when the text is
+    aligned `right`. Wide characters and emoji each get a run of their own: kitty spaces the
+    first unevenly within one, and draws a run holding an emoji and other text as empty boxes."""
+    runs: list[list] = []   # text, cells, whether it is closed
+    for char, after in zip(text, text[1:] + " "):
+        width = char_width(char)
+        alone = width == 2 or char >= EMOJI or after == EMOJI_STYLE
+        if width and (not runs or runs[-1][2] or alone or runs[-1][1] == NAME_ROWS * KITTY_RUN):
+            runs.append(["", 0, alone])
+        if runs:   # a zero-width character stays with the one before it
+            runs[-1][0] += char
+            runs[-1][1] += width
+    drawn, total = "", 0
+    for run, cells, _ in runs:
+        scaled = math.ceil(cells / NAME_ROWS)
+        blank = " " * (NAME_ROWS * scaled - cells)
+        drawn += f"\x1b]66;s={NAME_ROWS}:n=1:d={NAME_ROWS}:w={scaled}:v=2;{blank + run if right else run + blank}\x07"
+        total += NAME_ROWS * scaled
+    return drawn, total
 
 
 def pack_fields(fields, width: int, *, indent: str = "") -> list[str]:
