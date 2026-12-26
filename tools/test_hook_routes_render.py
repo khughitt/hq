@@ -12,7 +12,9 @@ from pathlib import Path
 
 import pytest
 
-from hook_routes.render import render_live, render_next, settings_files, splice_claude_hooks, subscriber_bytes
+from hook_routes.composition import COMPOSITION, decode, hooks_table, settings_member
+from hook_routes.render import (composition, next_table, render_live, render_next, settings_files, splice_claude_hooks,
+                                subscriber_bytes)
 from hook_routes.table import Line, TargetSubscriberFile, load
 from test_hook_routes_relay import PIN, runtime, shared_table  # noqa: F401  (runtime is a pytest fixture)
 
@@ -146,15 +148,19 @@ def test_a_selection_command_that_is_not_an_argument_list_is_refused(tmp_path, a
         load(path)
 
 
-def test_a_target_file_keeps_its_runtimes_schema(tmp_path):
-    table = schema_3(shared_table())
+def proposed(table, **changes):
+    """The table with Codex's UserPromptSubmit relay line proposed onto a target file, `candidate`."""
     source = table.subscriber_files[table.reconciliation_file]
     home = table.homes['codex']
     index, binding = next((i, b) for i, b in enumerate(home.bindings) if b.event == 'UserPromptSubmit' and b.lines[0].kind == 'relay')
-    moved = replace(binding, next=(replace(binding.lines[0], subscriber_file='candidate'),))
+    moved = replace(binding, next=(replace(binding.lines[0], subscriber_file='candidate', **changes),))
     bindings = (*home.bindings[:index], moved, *home.bindings[index + 1:])
-    table = replace(table, homes={'codex': replace(home, bindings=bindings)},
-                    target_files={'candidate': TargetSubscriberFile('v0.5.0', source.subscribers)})
+    return replace(table, homes={'codex': replace(home, bindings=bindings)},
+                   target_files={'candidate': TargetSubscriberFile('v0.5.0', source.subscribers)})
+
+
+def test_a_target_file_keeps_its_runtimes_schema(tmp_path):
+    table = proposed(schema_3(shared_table()))
     rendered = render_next(table, tmp_path)
     address, = (name for name in rendered if name.startswith('v0.5.0-'))
     data = json.loads(rendered[address])
@@ -444,3 +450,45 @@ def test_line_shapes(tmp_path, home, event, matcher, fields, error):
     else:
         with pytest.raises(ValueError, match=error):
             load(path)
+
+
+def test_render_writes_the_composition_its_settings_follow(tmp_path):
+    rendered = render_live(load(TABLE), tmp_path)
+    homes = decode(rendered[COMPOSITION]).homes
+    assert list(homes) == ['claude', 'claude-work', 'codex', 'codex-work', 'agy']
+    for home in homes.values():
+        assert json.loads(rendered[home.settings])[settings_member(home.harness)] == hooks_table(home)
+    # A proposed cutover's review directory holds settings and subscriber files only.
+    assert COMPOSITION not in render_next(load(TABLE), tmp_path)
+
+
+def test_a_proposed_cutover_wires_what_its_review_settings_hold(tmp_path):
+    table = proposed(schema_3(shared_table()), timeout=601)
+    rendered = render_next(table, tmp_path)
+    address, = (name for name in rendered if name.startswith('v0.5.0-'))
+
+    def relayed(wiring):
+        return [(line.timeout, line.relay.address, line.relay.configDigest)
+                for binding in wiring.homes['codex'].bindings if binding.event == 'UserPromptSubmit'
+                for line in binding.lines if line.relay is not None]
+
+    target = composition(next_table(table, tmp_path), tmp_path)
+    assert json.loads(rendered[CODEX])['hooks'] == hooks_table(target.homes['codex'])
+    assert (601, address, sha256(rendered[address]).hexdigest()) in relayed(target)
+    # The table's own composition is still the live one.
+    assert 601 not in [timeout for timeout, _, _ in relayed(composition(table, tmp_path))]
+
+
+def test_check_refuses_a_stale_composition_file(qualified_checkout):
+    path = qualified_checkout[0] / COMPOSITION
+    wiring = json.loads(path.read_bytes())
+    wiring['homes']['agy']['bindings'][0]['lines'][0]['policies'].append('another-policy')
+    path.write_text(json.dumps(wiring))
+    result = _check(qualified_checkout)
+    assert result.returncode == 1
+    assert f'{COMPOSITION}: hook-drift: differs from the route table' in result.stderr
+
+    path.unlink()
+    result = _check(qualified_checkout)
+    assert result.returncode == 1
+    assert f'{COMPOSITION}: settings-read' in result.stderr

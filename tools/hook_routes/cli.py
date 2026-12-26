@@ -11,14 +11,14 @@ import tempfile
 
 from home_links.manifest import ManifestError, load as load_links
 
-from . import equivalence, operator
+from . import equivalence, manifests, operator
 from .build_entry import build_entry, read_json
 from .deploy import deploy, live_files, reconcile_base, review_files
 from .preflight import installed_versions, run as preflight
 from .qualification import qualification_findings
 from .records import RECORDS, write_entry
 from .references import changed_codex_entries, donor_references
-from .render import check_live, render_candidate, render_live, render_next
+from .render import candidate_table, check_live, next_table, render_candidate, render_live, render_next
 from .rules import checkout_path_findings, route_status, validate
 from .table import EXTENSION_WRAPPERS, HQ, load, load_candidate
 from .verify import verify_live
@@ -26,7 +26,7 @@ from .verify import verify_live
 __all__ = ["main"]
 
 # Commands whose output depends on the launch path @HQ@ expands to.
-_RENDERING = {"render", "check", "validate", "verify-live", "deploy", "preflight"}
+_RENDERING = {"render", "check", "validate", "verify-live", "deploy", "preflight", "manifests"}
 
 
 def _owner_evidence(text):
@@ -92,6 +92,23 @@ def _build_entry(args, table):
     harness = table.homes[args.home].harness
     write_entry(table.root / RECORDS, harness, {"task": args.task, "tools": args.tools}, entry)
     print(f"{RECORDS}/{harness}.build.json\t{entry['relayCommit']}\t{entry['configDigest']}")
+    return 0
+
+
+def _manifests(args, table):
+    home = Path.home()
+    if args.next:
+        table = next_table(table, home)
+    elif args.candidate is not None:
+        table = candidate_table(table, args.candidate, home)
+    else:
+        findings = validate(table, home=home)
+        if findings:
+            return _report(findings)
+    for line in manifests.build(table, home, name=args.home, events=args.event, baseline=args.baseline,
+                                tools=args.tools.absolute(), relay=args.relay.absolute(), version=args.version,
+                                out=args.out.absolute()):
+        print(line)
     return 0
 
 
@@ -169,6 +186,19 @@ def main(argv):
                        help="JSON: per EVENT:ROLE, policyEquivalence lines and any latencyRuling quoted from the user")
     build.add_argument("--tools", required=True, metavar="SHA", help="the relay commit the runner and judge ran from")
     build.add_argument("--task", required=True, metavar="ID", help="the hq task that measured it")
+    bundle = commands.add_parser("manifests", help="write the manifests relay's latency runner times for a home's routes")
+    bundle.add_argument("--home", required=True, metavar="NAME", help="the table's home whose routes are measured")
+    bundle.add_argument("--event", required=True, nargs="+", metavar="EVENT", help="the route keys relay is given")
+    bundle.add_argument("--baseline", required=True, metavar="COMMIT",
+                        help="the operator commit whose recorded composition is the baseline")
+    proposed = bundle.add_mutually_exclusive_group()
+    proposed.add_argument("--next", action="store_true", help="measure the table's proposed cutover, not its live lines")
+    proposed.add_argument("--candidate", type=Path, metavar="FILE", help="measure a candidate slice, not the live lines")
+    bundle.add_argument("--tools", required=True, type=Path, metavar="RELAY",
+                        help="a relay checkout holding the qualification tools")
+    bundle.add_argument("--relay", required=True, type=Path, metavar="CHECKOUT", help="a checkout of the candidate's relay")
+    bundle.add_argument("--version", required=True, metavar="V", help="the harness version the measurement records")
+    bundle.add_argument("--out", required=True, type=Path, metavar="DIR", help="the bundle directory, which must not exist")
     status = commands.add_parser("status", help="show route states, donor references or changed Codex trust keys")
     modes = status.add_mutually_exclusive_group()
     modes.add_argument("--donor", metavar="PATH")
@@ -236,6 +266,8 @@ def main(argv):
                                      next_dir=args.next))
         if args.command == "build-entry":
             return _build_entry(args, table)
+        if args.command == "manifests":
+            return _manifests(args, table)
         if args.command == "status":
             return _status(args, table)
         return _render(args, table)

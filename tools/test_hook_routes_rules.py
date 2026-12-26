@@ -399,6 +399,16 @@ def test_render_candidate_accepts_unqualified_slice(table, tmp_path):
     assert any(b'"argv": [' in data and b'"new-guard"' in data for data in rendered.values())
     assert "subscribers.json" in json.loads(rendered[table.homes["codex"].path])["hooks"]["Stop"][0]["hooks"][0]["command"]
 
+    # The slice's table wires what its review settings hold, and records the subscriber the new line selects.
+    from hook_routes.composition import Subscriber, hooks_table
+    from hook_routes.render import candidate_table, composition
+
+    wiring = composition(candidate_table(table, candidate, home), home).homes["codex"]
+    assert json.loads(rendered[table.homes["codex"].path])["hooks"] == hooks_table(wiring)
+    relay = wiring.bindings[0].lines[0].relay
+    assert relay.subscribers == (Subscriber("guard", "guard", "guard"),)
+    assert rendered[relay.address] and composition(table, home).homes["codex"].bindings[0].lines[0].relay is None
+
 
 def test_candidate_cli_writes_manifest_of_review_files(tmp_path):
     table = shared_table()

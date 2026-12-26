@@ -2,8 +2,8 @@
 
 Type: operations guide; document types 1. This covers the live hook compositions in the
 maintainer's route table, how each rolls back, and the tools that qualify a candidate
-before a cutover: donor policy equivalence and the quiet-host and addressed Stop
-candidate generators. The route table, its checks and the cutover mechanics are in
+before a cutover: the route from a change to its measured build entry, donor policy
+equivalence and the quiet-host and addressed Stop candidate generators. The route table, its checks and the cutover mechanics are in
 [hook routes](hook-routes.md); runtime installation is in the
 [relay runbook](runbooks/relay-runtime.md); the holds the quiet-host candidate serves are
 in [quiet-host holds](quiet-host.md).
@@ -208,6 +208,42 @@ personal home's two bindings with `matcher = "AskUserQuestion"`. Claude Code the
 own question prompt; no native hook replaces them. The same edit clears the `qualification`
 drift that a Claude Code upgrade causes.
 
+## Measuring a change
+
+A relay route is admitted only with a build entry for its composition
+([qualification](hook-routes.md#qualification-and-host-checks)). The route from a change to
+that entry is the same for a proposed change and for one that is already live:
+
+1. Write the change as a slice or as the table's `next` lines
+   ([proposed cutovers](hook-routes.md#proposed-cutovers)), using a fresh runtime name and
+   subscriber file. The runtime and subscriber file the change replaces stay installed until
+   the measurement passes: the baseline is timed from the installed relay package and the
+   deployed subscriber file its commit names, and both the bundle writer and relay's wiring
+   check refuse when either is missing or changed.
+2. Choose the baseline, an operator commit whose `harnesses/composition.json` records what
+   the host ran before the change: the operator repository's head for a proposed change, the
+   commit before it for a change that is already committed as the live table.
+3. Build the bundle with `tools/hook-routes manifests --home NAME --event EVENT… --baseline
+   COMMIT [--next | --candidate SLICE] --tools RELAY --relay CHECKOUT --version V --out DIR`
+   ([composition and measurement manifests](hook-routes.md#composition-and-measurement-manifests)).
+   A change relay's manifest format cannot carry is refused here, in relay's words.
+4. From `RELAY`, check each set against the host with `node
+   scripts/hook-qualification/wiring.mjs --settings-root OPERATOR_REPOSITORY --snapshot
+   DIR/settings-snapshot.json DIR/<event>-set.json…`, then run the pilot: `node
+   scripts/hook-qualification/run.mjs --candidate CHECKOUT --baseline-manifest
+   DIR/<event>-set.json --workload DIR/<event>-workload.json --output OUT --pilot`. The pilot
+   runs every condition once against fixture programs; it starts no harness and changes no
+   installed file. The measured runs and `judge.mjs` follow relay's hook-qualification
+   runbook, which sets their host conditions.
+5. Gather the policy evidence: [`hook-routes equivalence`](#donor-policy-equivalence) for
+   Claude Code and Codex. agy has no command; its notices were replayed with
+   `agy-notice-replay.py`, attached to hq-c59809.
+6. Write the entry with `tools/hook-routes build-entry`, from the judge outputs and that
+   evidence.
+
+None of these steps activates anything. A cutover that makes the measured composition live
+keeps its own grant and rollback.
+
 ## Donor policy equivalence
 
 `tools/hook-routes equivalence --next DIR --out FILE [--candidate SLICE] [--owner-evidence
@@ -287,7 +323,7 @@ Admission-only checks use the pinned public budget API with a private environmen
 ## Inactive quiet-host candidate
 
 Work with a private snapshot of the operator tree, including its `render.toml`,
-route table, settings, hooks and subscriber templates. Use absolute paths, an
+route table, settings, hooks, subscriber templates and composition record. Use absolute paths, an
 empty destination outside the snapshot, and the home and stable launch path
 recorded in that snapshot. Keep all outputs private.
 

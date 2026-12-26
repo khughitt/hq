@@ -134,6 +134,7 @@ The accepted hosted omissions are these exact local integration checks:
 - tools/test_hook_routes_equivalence.py::test_real_replay_leaves_host_untouched, when a required owner command, lore donor source, or bwrap namespace is absent
 - tools/test_hook_routes_equivalence.py::test_schema_3_file_replays_a_notice_through_its_search_path (`[hq]`, `[system]`), when a required owner command or bwrap namespace is absent
 - tools/test_hook_routes_equivalence.py::test_real_halt_replay_passes_for_clean_and_halted_project, when `tasks` or a bwrap namespace is absent
+- tools/test_hook_routes_manifests.py::test_relay_admits_the_addressed_stop_guard_on_claude_code_only and tools/test_hook_routes_manifests.py::test_a_registry_only_route_is_inexpressible, when `HQ_TEST_RELAY_TOOLS` names no relay checkout
 
 These equivalence tests run real owners and donor scripts (with Ops donors served from
 the committed fixtures in `tools/fixtures/hook-equivalence/ops/`) inside a private PID
@@ -147,6 +148,11 @@ fixtures. The
 remaining equivalence tests call the pinned hosted relay for budget admission, then use
 fixture transport observations for command output and evidence checks. They require no
 namespace privileges.
+
+The two manifest tests give a route description to relay's own manifest validator, which lives
+in a relay checkout's `scripts/hook-qualification` and is not part of an installed relay
+package. Set `HQ_TEST_RELAY_TOOLS` to such a checkout to run them; the hosted job has none. The
+other manifest tests use a stand-in validator and run everywhere.
 
 Portable owner fixtures exercise link behavior without private checkouts. The local
 integration check uses the local project registry to copy real owner targets and
