@@ -75,7 +75,7 @@ The generated global Projects block is checked by lore.
   Installed plugin caches remain harness-managed. `local/` is the operator's own repository.
   Reusable cutovers follow [the cutover guide](docs/rename-cutover.md).
 - `tools/hook_routes/` renders an operator's route table (`local/harnesses/hook-routes.toml`)
-  into its hook settings and relay subscriber files.
+  into its hook settings, relay subscriber files and a record of both for measurement manifests.
 - `harnesses.toml`: the declared harnesses (`[harnesses.<name>]`).
 - `.githooks/`: hq's commit and push checks, `harness-state-refresh` (heals detached agy
   settings), and `.githooks/local/`, the operator repository's hooks.

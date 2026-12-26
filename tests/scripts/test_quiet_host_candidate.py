@@ -89,11 +89,14 @@ def test_missing_events(tmp_path):
     home = tmp_path / 'home'
     home.mkdir()
     operator.write_render(source, operator.Render(home, ROOT))
-    (source / 'hooks.json').write_bytes(render.render_live(table.load(source / TABLE), home)['hooks.json'])
+    for name, data in render.render_live(table.load(source / TABLE), home).items():
+        (source / name).write_bytes(data)
     out = tmp_path / 'out'
     result = generate(source, out)
     assert result.returncode == 0, result.stderr
     assert len(json.loads((out / 'candidate/hooks.json').read_text())['hooks']) == 6
+    # The candidate is what `render candidate` writes, which records no composition.
+    assert sorted(path.name for path in (out / 'candidate').iterdir()) == ['hooks.json', 'manifest.json']
 
 
 @pytest.mark.parametrize('problem', ['wrong-home', 'duplicate', 'drift', 'escape', 'occupied', 'link', 'inside'])

@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
 
 from hook_routes import operator, render, rules, table  # noqa: E402
+from hook_routes.composition import COMPOSITION  # noqa: E402
 
 TABLE = 'harnesses/hook-routes.toml'
 GUARD = '~/.local/bin/quiet-host-guard'
@@ -73,6 +74,13 @@ def _write(root, name, data):
         stream.write(data)
 
 
+def _review_files(source, home):
+    """A table's live render as a candidate render holds it: without the composition record."""
+    files = render.render_live(source, home)
+    del files[COMPOSITION]
+    return files
+
+
 def _generate(donor, out, launch, home):
     if not all(p.is_absolute() for p in (donor, out, launch, home)):
         raise ValueError('use absolute paths')
@@ -110,7 +118,7 @@ def _generate(donor, out, launch, home):
         if set(rules.checkout_path_findings(variant, home=home)) - inherited:
             raise ValueError('new checkout path')
     files = render.render_candidate(inputs, out / 'moves.toml', home)
-    if files != render.render_live(final, home) or files.keys() != live.keys():
+    if files != _review_files(final, home) or files.keys() != _review_files(source, home).keys():
         raise ValueError('promotion changed the candidate')
     for name, data in files.items():
         _write(out / 'candidate', name, data)

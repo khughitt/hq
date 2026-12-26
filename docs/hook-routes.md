@@ -2,7 +2,8 @@
 
 Type: guide, data model; document types 1. The route table is currently unversioned;
 the subscriber files it renders use relay's schema 2 or 3 (`subscriber_schema`). This
-covers the route table, its render and checks, proposed cutovers and qualification.
+covers the route table, its render and checks, proposed cutovers, the composition a render
+records, the measurement manifests built from it, and qualification.
 [Hook cutovers](hook-cutovers.md) holds the operator's live compositions and their
 rollback, [home links](home-links.md) the homes the rendered files serve, and the
 [relay runbook](runbooks/relay-runtime.md) runtime installation.
@@ -39,7 +40,8 @@ or the current home for `~/` paths in relay command lines. Native commands keep
 their literal paths, and subscriber argv uses the template's `@HOME@` placeholder.
 Rendering Claude Code settings replaces only the top-level `hooks` value and
 preserves the surrounding bytes. Codex and agy hooks and the subscriber template
-are whole-file renders.
+are whole-file renders, and so is `harnesses/composition.json`, the record of what the
+settings wire ([composition and measurement manifests](#composition-and-measurement-manifests)).
 
 A file renders in the schema its runtime reads: `{"schema": 2, "subscribers": …}`, or
 `{"schema": 3, "searchPath": …, "subscribers": …}` with `search_path` in it, placeholders
@@ -161,6 +163,75 @@ lines = [{ policies = ["claim-guard"], command = "claim-stop" }]
 
 The candidate render checks the route structure and writes `manifest.json` with
 `kind = "candidate"` and each output file's full SHA-256.
+
+## Composition and measurement manifests
+
+`render` writes `harnesses/composition.json` beside the settings it renders: schema 1, and for
+each home its harness, settings path and bindings. Each line records its policies, command and
+timeout. A relay line also records its runtime, relay commit, event argument, the digest and
+address of its subscriber file, its outer budget and the subscribers that line selects, in file
+order, each with its name, policy, role, purpose and tools. The settings hook tables are built
+from the same value, so the two cannot disagree, and `check` compares the file byte for byte
+like the other outputs. Every operator commit therefore records what it wired, and a later
+reader needs neither that commit's table syntax nor relay's selector rules. The review
+directories of `render next` and `render candidate` do not hold the file, and pi's extension,
+which is no home, is not described.
+
+`tools/hook-routes manifests --home NAME --event EVENT… --baseline COMMIT [--next | --candidate
+FILE] --tools RELAY --relay CHECKOUT --version V --out DIR` writes the bundle relay's latency
+runner times for those route keys of one home. The baseline is the composition recorded at
+`COMMIT` of the operator repository. The candidate is the live table, its proposed cutover
+(`--next`) or a slice (`--candidate`), so the same command serves a change before it is
+activated and one that is already live. `RELAY` is a relay checkout that holds
+`scripts/hook-qualification`, `CHECKOUT` a checkout of the candidate's relay commit, `V` the
+harness version the measurement records, and `DIR` must not exist. The command prints one
+`sha256  file` line for each `<event>-set.json` and `<event>-workload.json` it writes, then a
+`#` line for each route timed at the wider outer budget described below. The
+directory also holds relay's prepared fixture, `settings-snapshot.json` (the baseline's settings
+file) and a copy of each installed relay the baseline runs, so it is used where it was written.
+[Hook cutovers](hook-cutovers.md#measuring-a-change) has the route from there to a build entry.
+
+A baseline commit is refused when it has no composition file, or when the hook table of its
+settings file is not the one its composition gives: the manifests would describe something that
+never ran. The first usable baseline is the first operator commit that carries the file.
+
+A manifest is described from the two compositions alone, for each matcher value of the event:
+
+- A policy both sides run natively is a retained branch, named by the policies of its line. A
+  policy only the candidate runs natively is a candidate branch.
+- A native line is one command on both sides. A candidate that splits a retained line, joins
+  two, or adds new work to one is refused: its manifest would time another number of commands.
+- A policy that moves from a native line into relay is one migrating branch for each candidate
+  subscriber with that policy.
+- A baseline subscriber pairs with the candidate's subscriber of the same name, or else of the
+  same policy and role.
+- A candidate subscriber with no counterpart is a declared notice or observer. A new guard
+  whose `purpose` is `addressed-delivery` is the manifest's candidate-only addition. Any other
+  new guard, and work the baseline runs and the candidate does not, is refused.
+- relay's built-in policies start no subscriber and are left out.
+- Matcher values whose lines are the same before and after share a manifest. Any other value
+  gets its own, which names it as `case`. A value the candidate does not relay has none.
+- Where the baseline relays only some values, the manifests list them, and an unrelayed group
+  gets one manifest for each of its values: a manifest that names no value is read as relayed.
+  A baseline that relays a named value and not the invocations no matcher names is refused,
+  since nothing in a manifest can say so.
+
+What a manifest may say is relay's decision. Each description goes to relay's own manifest
+validator before anything is written, and the writer then runs every check relay's runner makes
+of a manifest and its fixture configurations; a refusal is reported in relay's words, and hq
+keeps none of those rules. The writer also refuses when the subscriber file the baseline runs
+no longer has the recorded digest, when a relay selects other subscribers from a file than the
+composition recorded, and when the candidate's file is not schema 3. The workload is relay's
+own, copied unchanged; only a route whose fixture subscribers the candidate does not admit
+within the workload's outer budget gets a copy with a 30000 ms budget, every bound unchanged,
+and the command prints a `#` line that names the route. relay's runbook names that budget for
+six-subscriber Claude Code SessionStart routes only. hq keeps no copy of that route rule: it
+asks the candidate relay's own budget check, so any route that check refuses at the workload's
+budget is timed at the wider one, and the printed line is where that shows.
+
+relay's `wiring.mjs` checks a set against the baseline's installed relay and subscriber file.
+It stops at a manifest whose baseline relays nothing, so a set that holds one, such as an event
+the deployment relays for some matcher values only, is timed without that check.
 
 ## Status
 

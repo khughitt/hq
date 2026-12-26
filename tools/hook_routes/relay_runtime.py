@@ -5,18 +5,19 @@ from pathlib import Path
 import pwd
 import subprocess
 
-__all__ = ["call", "package_for", "standalone_package", "budget_payload"]
+__all__ = ["NODE", "call", "package_for", "standalone_package", "budget_payload"]
 
 
-_NODE = Path("/usr/bin/node")
+# The node every relay hook line and relay tool runs under.
+NODE = Path("/usr/bin/node")
 
 
 def package_for(table, version, home):
     runtime = table.runtimes[version]
     command, filename = runtime.argv(home)
     executable = Path(command)
-    if not executable.is_absolute() or executable.resolve() != _NODE.resolve():
-        raise ValueError(f"relay hook executable {command} must resolve to {_NODE}")
+    if not executable.is_absolute() or executable.resolve() != NODE.resolve():
+        raise ValueError(f"relay hook executable {command} must resolve to {NODE}")
     return _package(Path(filename), version, runtime.commit)
 
 
@@ -73,7 +74,7 @@ def call(runtime: Path, op: str, payload: dict, *, timeout_s: float = 10) -> dic
     env |= {key: os.environ[key] for key in _STATE_ENV if key in os.environ}
     try:
         result = subprocess.run(
-            [_NODE, Path(__file__).with_name("relay_call.mjs"), runtime, op],
+            [NODE, Path(__file__).with_name("relay_call.mjs"), runtime, op],
             input=json.dumps(payload), capture_output=True, text=True, timeout=timeout_s, env=env,
         )
     except subprocess.TimeoutExpired as error:
