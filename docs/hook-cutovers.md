@@ -106,8 +106,9 @@ prepared edit and its rehearsal. The user's activation grant covers the fallback
 Relay runs agy's profile and capture notices and its claim guard (hq-c59809). Until then two
 hq bridge commands, `agy-hook SessionStart` and `agy-hook Stop`, ran them. `agy-v0.16.0` holds
 those three subscribers beside familiar, and the native `harness-state-refresh` line comes
-first at SessionStart and at Stop. The policies cite relay's agy record, whose build entry
-covers these exact bytes, so a change to the file or its runtime needs a new measurement.
+first at SessionStart and at Stop. The policies cite `agy.json`, and the build
+entry in `agy.build.json` covers these exact bytes, so a change to the file or its runtime
+needs a new measurement.
 
 Two conditions make the cutover safe on each host that shares the tree:
 
@@ -164,8 +165,8 @@ relay-2a834e), and Codex registry rows wait for `relay reap`. `familiar` keeps i
 `harnesses = ["claude-code", "codex"]` selector in these files because relay validates
 its Stop `privateFields` against the harnesses it selects. The SessionStart notice
 policies (`claude-sessionstart`, `claude-profile`, `capture-notice`) are `relay` states
-citing `codex.json` from relay v0.14.0 (`c78a6451bf8f559a466dbed8934e5c244491edb1`),
-which carries both v0.13.0 Codex build entries (relay `166347d9`, personal `334812c5...`
+citing `codex.json` from relay v0.14.0 (`c78a6451bf8f559a466dbed8934e5c244491edb1`).
+`codex.build.json` holds both v0.13.0 Codex build entries (relay `166347d9`, personal `334812c5...`
 and work `8f762e62...`, linux; activation `hq-2e7bf4:codex-activation`). Policy equivalence passed for
 the capture, halt, index, profile and stale notices at Codex 0.168.0 and 0.177.4,
 interactive and non-interactive (capture, index, profile and stale on hq-2e7bf4; halt

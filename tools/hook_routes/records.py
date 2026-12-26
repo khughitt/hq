@@ -40,6 +40,8 @@ def copied_record(directory: Path, harness: str) -> dict:
     record = _read(directory, f"{harness}.json")
     if not isinstance(record.get("build"), list):
         raise ValueError(f"{harness}.json: expected relay's record, with a build list")
+    for index, entry in enumerate(record["build"]):
+        _check_key(entry, f"{harness}.json: build[{index}]")
     return record
 
 
@@ -51,9 +53,15 @@ def _check_source(source, where):
                          f"with full commits, not {source!r}")
 
 
-def _check_entry(entry, where):
-    if not isinstance(entry, dict) or any(key not in entry for key in _KEY):
+def _check_key(entry, where):
+    # relay's release entries have a null configDigest: they name no composition.
+    if not (isinstance(entry, dict) and entry.keys() >= set(_KEY)
+            and all(isinstance(entry[key], str) or key == "configDigest" and entry[key] is None for key in _KEY)):
         raise ValueError(f"{where}: a build entry needs {', '.join(_KEY)}")
+
+
+def _check_entry(entry, where):
+    _check_key(entry, where)
     if entry["configDigest"] is None:
         raise ValueError(f"{where}: the entry names no composition; relay keeps those")
 

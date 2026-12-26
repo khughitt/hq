@@ -87,6 +87,7 @@ def test_missing_build_file_is_an_error(tmp_path):
     (lambda doc: doc["entries"][0].update(source={"task": "hq-123abc"}), "source"),
     (lambda doc: doc["entries"][0]["entry"].update(configDigest=None), "names no composition"),
     (lambda doc: doc["entries"][0]["entry"].pop("platform"), "platform"),
+    (lambda doc: doc["entries"][0]["entry"].update(platform=["linux"]), "platform"),
 ])
 def test_a_malformed_build_file_is_refused(tmp_path, change, message):
     directory = records(tmp_path, own=[entry()])
@@ -99,7 +100,10 @@ def test_a_malformed_build_file_is_refused(tmp_path, change, message):
     assert "agy.build.json" in str(refused.value)
 
 
-@pytest.mark.parametrize("text, message", [("[]", "expected a JSON object"), ("{", "agy.json"), ('{"schema": 1}', "build list")])
+@pytest.mark.parametrize("text, message", [
+    ("[]", "expected a JSON object"), ("{", "agy.json"), ('{"schema": 1}', "build list"),
+    ('{"build": [{"relayCommit": "a", "platform": "linux"}]}', r"agy\.json: build\[0\].*configDigest"),
+    ('{"build": ["x"]}', r"agy\.json: build\[0\]")])
 def test_a_malformed_copied_record_is_refused(tmp_path, text, message):
     directory = records(tmp_path, own=[entry()])
     (directory / "agy.json").write_text(text)
@@ -173,13 +177,14 @@ def test_write_entry_refuses_what_the_composed_record_would(tmp_path, held):
 
 # --- hook-routes build-entry -------------------------------------------------------------------
 
-def judged(path, commit, *, event="SessionStart", case=None, outer=30000, passed=True, complete=True, evidence=None, harness="claude-code"):
+def judged(path, commit, *, event="SessionStart", case=None, outer=30000, passed=True, complete=True, evidence=None,
+           failures=("a v22.23.2: warm p95 delta 174.7 > 100 ms",), harness="claude-code"):
     """One output of relay's judge.mjs: a route's verdict, and an evidence line per runtime."""
     label = f"{harness} {event}" + (f" {case}" if case else "")
     lines = [f"host=a outerMs={outer} runtime={node} {label} commit={commit} baseline=native-only warm p95 delta 174.7 ms"
              for node in ("v22.23.2", "v26.5.0")]
     path.write_text(json.dumps({"passed": passed, "complete": complete, "rows": [],
-                                "failures": [] if passed else ["a v22.23.2: warm p95 delta 174.7 > 100 ms"],
+                                "failures": [] if passed else list(failures),
                                 "evidence": lines if evidence is None else evidence}))
     return path
 
@@ -276,14 +281,19 @@ def test_build_entry_names_the_largest_outer_budget_measured(measured, tmp_path)
     assert {route["outerMs"] for route in made["routes"]} == {30000}
 
 
-def test_build_entry_refuses_a_home_with_two_files_on_the_commit(measured, tmp_path):
-    table, _, commit, _, evidence = measured
+def test_build_entry_takes_the_file_the_measured_events_run(measured, tmp_path):
+    # A `next` on one binding leaves the others on their live file, often on the same relay commit.
+    table, _, commit, digest, evidence = measured
     claude, held = table.homes["claude"], table.subscriber_files["file"]
-    line = replace(claude.bindings[0].lines[0], policies=("profile",), subscriber_file="other")
-    table = replace(table, homes={"claude": replace(claude, bindings=(*claude.bindings, Binding("Stop", None, (line,))))},
+    line = replace(claude.bindings[0].lines[0], relay_event="PostModelSwitch", subscriber_file="other", policies=("relay-hooks",),
+                   relay_kind=None)
+    table = replace(table, homes={"claude": replace(claude, bindings=(*claude.bindings, Binding("PostModelSwitch", None, (line,))))},
                     subscriber_files={"file": held, "other": replace(held, subscribers=held.subscribers[:1])})
-    with pytest.raises(ValueError, match="more than one subscriber file: file, other"):
-        build_entry(table, "claude", commit, [judged(tmp_path / "judge.json", commit)], evidence, home=tmp_path)
+    start = judged(tmp_path / "start.json", commit)
+    assert build_entry(table, "claude", commit, [start], evidence, home=tmp_path)["configDigest"] == digest
+    judges = [start, judged(tmp_path / "switch.json", commit, event="PostModelSwitch")]
+    with pytest.raises(ValueError, match="PostModelSwitch, SessionStart run more than one subscriber file: file, other"):
+        build_entry(table, "claude", commit, judges, evidence, home=tmp_path)
 
 
 def test_build_entry_refuses_a_judge_file_that_is_not_an_object(measured, tmp_path):
@@ -310,6 +320,11 @@ def test_build_entry_refuses_two_relay_lines_on_one_event(measured, tmp_path):
         build_entry(twice, "claude", commit, [judged(tmp_path / "judge.json", commit)], evidence, home=tmp_path)
 
 
+def rule(evidence, **cases):
+    for row in evidence.values():
+        row["latencyRuling"] = cases
+
+
 def test_build_entry_refuses_a_missed_bound_without_a_ruling(measured, tmp_path):
     table, _, commit, _, evidence = measured
     table = matching(table, "startup|clear")
@@ -318,25 +333,100 @@ def test_build_entry_refuses_a_missed_bound_without_a_ruling(measured, tmp_path)
 
     def build():
         return build_entry(table, "claude", commit, judges, evidence, home=tmp_path)
-    with pytest.raises(ValueError, match=r"clear\.json.*SessionStart:notice, SessionStart:observer.*174\.7 > 100"):
+    with pytest.raises(ValueError, match=r"clear\.json.*SessionStart:notice clear, SessionStart:observer clear.*174\.7 > 100"):
         build()
-    evidence["SessionStart:notice"]["latencyRuling"] = "accept the delay"
-    with pytest.raises(ValueError, match=r"SessionStart:observer") as refused:
+    evidence["SessionStart:notice"]["latencyRuling"] = {"clear": "accept the delay"}
+    with pytest.raises(ValueError, match=r"SessionStart:observer clear") as refused:
         build()
     assert "SessionStart:notice" not in str(refused.value)
-    evidence["SessionStart:observer"]["latencyRuling"] = "accept the delay"
+    rule(evidence, clear="accept the delay")
     for route in build()["routes"]:
         assert route["cases"] == ["startup", "clear"] and route["latency"]["status"] == "passed"
         text = "\n".join(route["latency"]["evidence"])
-        assert "warm p95 delta 174.7 > 100 ms" in text and "accept the delay" in text
+        assert "warm p95 delta 174.7 > 100 ms" in text and "clear is recorded as passed on the user's ruling: accept the delay" in text
 
 
-def test_build_entry_refuses_a_ruling_on_an_incomplete_measurement(measured, tmp_path):
+def test_a_ruling_on_one_case_accepts_no_other(measured, tmp_path):
+    table, _, commit, _, evidence = measured
+    judges = [judged(tmp_path / "rest.json", commit, passed=False),
+              judged(tmp_path / "clear.json", commit, case="clear", passed=False)]
+
+    def build():
+        return build_entry(matching(table, "startup|resume|clear"), "claude", commit, judges, evidence, home=tmp_path)
+    rule(evidence, clear="accept the delay")
+    with pytest.raises(ValueError, match=r"rest\.json.*notice startup, SessionStart:notice resume, SessionStart:observer startup"):
+        build()
+    rule(evidence, clear="accept the delay", startup="this too")
+    with pytest.raises(ValueError, match=r"rest\.json.*notice resume, SessionStart:observer resume"):
+        build()
+    rule(evidence, clear="accept the delay", startup="this too", resume="this too")
+    assert build()["routes"][0]["cases"] == ["startup", "resume", "clear"]
+
+
+def test_build_entry_refuses_a_ruling_on_a_case_that_did_not_miss(measured, tmp_path):
+    table, _, commit, _, evidence = measured
+    judges = [judged(tmp_path / "startup.json", commit, case="startup"),
+              judged(tmp_path / "clear.json", commit, case="clear", passed=False)]
+    rule(evidence, clear="accept the delay", startup="this too")
+    with pytest.raises(ValueError, match="SessionStart:notice: a latencyRuling for startup, which missed no bound"):
+        build_entry(matching(table, "startup|clear"), "claude", commit, judges, evidence, home=tmp_path)
+
+
+# relay's judge.mjs, every bound it can miss, as it words them.
+MISSES = ("a v22.1.1: warm p95 delta 174.7 > 100 ms", "a v22.1.1: cold absolute max 1200.0 > 1000 ms",
+          "a v22.1.1: missing first command max 300.1 > 250 ms", "a v22.1.1: timeout with grandchild took 2600.0 > 1000 + 1500 ms",
+          "a v22.1.1: supervisor-alone combined p99 90.0 / max 120.5 exceeds 75 / 100 ms")
+
+
+def test_a_ruling_accepts_every_bound_relay_can_miss(measured, tmp_path):
+    table, _, commit, _, evidence = measured
+    rule(evidence, all="accept the delay")
+    judge = judged(tmp_path / "judge.json", commit, passed=False, failures=MISSES)
+    build_entry(table, "claude", commit, [judge], evidence, home=tmp_path)
+
+
+@pytest.mark.parametrize("changes", [
+    {"complete": False}, {"failures": ()},
+    {"failures": (MISSES[0], "a v22.1.1: warm candidate left surviving processes")},
+    {"failures": ("a candidate had uncommitted changes",)},
+    {"failures": ("a v22.1.1: contested/inconclusive (rerun on an idle host): warm p95 delta 174.7 > 100 ms at load1=9.00 (loadPerCore=0.50)",)},
+])
+def test_a_ruling_accepts_nothing_but_a_missed_bound(measured, tmp_path, changes):
+    table, _, commit, _, evidence = measured
+    rule(evidence, all="accept the delay")
+    judge = judged(tmp_path / "judge.json", commit, passed=False, **changes)
+    with pytest.raises(ValueError, match="judge.json: .*(incomplete|not a missed bound)"):
+        build_entry(table, "claude", commit, [judge], evidence, home=tmp_path)
+
+
+@pytest.mark.parametrize("ruling", [True, "accept the delay", {}, {"all": "  "}, {"all": True}, {"all": {"a": 1}}])
+def test_a_ruling_quotes_the_user_for_a_case(measured, tmp_path, ruling):
     table, _, commit, _, evidence = measured
     for row in evidence.values():
-        row["latencyRuling"] = "accept the delay"
-    judge = judged(tmp_path / "judge.json", commit, passed=False, complete=False)
-    with pytest.raises(ValueError, match="incomplete"):
+        row["latencyRuling"] = ruling
+    with pytest.raises(ValueError, match="SessionStart:notice: latencyRuling"):
+        build_entry(table, "claude", commit, [judged(tmp_path / "judge.json", commit, passed=False)], evidence, home=tmp_path)
+
+
+@pytest.mark.parametrize("field, value", [("evidence", None), ("failures", "slow"), ("passed", "yes"), ("complete", None),
+                                          ("evidence", [1]), ("rows", ...)])
+def test_a_judge_file_without_its_fields_is_named(measured, tmp_path, field, value):
+    table, _, commit, _, evidence = measured
+    path = judged(tmp_path / "judge.json", commit)
+    result = json.loads(path.read_text())
+    if value is ...:
+        result = {"schema": 1, "mode": "measure"}  # relay's RESULT.json, given by mistake
+    else:
+        result[field] = value
+    path.write_text(json.dumps(result))
+    with pytest.raises(ValueError, match="judge.json: not an output of relay's judge"):
+        build_entry(table, "claude", commit, [path], evidence, home=tmp_path)
+
+
+def test_build_entry_refuses_a_budget_above_the_bindings(measured, tmp_path):
+    table, _, commit, _, evidence = measured
+    judge = judged(tmp_path / "judge.json", commit, outer=900000)
+    with pytest.raises(ValueError, match="judge.json: measured at 900000 ms, above the binding's 600000"):
         build_entry(table, "claude", commit, [judge], evidence, home=tmp_path)
 
 
@@ -363,7 +453,7 @@ def test_build_entry_stops_on_a_release_check_that_has_not_passed(measured, tmp_
     (lambda e: e["SessionStart:notice"].update(policyEquivalence=[]), "SessionStart:notice"),
     (lambda e: e["SessionStart:notice"].update(ruling="ok"), "ruling"),
     (lambda e: e.update({"SessionStart:notice": ["replayed"]}), "SessionStart:notice: expected a JSON object"),
-    (lambda e: e["SessionStart:notice"].update(latencyRuling="ok"), "SessionStart:notice.*nothing missed"),
+    (lambda e: e["SessionStart:notice"].update(latencyRuling={"all": "ok"}), "SessionStart:notice.*missed no bound"),
 ])
 def test_build_entry_refuses_evidence_that_does_not_fit_the_routes(measured, tmp_path, change, message):
     table, _, commit, _, evidence = measured
@@ -398,7 +488,7 @@ def test_build_entry_refuses_an_unknown_home_and_an_unused_commit(measured, tmp_
     with pytest.raises(ValueError, match="no home 'pi'"):
         build_entry(table, "pi", commit, judges, evidence, home=tmp_path)
     with pytest.raises(ValueError, match=f"no relay line.*{OTHER}"):
-        build_entry(table, "claude", OTHER, judges, evidence, home=tmp_path)
+        build_entry(table, "claude", OTHER, [judged(tmp_path / "judge.json", OTHER)], evidence, home=tmp_path)
 
 
 def test_build_entry_leaves_the_schema_to_relay(measured, tmp_path):

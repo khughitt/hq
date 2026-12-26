@@ -227,8 +227,9 @@ admit the installed version.
 
 - `tools/hook-routes build-entry --home NAME --relay-commit SHA --judge FILE… --evidence FILE
   --tools SHA --task ID` writes the build entry of a composition hq measured into
-  `<harness>.build.json`. The composition is the subscriber file the home runs on that relay
-  commit, in its proposed cutover where the binding has a `next`. `--judge` takes the outputs of
+  `<harness>.build.json`. The composition is the subscriber file the home runs for the
+  measured events on that relay commit, in its proposed cutover where a binding has a `next`.
+  Events on different files need an entry each. `--judge` takes the outputs of
   relay's `judge.mjs`, one per event and case. They name the event, case and relay commit but not
   the composition, so make sure they timed the one the table names. An output that names no case
   counts for every value of the binding's matcher that no other output names, such as `startup` and
@@ -237,15 +238,17 @@ admit the installed version.
   `--evidence` is JSON with one row per measured route:
 
   ```json
-  {"SessionStart:notice": {"policyEquivalence": ["…"], "latencyRuling": "…"}}
+  {"SessionStart:notice": {"policyEquivalence": ["…"], "latencyRuling": {"clear": "…"}}}
   ```
 
   `policyEquivalence` holds the evidence lines and is left out for a `registry` route.
-  `latencyRuling` quotes the user's acceptance of a missed bound: without one, a judge output that
-  did not pass is refused, and an incomplete one is refused either way. Failure and cleanup come
-  from relay's release entry for the commit; the command stops when the copied record has none, or
-  when it did not pass. Relay's parser checks the entry before it is written. Repeating the command changes nothing. A
-  different result for the same composition is refused until the held entry is removed.
+  `latencyRuling` quotes, for each case that missed a bound, the user's acceptance of it. A missed
+  case without one is refused, and so is a ruling for a case that missed nothing. An incomplete,
+  inconclusive or unsound measurement, and one timed above the binding's budget, is refused either
+  way. Failure and cleanup come from relay's release entry for the commit; the command stops when
+  the copied record has none, or when it did not pass. Relay's parser checks the entry before it
+  is written. Repeating the command changes nothing. A different result for the same composition is
+  refused until the held entry is removed.
 - `tools/hook-routes deploy live` installs the subscriber files used by live
   bindings and reconciliation. For a file that names a runtime, render and
   deploy use the same version and expanded-byte digest in its address.
