@@ -12,9 +12,11 @@ import tempfile
 from home_links.manifest import ManifestError, load as load_links
 
 from . import equivalence, operator
+from .build_entry import build_entry, read_json
 from .deploy import deploy, live_files, reconcile_base, review_files
 from .preflight import installed_versions, run as preflight
 from .qualification import qualification_findings
+from .records import RECORDS, write_entry
 from .references import changed_codex_entries, donor_references
 from .render import check_live, render_candidate, render_live, render_next
 from .rules import checkout_path_findings, route_status, validate
@@ -85,6 +87,14 @@ def _render(args, table):
     return 0
 
 
+def _build_entry(args, table):
+    entry = build_entry(table, args.home, args.relay_commit, args.judge, read_json(args.evidence), home=Path.home())
+    harness = table.homes[args.home].harness
+    write_entry(table.root / RECORDS, harness, {"task": args.task, "tools": args.tools}, entry)
+    print(f"{RECORDS}/{harness}.build.json\t{entry['relayCommit']}\t{entry['configDigest']}")
+    return 0
+
+
 def _home_links(table):
     """Map each settings output and extension wrapper to the home link the links manifest serves it through."""
     checkout = table.root.parent
@@ -151,6 +161,14 @@ def main(argv):
     replay.add_argument("--candidate", type=Path, help="the slice the review directory was rendered from")
     replay.add_argument("--owner-evidence", type=_owner_evidence, action="append", default=[], metavar="policy=TASK:ATTACHMENT",
                         help="the record of a policy its own project replays, for one the fixture cases do not cover")
+    build = commands.add_parser("build-entry", help="record the build entry of a composition hq measured")
+    build.add_argument("--home", required=True, metavar="NAME", help="the table's home that runs the composition")
+    build.add_argument("--relay-commit", required=True, metavar="SHA", help="the relay commit measured")
+    build.add_argument("--judge", required=True, type=Path, nargs="+", metavar="FILE", help="outputs of relay's judge.mjs")
+    build.add_argument("--evidence", required=True, type=Path, metavar="FILE",
+                       help="JSON: per EVENT:ROLE, policyEquivalence lines and any latencyRuling quoted from the user")
+    build.add_argument("--tools", required=True, metavar="SHA", help="the relay commit the runner and judge ran from")
+    build.add_argument("--task", required=True, metavar="ID", help="the hq task that measured it")
     status = commands.add_parser("status", help="show route states, donor references or changed Codex trust keys")
     modes = status.add_mutually_exclusive_group()
     modes.add_argument("--donor", metavar="PATH")
@@ -216,6 +234,8 @@ def main(argv):
                     return _report(drift)
             return _report(preflight(table, home=home, path_env=os.environ.get("PATH", os.defpath),
                                      next_dir=args.next))
+        if args.command == "build-entry":
+            return _build_entry(args, table)
         if args.command == "status":
             return _status(args, table)
         return _render(args, table)

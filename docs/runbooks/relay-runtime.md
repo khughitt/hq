@@ -150,9 +150,10 @@ check that no registry row carries a daemon's pid.
 
 Three things are easy to confuse:
 
-- **Recorded qualification** is the evidence. The schema-2 records in
-  `local/harnesses/qualification/` hold build entries for one relay commit, subscriber
-  digest and platform, and contract blocks for one harness version and session mode. The
+- **Recorded qualification** is the evidence. In `local/harnesses/qualification/`, hq's
+  `<harness>.build.json` holds build entries for one relay commit, subscriber digest and
+  platform, and the record copied from relay holds contract blocks for one harness version
+  and session mode. The
   shared observations file beside each record and the host's own contract store add to it.
   Some Claude Code and Codex routes have such records.
 - **Admission** is the standalone relay's answer on whether that evidence admits each route

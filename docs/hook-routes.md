@@ -178,10 +178,25 @@ The candidate render checks the route structure and writes `manifest.json` with
 
 ## Qualification and host checks
 
-For each `relay` state and target, `check` reads the record the state names in
-`local/harnesses/qualification/`: one schema-2 HookQualification record per harness, whose
-build entries are keyed by relay commit, subscriber digest and platform and whose contract
-blocks are keyed by harness version and session mode. It calls the binding's installed relay
+Two files per harness in `local/harnesses/qualification/` hold the committed evidence:
+
+- `<harness>.json` is copied unchanged from relay's main branch. It holds contract blocks, keyed
+  by harness version and session mode, and relay's release entries: failure and cleanup for a
+  relay commit, naming no composition (`configDigest` null).
+- `<harness>.build.json` is hq's: `{"schema": 1, "harness": …, "entries": [{"source": …, "entry":
+  …}]}`. Each `entry` is a build entry in relay's schema, keyed by relay commit, subscriber digest
+  and platform. Its `source` is `{"relay": <commit>}` for an entry copied from relay's record, or
+  `{"task": <id>, "tools": <commit>}` for one hq measured, naming the relay commit its runner and
+  judge ran from.
+
+`tools/hook_routes/records.py` joins them into the one schema-2 HookQualification record relay
+reads: relay's file, with the build entries of both. A release entry is left out, since it matches no
+installation. An entry both files hold is used once when equal. When two entries for one relay
+commit, digest and platform differ, or the build file is missing, every route on that harness is
+refused with the reason.
+
+For each `relay` state and target, `check` composes the record of the harness, which the state names
+as `<harness>.json`. It calls the binding's installed relay
 package and checks that the hook runs the helper's Node executable and the package's declared
 bin, version and locked commit. It checks the digest-addressed path
 and SHA-256 of the rendered subscriber bytes, and the binding's selector
@@ -210,6 +225,30 @@ cells does not move it. Host version
 probes run in `preflight` and in the default `status` report for qualified routes, which
 admit the installed version.
 
+- `tools/hook-routes build-entry --home NAME --relay-commit SHA --judge FILE… --evidence FILE
+  --tools SHA --task ID` writes the build entry of a composition hq measured into
+  `<harness>.build.json`. The composition is the subscriber file the home runs for the
+  measured events on that relay commit, in its proposed cutover where a binding has a `next`.
+  Events on different files need an entry each. `--judge` takes the outputs of
+  relay's `judge.mjs`, one per event and case. They name the event, case and relay commit but not
+  the composition, so make sure they timed the one the table names. An output that names no case
+  counts for every value of the binding's matcher that no other output names, such as `startup` and
+  `resume` beside a `clear` output. Under a binding that matches everything it counts for `all`,
+  or for `other` when another group on the event names a value: that value needs its own output.
+  `--evidence` is JSON with one row per measured route:
+
+  ```json
+  {"SessionStart:notice": {"policyEquivalence": ["…"], "latencyRuling": {"clear": "…"}}}
+  ```
+
+  `policyEquivalence` holds the evidence lines and is left out for a `registry` route.
+  `latencyRuling` quotes, for each case that missed a bound, the user's acceptance of it. A missed
+  case without one is refused, and so is a ruling for a case that missed nothing. An incomplete,
+  inconclusive or unsound measurement, and one timed above the binding's budget, is refused either
+  way. Failure and cleanup come from relay's release entry for the commit; the command stops when
+  the copied record has none, or when it did not pass. Relay's parser checks the entry before it
+  is written. Repeating the command changes nothing. A different result for the same composition is
+  refused until the held entry is removed.
 - `tools/hook-routes deploy live` installs the subscriber files used by live
   bindings and reconciliation. For a file that names a runtime, render and
   deploy use the same version and expanded-byte digest in its address.

@@ -17,6 +17,7 @@ PIN = json.loads((CHECKOUT / "relay/package.json").read_text())["dependencies"][
 # The file every live hook line but the donor-2 ones runs.
 SHARED = "shared-v0.5.0-retired-guard"
 RECORD = "claude-code.json"
+BUILD = "claude-code.build.json"
 CONTRACT_CHECKS = ("selection", "decode", "nativeReply", "liveDelivery", "retryFlag", "outerFailure")
 OBSERVED = "2026-12-01"
 
@@ -66,9 +67,20 @@ def contract_block(version, mode, commit, *, at=OBSERVED, drift=None):
     return {"version": version, "sessionMode": mode, "platform": sys.platform, "relayCommit": commit, "routes": routes}
 
 
-def rewrite_record(directory, change):
-    path = directory / RECORD
+def rewrite_record(directory, change, name=RECORD):
+    path = directory / name
     path.write_text(json.dumps(change(json.loads(path.read_text()))))
+
+
+def write_records(tmp_path, build, contract):
+    """hq's build file holding this entry, beside the record copied from relay with this contract."""
+    directory = tmp_path / "harnesses/qualification"
+    directory.mkdir(parents=True)
+    (directory / BUILD).write_text(json.dumps({"schema": 1, "harness": "claude-code", "entries": [
+        {"source": {"relay": build["relayCommit"]}, "entry": build}]}))
+    (directory / RECORD).write_text(json.dumps(
+        {"schema": 2, "harness": "claude-code", "build": [], "contract": contract}))
+    return directory
 
 
 def write_store(*blocks, at):
@@ -113,12 +125,8 @@ def qualified_table(tmp_path, runtime):
                          "failure": passed, "cleanup": passed, "policyEquivalence": passed,
                          "latency": {"status": "passed", "evidence": ["host=a outerMs=600000"]}}
                         for role in ("notice", "observer")]}
-    record = {"schema": 2, "harness": "claude-code", "build": [build],
-              "contract": [contract_block("1.2.3", mode, commit) for mode in ("interactive", "print")]}
-    record_dir = tmp_path / "harnesses/qualification"
-    record_dir.mkdir(parents=True)
-    (record_dir / RECORD).write_text(json.dumps(record))
-    return table, binding, record_dir
+    contract = [contract_block("1.2.3", mode, commit) for mode in ("interactive", "print")]
+    return table, binding, write_records(tmp_path, build, contract)
 
 
 @pytest.fixture
@@ -204,15 +212,17 @@ def test_qualify_accepts_matching_record(tmp_path, runtime):
 
 
 def _build(field, value):
-    def change(record):
-        record["build"][0][field] = value
-        return record
+    def change(directory):
+        def rewrite(document):
+            document["entries"][0]["entry"][field] = value
+            return document
+        rewrite_record(directory, rewrite, BUILD)
     return change
 
 
-def _without_print(record):
-    record["contract"] = [block for block in record["contract"] if block["sessionMode"] != "print"]
-    return record
+def _without_print(directory):
+    rewrite_record(directory, lambda record: dict(
+        record, contract=[block for block in record["contract"] if block["sessionMode"] != "print"]))
 
 
 @pytest.mark.parametrize(("change", "expected"), [
@@ -225,7 +235,7 @@ def _without_print(record):
 def test_qualify_refuses_identity_mismatch(tmp_path, runtime, change, expected):
     from hook_routes.qualification import check_binding
     table, binding, directory = qualified_table(tmp_path, runtime)
-    rewrite_record(directory, change)
+    change(directory)
     findings = check_binding(table, binding, directory)
     assert findings and all(f.code == "qualification" for f in findings)
     assert expected in str(findings)
@@ -243,6 +253,25 @@ def test_qualify_needs_one_record_per_harness(tmp_path, runtime):
     table, binding, directory = qualified_table(tmp_path, runtime)
     table = replace(table, states={**table.states, "profile": RouteState("relay", records=(RECORD, "other.json"))})
     assert "one qualification record, not 2" in str(check_binding(table, binding, directory))
+
+
+def test_qualify_needs_the_harness_own_record(tmp_path, runtime):
+    from hook_routes.qualification import check_binding
+    table, binding, directory = qualified_table(tmp_path, runtime)
+    table = replace(table, states={**table.states, "profile": RouteState("relay", records=("codex.json",))})
+    assert f"cites {RECORD}, not codex.json" in str(check_binding(table, binding, directory))
+
+
+def test_a_release_entry_in_the_copied_record_changes_no_verdict(tmp_path, runtime):
+    # The pinned relay cannot parse one: it needs policy equivalence for every entry.
+    from hook_routes.qualification import check_binding
+    table, binding, directory = qualified_table(tmp_path, runtime)
+    passed, exempt = {"status": "passed", "evidence": ["x"]}, {"status": "not-applicable", "evidence": []}
+    release = {"relayCommit": "e" * 40, "configDigest": None, "platform": sys.platform,
+               "routes": [{"event": "SessionStart", "role": "notice", "outerMs": 600000, "cases": [], "failure": passed,
+                           "cleanup": passed, "latency": exempt, "policyEquivalence": exempt}]}
+    rewrite_record(directory, lambda record: dict(record, build=[release]))
+    assert check_binding(table, binding, directory) == []
 
 
 def test_qualify_refuses_missing_observer_row(tmp_path, runtime):
@@ -372,12 +401,8 @@ def stop_table(tmp_path, runtime):
              "routes": [{"event": "Stop", "role": "observer", "outerMs": 600000, "cases": ["all"],
                          "failure": passed, "cleanup": passed, "policyEquivalence": passed,
                          "latency": {"status": "passed", "evidence": ["host=a outerMs=600000"]}}]}
-    record = {"schema": 2, "harness": "claude-code", "build": [build],
-              "contract": [stop_block("1.2.3", mode, commit) for mode in ("interactive", "print")]}
-    record_dir = tmp_path / "harnesses/qualification"
-    record_dir.mkdir(parents=True)
-    (record_dir / RECORD).write_text(json.dumps(record))
-    return table, binding, record_dir
+    contract = [stop_block("1.2.3", mode, commit) for mode in ("interactive", "print")]
+    return table, binding, write_records(tmp_path, build, contract)
 
 
 def test_shared_file_pass_admits_a_fail_closed_stop_route_with_an_empty_store(tmp_path, runtime):

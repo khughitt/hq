@@ -30,11 +30,12 @@ tool_tests = _load("test_codex_instructions", CHECKOUT / "tools/test_codex_instr
 
 
 def registry(home, lore):
-    """A tasks stub on PATH whose registry names only the fixture lore."""
+    """A tasks stub on PATH whose `tasks resolve` finds only the fixture lore."""
     bin_dir = home / "bin"
     bin_dir.mkdir(exist_ok=True)
     stub = bin_dir / "tasks"
-    stub.write_text("#!/bin/sh\nprintf '%s\\n' " + "'" + json.dumps({"projects": [{"prefix": "lore", "root": str(lore)}]})
+    stub.write_text("#!/bin/sh\nprintf '%s\\n' " + "'" + json.dumps({"results": [{"input": "lore", "kind": "prefix", "status": "resolved", "prefix": "lore",
+                                                                                   "checkout": str(lore)}]})
                     + "'\n")
     stub.chmod(0o755)
     return f"{bin_dir}:/usr/bin:/bin"
@@ -144,11 +145,11 @@ def test_local_validator_accepts_maintainer_table(world, tmp_path):
                 for name in state.records if state and state.kind == "relay" else ():
                     digests.setdefault(name, set()).add(sha256(data).hexdigest())
     for name, (digest,) in digests.items():
-        path = local / "harnesses/qualification" / name
-        record = json.loads(path.read_bytes())
-        for entry in record["build"]:
-            entry["configDigest"] = digest
-        path.write_text(json.dumps(record))
+        path = local / "harnesses/qualification" / Path(name).with_suffix(".build.json")
+        document = json.loads(path.read_bytes())
+        for own in document["entries"]:
+            own["entry"]["configDigest"] = digest
+        path.write_text(json.dumps(document))
     for path in ("harnesses/claude/settings.json", "harnesses/claude/work/settings.json"):
         (local / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(CHECKOUT / "tools/fixtures/hook-routes" / path, local / path)
