@@ -174,6 +174,54 @@ def test_an_event_neither_side_relays_is_no_route():
         describe(agy("v0.13.0"), agy("v0.16.0"), "codex", "Stop")
 
 
+def test_a_named_route_key_describes_its_own_matcher_value():
+    wiring = wired("claude", "claude-code",
+                   ("Notification", "idle_prompt", [relayed("v0.16.0", "Notification:idle_prompt", FAMILIAR)]),
+                   ("Notification", "permission_prompt", [relayed("v0.16.0", "Notification:permission_prompt", FAMILIAR)]))
+    route, = describe(wiring, wiring, "claude", "Notification:idle_prompt")
+    assert (route.event, route.case, route.cases) == ("Notification:idle_prompt", None, ("idle_prompt",))
+    assert route.paired == pairs(FAMILIAR) and route.candidate.event == "Notification:idle_prompt"
+    # The native event names neither relay line.
+    with pytest.raises(ValueError, match="Notification: the baseline runs relay lines this route key does not name once"):
+        describe(wiring, wiring, "claude", "Notification")
+
+
+def test_an_unrelayed_group_names_each_of_its_values():
+    # Only `clear` was relayed. A description that names no value would be read as relayed.
+    before = wired("claude", "claude-code",
+                   ("SessionStart", "clear", [relayed("v0.5.0", "SessionStart", FAMILIAR)]),
+                   ("SessionStart", "startup|resume", [native("tasks-notices")]))
+    after = wired("claude", "claude-code",
+                  ("SessionStart", "startup|resume|clear", [relayed("v0.16.0", "SessionStart", FAMILIAR)]),
+                  ("SessionStart", "startup|resume", [native("tasks-notices")]))
+    routes = describe(before, after, "claude", "SessionStart")
+    assert [(route.case, route.cases, route.deployed is not None) for route in routes] == [
+        ("clear", ("clear",), True), ("startup", ("startup",), False), ("resume", ("resume",), False)]
+    assert {route.relayed_cases for route in routes} == {("clear",)}
+
+    # The invocations no group names have no value to list, so their unrelayed baseline cannot be said.
+    before = wired("claude", "claude-code", ("PreToolUse", "Bash", [relayed("v0.5.0", "PreToolUse", FAMILIAR)]))
+    after = wired("claude", "claude-code", ("PreToolUse", "*", [relayed("v0.16.0", "PreToolUse", FAMILIAR)]))
+    with pytest.raises(Inexpressible, match="the baseline relays Bash and not the invocations that name no matcher value"):
+        describe(before, after, "claude", "PreToolUse")
+    # With every invocation relayed on both sides there is one description, for all of them.
+    route, = describe(after, after, "claude", "PreToolUse")
+    assert (route.case, route.cases) == (None, ("all",))
+
+
+def test_what_two_compositions_cannot_describe_is_refused():
+    other = wired("agy", "codex", ("Stop", None, [relayed("v0.16.0", "Stop", FAMILIAR_AGY, CLAIM)]))
+    with pytest.raises(ValueError, match="agy: the baseline is agy and the candidate codex"):
+        describe(agy("v0.16.0"), other, "agy", "Stop")
+    pattern = wired("claude", "claude-code", ("PreToolUse", "mcp__.*", [relayed("v0.16.0", "PreToolUse", FAMILIAR)]))
+    with pytest.raises(ValueError, match="is not a list of literal values"):
+        describe(pattern, pattern, "claude", "PreToolUse")
+    twice = wired("claude", "claude-code", ("Stop", None, [native("turn-pause")]), ("Stop", None, [native("turn-pause")]),
+                  ("Stop", None, [relayed("v0.16.0", "Stop", FAMILIAR)]))
+    with pytest.raises(ValueError, match="the branch name 'turn-pause' is repeated"):
+        describe(twice, twice, "claude", "Stop")
+
+
 def test_lines_record_only_the_subscribers_they_select(tmp_path):
     homes = composition(load(TABLE), tmp_path).homes
 
@@ -273,6 +321,8 @@ def test_a_baseline_commit_without_a_composition_is_refused(operator):
     # A directory that is not the top of its own repository would be read from the one around it.
     with pytest.raises(ValueError, match="top level"):
         recorded.composition_at(repo / "harnesses", "HEAD~1")
+    with pytest.raises(ValueError, match="harnesses at commit .* is not a file"):
+        recorded.recorded(repo, "HEAD", "harnesses")
 
 
 FAKE_TOOLS = """
@@ -292,10 +342,22 @@ export function checkDeployedBranch(manifest) { note('checkDeployedBranch', mani
 
 @pytest.fixture
 def fake_tools(tmp_path):
-    """A stand-in for relay's checkout that records the manifest its validator was given."""
+    """A stand-in for relay's checkout that records the manifest its validator was given. Its
+    bundle tools hold just enough to reach the recorded settings, which it refuses as relay refuses."""
     scripts = tmp_path / "relay/scripts/hook-qualification"
     scripts.mkdir(parents=True)
     (scripts / "baseline.mjs").write_text(FAKE_TOOLS)
+    for name in ("deployment", "hook-settings", "agy-hooks", "candidate-config"):
+        (scripts / f"{name}.mjs").write_text("export {};\n")
+    (scripts / "settings-root.mjs").write_text(
+        "export function recordedSettings() { throw Object.assign(new Error('relay refuses these settings'), "
+        "{ code: 'BASELINE_INVALID' }); }\n")
+    (scripts / "workload.json").write_text(json.dumps({"qualification": {"outerMs": 20000, "schedules": {"codex": {"kind": "parallel"}}}}))
+    (scripts / "codex-decode-inputs.json").write_text(json.dumps({"manifests": []}))
+    candidate = tmp_path / "candidate/src"
+    candidate.mkdir(parents=True)
+    (candidate / "index.js").write_text("export function adapterFor() { return { hookEvents: {}, outerTimeouts: {} }; }\n")
+    (candidate.parent / "package.json").write_text(json.dumps({"type": "module"}))
     return scripts.parents[1], scripts / "seen.json"
 
 
@@ -365,7 +427,7 @@ def test_the_command_describes_the_candidate_it_is_given(operator, fake_tools, t
     repo, home = operator
     tools, seen = fake_tools
     out = tmp_path / "bundle"
-    given = ("--tools", str(tools), "--relay", str(tools), "--out", str(out))
+    given = ("--tools", str(tools), "--relay", str(tools.with_name("candidate")), "--out", str(out))
     table = repo / "harnesses/hook-routes.toml"
     stop = next(index for index, binding in enumerate(load(table).homes["codex"].bindings)
                 if binding.event == "Stop" and binding.lines[0].policies == ("turn-pause",))
@@ -383,15 +445,19 @@ def test_the_command_describes_the_candidate_it_is_given(operator, fake_tools, t
         assert [branch["name"] for branch in json.loads(seen.read_text())["manifest"]["candidateBranches"]] == ["another-policy"]
 
     def reaches_the_writer():
-        """Nothing is new, so the description passes the stand-in and stops at its missing bundle tools."""
+        """Nothing is new, so the description passes the stand-in's validator; its bundle tools then
+        refuse the recorded settings, and nothing is written."""
         seen.unlink(missing_ok=True)
         result = command(repo, home, "--baseline", "HEAD", *given)
-        assert result.returncode == 1 and result.stderr.startswith("hook-routes: write_bundle.mjs: "), result.stderr
+        assert (result.returncode, result.stderr.strip()) == (1, "hook-routes: relay refuses these settings")
         assert "candidateBranches" not in json.loads(seen.read_text())["manifest"]
         assert not out.exists()
 
     refused_as_new_work("--candidate", str(added))
     reaches_the_writer()
+    # A relay checkout the writer cannot load is the tool's fault, and is not put in relay's words.
+    result = command(repo, home, "--baseline", "HEAD", *given[:2], "--relay", str(tools), *given[4:])
+    assert result.returncode == 1 and result.stderr.startswith("hook-routes: write_bundle.mjs: "), result.stderr
     assert command(repo, home, "--baseline", "HEAD", "--next", "--candidate", str(added), *given).returncode == 2
 
     # The same change as the table's proposed cutover: measured with --next, and not without it.

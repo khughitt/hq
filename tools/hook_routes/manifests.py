@@ -201,14 +201,20 @@ def describe(before: Composition, after: Composition, home: str, event: str) -> 
     for case in works:
         groups.setdefault((_lines(old, native, case), _lines(new, native, case)), []).append(case)
     several = [group for group in groups.values() if len(group) > 1]
-    shared = next((group for group in groups.values() if None in group), None)
-    if shared is None and (named or len(several) == 1):
-        shared = several[0] if several else [named]
     relayed = [case for case, work in works.items() if work["deployed"] is not None]
     mixed = 0 < len(relayed) < len(works)
-    if mixed and (None in relayed or (shared is not None and shared[0] not in relayed)):
-        raise Inexpressible(f"{event}: relay's inventory names the matcher values a deployment relays, and here "
-                            "the invocations that name none differ from them")
+    # The inventory lists the values a deployment relays, and a description that names no value is
+    # read as relayed with its event. So where only some values are relayed, an unrelayed group
+    # names each of its values. The invocations no group names are then unrelayed themselves (a
+    # relay line for them would run on every value), and nothing can say so.
+    shared = next((group for group in groups.values() if None in group), None)
+    if shared is not None and mixed:
+        raise Inexpressible(f"{event}: the baseline relays {', '.join(relayed)} and not the invocations that name "
+                            "no matcher value, which relay's inventory cannot say")
+    if shared is None and (named or len(several) == 1):
+        shared = several[0] if several else [named]
+        if mixed and shared[0] not in relayed:
+            shared = None
     label = "other" if len(cases) > 1 else "all"
 
     def route(case, members):

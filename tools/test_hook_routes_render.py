@@ -15,7 +15,7 @@ import pytest
 from hook_routes.composition import COMPOSITION, decode, hooks_table, settings_member
 from hook_routes.render import (composition, next_table, render_live, render_next, settings_files, splice_claude_hooks,
                                 subscriber_bytes)
-from hook_routes.table import Line, TargetSubscriberFile, load
+from hook_routes.table import AGY_MATCHED_EVENTS, Line, TargetSubscriberFile, load
 from test_hook_routes_relay import PIN, runtime, shared_table  # noqa: F401  (runtime is a pytest fixture)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -458,6 +458,12 @@ def test_render_writes_the_composition_its_settings_follow(tmp_path):
     assert list(homes) == ['claude', 'claude-work', 'codex', 'codex-work', 'agy']
     for home in homes.values():
         assert json.loads(rendered[home.settings])[settings_member(home.harness)] == hooks_table(home)
+    # agy reads bare hooks where it applies no matcher, and groups on its tool events.
+    agy = hooks_table(homes['agy'])
+    assert agy.pop('enabled') is True and {'SessionStart', 'PreToolUse'} <= agy.keys()
+    for event, entries in agy.items():
+        assert all(('hooks' in entry) == (event in AGY_MATCHED_EVENTS) for entry in entries)
+        assert all(('command' in entry) != (event in AGY_MATCHED_EVENTS) for entry in entries)
     # A proposed cutover's review directory holds settings and subscriber files only.
     assert COMPOSITION not in render_next(load(TABLE), tmp_path)
 
@@ -477,6 +483,14 @@ def test_a_proposed_cutover_wires_what_its_review_settings_hold(tmp_path):
     assert (601, address, sha256(rendered[address]).hexdigest()) in relayed(target)
     # The table's own composition is still the live one.
     assert 601 not in [timeout for timeout, _, _ in relayed(composition(table, tmp_path))]
+
+
+def test_a_table_cannot_name_the_composition_as_an_output(tmp_path):
+    table = shared_table()
+    name, source = next(iter(table.subscriber_files.items()))
+    table = replace(table, subscriber_files={**table.subscriber_files, name: replace(source, output=COMPOSITION)})
+    with pytest.raises(ValueError, match="the render's own description"):
+        render_live(table, tmp_path)
 
 
 def test_check_refuses_a_stale_composition_file(qualified_checkout):

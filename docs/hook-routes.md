@@ -208,6 +208,10 @@ A manifest is described from the two compositions alone, for each matcher value 
 - relay's built-in policies start no subscriber and are left out.
 - Matcher values whose lines are the same before and after share a manifest. Any other value
   gets its own, which names it as `case`. A value the candidate does not relay has none.
+- Where the baseline relays only some values, the manifests list them, and an unrelayed group
+  gets one manifest for each of its values: a manifest that names no value is read as relayed.
+  A baseline that relays a named value and not the invocations no matcher names is refused,
+  since nothing in a manifest can say so.
 
 What a manifest may say is relay's decision. Each description goes to relay's own manifest
 validator before anything is written, and the writer then runs every check relay's runner makes
