@@ -353,6 +353,61 @@ def test_check_declares_a_case_and_what_only_the_candidate_runs(fake_tools):
     assert json.loads(seen.read_text())["manifest"]["candidateOnly"] == "candidate:addressed-delivery"
 
 
+def command(repo, home, *args):
+    """`hook-routes manifests` for Codex Stop on the fixture operator repository, as its home's user."""
+    return subprocess.run(
+        [sys.executable, str(ROOT / "tools/hook-routes"), "--table", str(repo / "harnesses/hook-routes.toml"),
+         "--launch", str(ROOT), "manifests", "--home", "codex", "--event", "Stop", "--version", "1.0.0", *args],
+        cwd=repo, env={"PATH": os.environ["PATH"], "HOME": str(home)}, capture_output=True, text=True)
+
+
+def test_the_command_describes_the_candidate_it_is_given(operator, fake_tools, tmp_path):
+    repo, home = operator
+    tools, seen = fake_tools
+    out = tmp_path / "bundle"
+    given = ("--tools", str(tools), "--relay", str(tools), "--out", str(out))
+    table = repo / "harnesses/hook-routes.toml"
+    stop = next(index for index, binding in enumerate(load(table).homes["codex"].bindings)
+                if binding.event == "Stop" and binding.lines[0].policies == ("turn-pause",))
+    state = '{ another-policy = { state = "native", owner = "hq-000000", reason = "fixture" } }'
+    lines = (f'[{{ policies = ["another-policy"], command = "another-command", states = {state} }}, '
+             '{ policies = ["turn-pause"], command = "pause" }]')
+    added = tmp_path / "slice.toml"
+    added.write_text(f'[[moves]]\nhome = "codex"\nbinding = {stop}\nlines = {lines}\n')
+
+    def refused_as_new_work(*chosen):
+        """The stand-in refuses a native line only the candidate runs, as relay refuses a manifest."""
+        seen.unlink(missing_ok=True)
+        result = command(repo, home, "--baseline", "HEAD", *chosen, *given)
+        assert (result.returncode, result.stderr.strip()) == (1, "hook-routes: codex Stop: relay refuses this one")
+        assert [branch["name"] for branch in json.loads(seen.read_text())["manifest"]["candidateBranches"]] == ["another-policy"]
+
+    def reaches_the_writer():
+        """Nothing is new, so the description passes the stand-in and stops at its missing bundle tools."""
+        seen.unlink(missing_ok=True)
+        result = command(repo, home, "--baseline", "HEAD", *given)
+        assert result.returncode == 1 and result.stderr.startswith("hook-routes: write_bundle.mjs: "), result.stderr
+        assert "candidateBranches" not in json.loads(seen.read_text())["manifest"]
+        assert not out.exists()
+
+    refused_as_new_work("--candidate", str(added))
+    reaches_the_writer()
+    assert command(repo, home, "--baseline", "HEAD", "--next", "--candidate", str(added), *given).returncode == 2
+
+    # The same change as the table's proposed cutover: measured with --next, and not without it.
+    live = next(line.strip().removesuffix(",") for line in table.read_text().splitlines()
+                if 'event = "Stop"' in line and "--harness codex Stop" in line)
+    table.write_text(table.read_text().replace(live, f"{live[:-2]}, next = {lines} }}", 1))
+    refused_as_new_work("--next")
+    reaches_the_writer()
+
+    # A live table with a finding is reported, and relay is not asked about it.
+    seen.unlink()
+    table.write_text('removals = [{ subscriber = "undeclared", owner = "hq-000000" }]\n' + table.read_text())
+    result = command(repo, home, "--baseline", "HEAD", *given)
+    assert result.returncode == 1 and "undeclared: removal-subscriber: " in result.stderr and not seen.exists()
+
+
 def relay_tools():
     """A relay checkout that holds its qualification tools, which no installed package does."""
     root = os.environ.get("HQ_TEST_RELAY_TOOLS")
