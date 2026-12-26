@@ -109,6 +109,10 @@ The generated global Projects block is checked by lore.
 - Never stage anything under `local/` in hq. `local/` is the operator's own repository
   (configs, route table, qualification records, tests); publishing it would expose host and
   work state.
+- hq may depend on relay; a relay task that would depend on an hq task is a sign the piece
+  sits in the wrong project, so move it.
+- A task that needs a hook capability depends on the task delivering that harness and
+  route, never on a stage closeout or a wider cutover.
 - Enable session-archive timers only on a host with its archive configuration and
   backup destination. Archive tests must use temporary stores rather than live logs.
 - Read a capability fact through `tools/harness-facts` (`get`, `list`, or its `lookup`

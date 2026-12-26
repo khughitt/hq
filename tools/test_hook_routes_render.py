@@ -279,7 +279,7 @@ def qualified_checkout(checkout, runtime):
 
     The tracked records bind each subscriber file's sha256 as expanded for the
     account HOME, so they cannot match the temporary HOME. These copies are
-    fixture records: identical except for their build entries' configDigest,
+    fixture records: identical except for the configDigest of hq's build entries,
     rewritten to the digest of the file each qualified line runs under the
     temporary HOME. Admission runs on the standalone pin, read from the copied
     checkout's relay/ and installed beside the hook runtime.
@@ -304,11 +304,11 @@ def qualified_checkout(checkout, runtime):
     assert digests, 'the live table names no qualified relay line'
     for name, (digest, *conflict) in digests.items():
         assert not conflict, f'{name} would need two config digests'
-        path = records / name
-        record = json.loads(path.read_bytes())
-        for entry in record['build']:
-            entry['configDigest'] = digest
-        path.write_text(json.dumps(record))
+        path = records / Path(name).with_suffix('.build.json')
+        document = json.loads(path.read_bytes())
+        for own in document['entries']:
+            own['entry']['configDigest'] = digest
+        path.write_text(json.dumps(document))
     return repo, home
 
 

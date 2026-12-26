@@ -145,11 +145,11 @@ def test_local_validator_accepts_maintainer_table(world, tmp_path):
                 for name in state.records if state and state.kind == "relay" else ():
                     digests.setdefault(name, set()).add(sha256(data).hexdigest())
     for name, (digest,) in digests.items():
-        path = local / "harnesses/qualification" / name
-        record = json.loads(path.read_bytes())
-        for entry in record["build"]:
-            entry["configDigest"] = digest
-        path.write_text(json.dumps(record))
+        path = local / "harnesses/qualification" / Path(name).with_suffix(".build.json")
+        document = json.loads(path.read_bytes())
+        for own in document["entries"]:
+            own["entry"]["configDigest"] = digest
+        path.write_text(json.dumps(document))
     for path in ("harnesses/claude/settings.json", "harnesses/claude/work/settings.json"):
         (local / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(CHECKOUT / "tools/fixtures/hook-routes" / path, local / path)

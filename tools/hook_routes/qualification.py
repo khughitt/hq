@@ -1,15 +1,16 @@
 """Compare qualification records with a binding and its actual relay composition.
 
 The binding's own relay says which routes the binding installs; the standalone pin's relay
-admits them against the harness's schema-2 record merged with the probing host's shared
-observations file beside it (`<harness>.observations.json`) and the host contract store, once
-for each session mode the binding serves.
+admits them against the harness's composed record (`records`) merged with the probing host's
+shared observations file beside it (`<harness>.observations.json`) and the host contract store,
+once for each session mode the binding serves.
 """
 from hashlib import sha256
 import json
 from pathlib import Path
 import sys
 
+from .records import RECORDS, compose_record
 from .relay_runtime import budget_payload, call, package_for, standalone_package
 from .render import subscriber_address, subscriber_bytes
 from .rules import RELAY_BUILTINS, ask_evidence_version, fixed_tool, possible_entries, selected_entries
@@ -21,14 +22,13 @@ __all__ = ["admit_binding", "check_binding", "qualification_findings"]
 _MODES = {"interactive": "interactive", "non-interactive": "print"}
 
 
-def _record(directory, policy, filenames):
+def _record(policy, filenames, harness):
     if len(filenames) != 1:
         raise ValueError(f"{policy}: a relay route cites its harness's one qualification record, not {len(filenames)}")
     name, = filenames
-    path = directory / name
-    if Path(name).name != name or not path.resolve().is_relative_to(directory.resolve()):
-        raise ValueError(f"record outside qualification directory: {name}")
-    return name, path.read_text()
+    if name != f"{harness}.json":
+        raise ValueError(f"{policy}: a {harness} relay route cites {harness}.json, not {name}")
+    return name
 
 
 def _observations(directory, harness):
@@ -93,28 +93,25 @@ def _line_findings(table, home, binding, line, files, records_dir, render_home, 
     if subscriber_address(source, data, render_home) != expected_address:
         raise ValueError(f"qualified relay binding needs its digest-addressed file {expected_address}")
 
-    records = {}
-    for policy, filenames in evidence.items():
-        name, text = _record(records_dir, policy, filenames)
-        records.setdefault((name, text), []).append(policy)
+    name, = {_record(policy, filenames, home.harness) for policy, filenames in evidence.items()}
+    text = compose_record(records_dir, home.harness)
     routes = call(package, "routes", payload)
     admission = standalone_package(table.source, render_home)
     observations = _observations(records_dir, home.harness)
-    for (name, text), policies in records.items():
-        cited = f"{where}:{','.join(policies)}"
-        version = (_newest_version(admission, home.harness, name, text, observations) if versions is None
-                   else versions[home.harness])
-        for mode, relay_mode in _MODES.items():
-            target = dict(harness=home.harness, version=version, mode=relay_mode, platform=sys.platform,
-                          relayCommit=table.runtimes[line.runtime].commit, configDigest=digest)
-            try:
-                result = call(admission, "qualify", dict(harness=home.harness, routes=routes, record=text,
-                                                         target=target, observations=observations))
-            except ValueError as error:
-                yield Finding("qualification", cited, f"{name} {mode}: {error}")
-                continue
-            for warning in result["warnings"]:
-                yield Finding("qualification-carried", cited, f"{name} {mode}: {warning}")
+    cited = f"{where}:{','.join(evidence)}"
+    version = (_newest_version(admission, home.harness, name, text, observations) if versions is None
+               else versions[home.harness])
+    for mode, relay_mode in _MODES.items():
+        target = dict(harness=home.harness, version=version, mode=relay_mode, platform=sys.platform,
+                      relayCommit=table.runtimes[line.runtime].commit, configDigest=digest)
+        try:
+            result = call(admission, "qualify", dict(harness=home.harness, routes=routes, record=text,
+                                                     target=target, observations=observations))
+        except ValueError as error:
+            yield Finding("qualification", cited, f"{name} {mode}: {error}")
+            continue
+        for warning in result["warnings"]:
+            yield Finding("qualification-carried", cited, f"{name} {mode}: {warning}")
 
 
 def check_binding(table, binding, records_dir: Path, *, home=None, target=None, versions=None) -> list[Finding]:
@@ -156,6 +153,6 @@ def check_binding(table, binding, records_dir: Path, *, home=None, target=None, 
 
 
 def qualification_findings(table, *, home=None, target=None, versions=None):
-    directory = table.root / "harnesses/qualification"
+    directory = table.root / RECORDS
     return [finding for _, _, _, binding in table.bindings()
             for finding in check_binding(table, binding, directory, home=home, target=target, versions=versions)]
