@@ -167,6 +167,33 @@ def test_a_dropped_policy_is_inexpressible():
         describe(claude("v0.5.0", start="startup|resume"), unrelayed, "claude", "Stop")
 
 
+def test_a_native_line_is_one_command_on_both_sides():
+    def stop(*lines, relay=(FAMILIAR_AGY, CLAIM)):
+        return wired("agy", "agy", *(("Stop", None, [line]) for line in lines),
+                     ("Stop", None, [relayed("v0.16.0", "Stop", *relay)]))
+    joined = stop(native("harness-state-refresh", "agy-healing"))
+    split = stop(native("agy-healing"), native("harness-state-refresh"))
+    # One command that becomes two, or two that become one, would be timed as the command count it was.
+    with pytest.raises(Inexpressible, match="Stop: the baseline runs the native lines harness-state-refresh\\+agy-healing "
+                                            "and the candidate agy-healing, harness-state-refresh"):
+        describe(joined, split, "agy", "Stop")
+    with pytest.raises(Inexpressible, match="the candidate harness-state-refresh\\+agy-healing"):
+        describe(split, joined, "agy", "Stop")
+    # New work on a line that stays would be timed as a command of its own.
+    widened = stop(native("harness-state-refresh", "agy-healing", "agy-extra"))
+    with pytest.raises(Inexpressible, match="Stop: the candidate adds agy-extra to the native line "
+                                            "harness-state-refresh\\+agy-healing"):
+        describe(joined, widened, "agy", "Stop")
+
+    # The same policies in another order are the same command.
+    route, = describe(joined, stop(native("agy-healing", "harness-state-refresh")), "agy", "Stop")
+    assert route.baseline == (Branch("harness-state-refresh+agy-healing", "native"), RELAY) and route.added == ()
+    # A line that partly moves into relay stays one command, beside the branch that migrates.
+    route, = describe(joined, stop(native("agy-healing"), relay=(FAMILIAR_AGY, CLAIM, REFRESH)), "agy", "Stop")
+    assert route.baseline == (Branch("agy-healing", "native"),
+                              Branch("harness-state-refresh.harness-state-refresh", "native", migrates=True), RELAY)
+
+
 def test_an_event_neither_side_relays_is_no_route():
     with pytest.raises(ValueError, match="relays nothing on PreCompact"):
         describe(agy("v0.13.0"), agy("v0.16.0"), "agy", "PreCompact")
@@ -329,7 +356,7 @@ FAKE_TOOLS = """
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 const seen = [];
-const note = (name, manifest) => { seen.push(name); writeFileSync(join(import.meta.dirname, 'seen.json'), JSON.stringify({ seen, manifest })); };
+const note = (name, manifest) => { seen.push(name); writeFileSync(join(import.meta.dirname, 'seen.json'), JSON.stringify({ seen, manifest, home: process.env.HOME })); };
 export function validateManifest(manifest, target) {
   note('validateManifest', manifest);
   if (manifest.harness !== target.harness || manifest.event !== target.event) throw new Error('wrong target');
@@ -352,6 +379,10 @@ def fake_tools(tmp_path):
     (scripts / "settings-root.mjs").write_text(
         "export function recordedSettings() { throw Object.assign(new Error('relay refuses these settings'), "
         "{ code: 'BASELINE_INVALID' }); }\n")
+    (scripts / "run.mjs").write_text(
+        "import { mkdirSync, writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\n"
+        "const out = process.argv[process.argv.indexOf('--output') + 1];\n"
+        "mkdirSync(join(out, 'fixture/config'), { recursive: true });\nwriteFileSync(join(out, 'fixture/programs.json'), '{}');\n")
     (scripts / "workload.json").write_text(json.dumps({"qualification": {"outerMs": 20000, "schedules": {"codex": {"kind": "parallel"}}}}))
     (scripts / "codex-decode-inputs.json").write_text(json.dumps({"manifests": []}))
     candidate = tmp_path / "candidate/src"
@@ -368,6 +399,8 @@ def test_check_gives_relay_the_manifest_it_would_time(fake_tools):
     check_expressible(tools, route)
     given = json.loads(seen.read_text())
     assert given["seen"] == ["validateManifest", "checkDeployedBranch"]
+    # The tool ran in a home of its own, which went with it.
+    assert given["home"] != str(Path.home()) and not Path(given["home"]).exists()
     manifest = given["manifest"]
     assert (manifest["schema"], manifest["harness"], manifest["event"]) == (1, "agy", "Stop")
     assert manifest["baselineKind"] == "deployed-relay-plus-native" and "case" not in manifest
@@ -466,6 +499,15 @@ def test_the_command_describes_the_candidate_it_is_given(operator, fake_tools, t
     table.write_text(table.read_text().replace(live, f"{live[:-2]}, next = {lines} }}", 1))
     refused_as_new_work("--next")
     reaches_the_writer()
+
+    # relay's refusal of one route while the bundle is written names that route, and nothing is left.
+    (tools / "scripts/hook-qualification/settings-root.mjs").write_text("export function recordedSettings() { return '{}'; }\n")
+    (tools.with_name("candidate") / "src/index.js").write_text(
+        "export function adapterFor() { return { get hookEvents() { throw Object.assign(new Error('relay refuses this route'), "
+        "{ code: 'BASELINE_INVALID' }); } }; }\n")
+    result = command(repo, home, "--baseline", "HEAD", *given)
+    assert (result.returncode, result.stderr.strip()) == (1, "hook-routes: codex Stop: relay refuses this route")
+    assert not out.exists()
 
     # A live table with a finding is reported, and relay is not asked about it.
     seen.unlink()

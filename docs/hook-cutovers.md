@@ -218,15 +218,18 @@ that entry is the same for a proposed change and for one that is already live:
    ([proposed cutovers](hook-routes.md#proposed-cutovers)), using a fresh runtime name and
    subscriber file. The runtime and subscriber file the change replaces stay installed until
    the measurement passes: the baseline is timed from the installed relay package and the
-   deployed subscriber file its commit names, and both the bundle writer and relay's wiring
-   check refuse when either is missing or changed.
+   deployed subscriber file its commit names. The bundle writer refuses a missing package and
+   a subscriber file whose digest is not the recorded one; it copies the package it finds
+   installed and records that listing, holding no digest of the package as it was at the
+   baseline commit. relay's wiring check then checks the set against the host.
 2. Choose the baseline, an operator commit whose `harnesses/composition.json` records what
    the host ran before the change: the operator repository's head for a proposed change, the
    commit before it for a change that is already committed as the live table.
 3. Build the bundle with `tools/hook-routes manifests --home NAME --event EVENT… --baseline
    COMMIT [--next | --candidate SLICE] --tools RELAY --relay CHECKOUT --version V --out DIR`
    ([composition and measurement manifests](hook-routes.md#composition-and-measurement-manifests)).
-   A change relay's manifest format cannot carry is refused here, in relay's words.
+   A change relay's manifest format cannot carry is refused here: by hq where two compositions
+   give no description, and otherwise in relay's words.
 4. From `RELAY`, check each set against the host with `node
    scripts/hook-qualification/wiring.mjs --settings-root OPERATOR_REPOSITORY --snapshot
    DIR/settings-snapshot.json DIR/<event>-set.json…`, then run the pilot: `node
@@ -239,7 +242,10 @@ that entry is the same for a proposed change and for one that is already live:
    Claude Code and Codex. agy has no command; its notices were replayed with
    `agy-notice-replay.py`, attached to hq-c59809.
 6. Write the entry with `tools/hook-routes build-entry`, from the judge outputs and that
-   evidence.
+   evidence. `build-entry` takes no slice: it reads the table's `next` lines where a binding
+   has them and its live lines otherwise. A change measured from a slice is therefore written
+   into the table as `next` lines first; until then the command refuses a relay commit the
+   table does not run, or resolves the live composition instead of the measured one.
 
 None of these steps activates anything. A cutover that makes the measured composition live
 keeps its own grant and rollback.

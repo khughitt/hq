@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 from .composition import Composition, Recorded, Relay, composition_at, hooks_table, recorded, settings_member
 from .relay_runtime import NODE
@@ -104,6 +105,15 @@ def _own(line):
     return [policy for policy in line.policies if policy not in RELAY_BUILTINS]
 
 
+def _commands(lines, other):
+    """The native lines that hold policies the `other` side also runs natively, each as those policies."""
+    return [kept for line in lines if line.relay is None if (kept := [policy for policy in _own(line) if policy in other])]
+
+
+def _named(commands):
+    return ", ".join("+".join(command) for command in commands)
+
+
 def _take(remaining, wanted):
     """Remove and return the subscribers `wanted` accepts."""
     taken = [subscriber for subscriber in remaining if wanted(subscriber)]
@@ -121,6 +131,17 @@ def _work(event, before, after):
         return None
     native_before = {policy for line in before if line.relay is None for policy in _own(line)}
     native_after = {policy for line in after if line.relay is None for policy in _own(line)}
+    # A native line is one command, and a manifest counts a branch for each. So the candidate holds
+    # the retained policies line by line as the baseline does, and its new work on lines of its own.
+    for line in after:
+        if line.relay is None and (kept := [policy for policy in _own(line) if policy in native_before]):
+            if new := [policy for policy in _own(line) if policy not in native_before]:
+                raise Inexpressible(f"{event}: the candidate adds {'+'.join(new)} to the native line {'+'.join(kept)}, "
+                                    "which a manifest would time as a command of its own")
+    held, holds = _commands(before, native_after), _commands(after, native_before)
+    if sorted(map(sorted, held)) != sorted(map(sorted, holds)):
+        raise Inexpressible(f"{event}: the baseline runs the native lines {_named(held)} and the candidate {_named(holds)}, "
+                            "and a manifest cannot say that one command became several or several one")
     remaining = list(candidate.subscribers)
     partner = {}
     if deployed is not None:
@@ -227,13 +248,14 @@ def describe(before: Composition, after: Composition, home: str, event: str) -> 
 
 
 def _node(arguments, request, *, timeout_s):
-    # The tools read only what they are given: no variable of this process reaches them.
-    env = {"PATH": os.defpath, "HOME": str(Path.home())}
-    try:
-        return subprocess.run([NODE, _WRITER, *arguments], input=json.dumps(request), capture_output=True, text=True,
-                              timeout=timeout_s, env=env)
-    except subprocess.TimeoutExpired as error:
-        raise ValueError(f"write_bundle.mjs exceeded {timeout_s} seconds") from error
+    # The tools read only what they are given: no variable of this process reaches them, and their
+    # home is an empty directory of their own.
+    with tempfile.TemporaryDirectory() as home:
+        try:
+            return subprocess.run([NODE, _WRITER, *arguments], input=json.dumps(request), capture_output=True, text=True,
+                                  timeout=timeout_s, env={"PATH": os.defpath, "HOME": home})
+        except subprocess.TimeoutExpired as error:
+            raise ValueError(f"write_bundle.mjs exceeded {timeout_s} seconds") from error
 
 
 def _where(route):
@@ -255,7 +277,8 @@ def build(table: Table, home: Path, *, name: str, events: list[str], baseline: s
     """Write the bundle relay's runner times for these events of the home `name`. `table` is the
     candidate, `baseline` a commit of the operator repository the table lives in, `relay` a checkout
     of the candidate's relay and `version` the harness version the measurement records. Returns
-    one `sha256  file` line for each manifest set and workload written under `out`."""
+    one `sha256  file` line for each manifest set and workload written under `out`, and a `#`
+    line for each route timed at a wider outer budget than relay's workload names."""
     before, settings = baseline_at(table.root, baseline, name)
     after = composition(table, home)
     routes = [route for event in dict.fromkeys(events) for route in describe(before, after, name, event)]

@@ -185,7 +185,8 @@ runner times for those route keys of one home. The baseline is the composition r
 activated and one that is already live. `RELAY` is a relay checkout that holds
 `scripts/hook-qualification`, `CHECKOUT` a checkout of the candidate's relay commit, `V` the
 harness version the measurement records, and `DIR` must not exist. The command prints one
-`sha256  file` line for each `<event>-set.json` and `<event>-workload.json` it writes. The
+`sha256  file` line for each `<event>-set.json` and `<event>-workload.json` it writes, then a
+`#` line for each route timed at the wider outer budget described below. The
 directory also holds relay's prepared fixture, `settings-snapshot.json` (the baseline's settings
 file) and a copy of each installed relay the baseline runs, so it is used where it was written.
 [Hook cutovers](hook-cutovers.md#measuring-a-change) has the route from there to a build entry.
@@ -198,6 +199,8 @@ A manifest is described from the two compositions alone, for each matcher value 
 
 - A policy both sides run natively is a retained branch, named by the policies of its line. A
   policy only the candidate runs natively is a candidate branch.
+- A native line is one command on both sides. A candidate that splits a retained line, joins
+  two, or adds new work to one is refused: its manifest would time another number of commands.
 - A policy that moves from a native line into relay is one migrating branch for each candidate
   subscriber with that policy.
 - A baseline subscriber pairs with the candidate's subscriber of the same name, or else of the
@@ -220,8 +223,11 @@ keeps none of those rules. The writer also refuses when the subscriber file the 
 no longer has the recorded digest, when a relay selects other subscribers from a file than the
 composition recorded, and when the candidate's file is not schema 3. The workload is relay's
 own, copied unchanged; only a route whose fixture subscribers the candidate does not admit
-within the workload's outer budget gets a copy with the 30000 ms budget relay's runbook names,
-every bound unchanged.
+within the workload's outer budget gets a copy with a 30000 ms budget, every bound unchanged,
+and the command prints a `#` line that names the route. relay's runbook names that budget for
+six-subscriber Claude Code SessionStart routes only. hq keeps no copy of that route rule: it
+asks the candidate relay's own budget check, so any route that check refuses at the workload's
+budget is timed at the wider one, and the printed line is where that shows.
 
 relay's `wiring.mjs` checks a set against the baseline's installed relay and subscriber file.
 It stops at a manifest whose baseline relays nothing, so a set that holds one, such as an event

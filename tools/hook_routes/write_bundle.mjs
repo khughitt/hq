@@ -2,7 +2,8 @@
 //   node write_bundle.mjs --check TOOLS < route    give relay's validator the manifest one description
 //                                                  becomes; exit 3 with its message when it refuses
 //   node write_bundle.mjs < request                write the bundle and print `sha256  file` for each
-//                                                  manifest set and workload
+//                                                  manifest set and workload, then a `#` line for each
+//                                                  route timed at the wider outer budget
 // TOOLS is a relay checkout that holds scripts/hook-qualification. What a manifest may say is relay's
 // decision: this file lays a manifest out and calls relay's checks on it. It keeps none of their rules.
 import { execFileSync } from 'node:child_process';
@@ -18,7 +19,9 @@ const REFUSED = 3;
 const NATIVE_PROGRAM = 'relay-fixture-native';
 const SEARCH_PATH = ['@WORK@/bin', '@FIXTURE@/bin', '/usr/bin', '/bin'];
 const SUBSCRIBER_TIMEOUT_MS = 1000;
-// The outer budget relay's runbook gives a route whose fixture the workload's own does not admit.
+// The outer budget of a route whose fixture subscribers the candidate does not admit within the workload's
+// own. relay's runbook names it for six-subscriber Claude Code SessionStart; which routes need it is asked
+// of the candidate relay's budget check, and each is printed.
 const WIDER_OUTER_MS = 30000;
 const PAYLOADS = { agy: 'agy-route-templates.json', 'claude-code': 'claude-code-payloads.json', codex: 'codex-decode-inputs.json' };
 
@@ -141,24 +144,25 @@ async function write({ tools, relay, out, version, harness, settings, routes }) 
       return packages.get(installed);
     };
 
-    const sets = new Map();
-    for (const route of routes) {
+    const sets = new Map(), widened = [];
+    /** One route's manifest and fixture configurations, added to its event's set. */
+    const add = async (route) => {
       const { event } = route, name = routeSlug(route);
-      const kind = adapter.hookEvents[event]?.kind ?? fail(`the candidate relay has no ${harness} ${event} event`);
+      const kind = adapter.hookEvents[event]?.kind ?? fail('the candidate relay has no such event');
       const selector = { harness, nativeEvent: event, kind };
       /** The subscribers a relay selects from a file, which must be the ones the composition recorded. */
       const select = (api, source, wanted, side) => {
         const selected = api.matchSubscribers(api.validateSubscribers(structuredClone(source)), selector);
         const names = selected.map((subscriber) => subscriber.name), recordedNames = wanted.subscribers.map((subscriber) => subscriber.name);
         if (JSON.stringify(names) !== JSON.stringify(recordedNames)) {
-          fail(`${where(route)}: the ${side} relay selects ${names.join(', ') || 'nothing'}, and its composition recorded ${recordedNames.join(', ') || 'nothing'}`);
+          fail(`the ${side} relay selects ${names.join(', ') || 'nothing'}, and its composition recorded ${recordedNames.join(', ') || 'nothing'}`);
         }
         return selected;
       };
 
-      if (sha(route.config) !== route.candidate.configDigest) fail(`${where(route)}: the candidate subscriber file is not the one its composition recorded`);
+      if (sha(route.config) !== route.candidate.configDigest) fail('the candidate subscriber file is not the one its composition recorded');
       const source = JSON.parse(route.config);
-      if (source.schema !== 3) fail(`${where(route)}: the runner times a schema 3 candidate, and this subscriber file is schema ${source.schema}`);
+      if (source.schema !== 3) fail(`the runner times a schema 3 candidate, and this subscriber file is schema ${source.schema}`);
       const addressed = route.candidate_only === null ? null : route.candidate_only.slice('candidate:'.length);
       const candidateName = `candidate-${name}.json`, emptyCandidate = 'empty-schema3.json';
       const candidateText = put(candidateName, { schema: 3, searchPath: SEARCH_PATH,
@@ -166,15 +170,15 @@ async function write({ tools, relay, out, version, harness, settings, routes }) 
       put(emptyCandidate, { schema: 3, searchPath: SEARCH_PATH, subscribers: [] });
       const candidateFixture = rendered(candidateText);
       const admitted = candidateRelay.validateSubscribers(structuredClone(candidateFixture));
-      if (candidateRelay.matchSubscribers(admitted, selector).length !== candidateFixture.subscribers.length) fail(`${where(route)}: a candidate fixture subscriber does not select the event`);
+      if (candidateRelay.matchSubscribers(admitted, selector).length !== candidateFixture.subscribers.length) fail('a candidate fixture subscriber does not select the event');
 
       let deployed = null, deployedFixture = null, emptyDeployed = null, live = null;
       if (route.deployed !== null) {
         const binding = bindingOf(event), raw = readFileSync(binding.config);
         if (sha(raw) !== route.deployed.configDigest) {
-          fail(`${binding.config} is not the subscriber file the baseline recorded for ${where(route)}; a replaced file stays installed until its measurement passes`);
+          fail(`${binding.config} is not the subscriber file the baseline recorded; a replaced file stays installed until its measurement passes`);
         }
-        if (binding.outerMs !== route.deployed.outerMs) fail(`${where(route)}: the recorded relay line and its composition name different outer budgets`);
+        if (binding.outerMs !== route.deployed.outerMs) fail('the recorded relay line and its composition name different outer budgets');
         const copy = capture(dirname(dirname(binding.entry)));
         const api = await load(join(copy.directory, 'src/index.js'));
         if (typeof api.validateSubscribers !== 'function' || typeof api.matchSubscribers !== 'function') fail(`relay ${copy.release} exports no subscriber validator`);
@@ -190,7 +194,7 @@ async function write({ tools, relay, out, version, harness, settings, routes }) 
       }
 
       const payload = payloads.find((entry) => entry.harness === harness && entry.event === event && (entry.case ?? null) === route.case)
-        ?? fail(`relay holds no ${where(route)} payload`);
+        ?? fail('relay holds no payload for it');
       const manifest = manifestOf(route, { host, version, settings: identity, schedule, deployed, emptyDeployed, emptyCandidate,
         candidate: { config: candidateName, configSha256: sha(candidateText), sourceConfigSha256: route.candidate.configDigest },
         payload: payload.payload, padField: payload.padField });
@@ -211,10 +215,15 @@ async function write({ tools, relay, out, version, harness, settings, routes }) 
         catch { return false; }
       };
       const outerMs = [workload.qualification.outerMs, WIDER_OUTER_MS].find(admits)
-        ?? fail(`${where(route)}: the candidate admits its ${candidateFixture.subscribers.length} fixture subscribers within neither ${workload.qualification.outerMs} nor ${WIDER_OUTER_MS} ms`);
+        ?? fail(`the candidate admits its ${candidateFixture.subscribers.length} fixture subscribers within neither ${workload.qualification.outerMs} nor ${WIDER_OUTER_MS} ms`);
+      if (outerMs !== workload.qualification.outerMs) widened.push(`# ${where(route)}: timed at the ${outerMs} ms outer budget, since the candidate does not admit its fixture subscribers within the workload's ${workload.qualification.outerMs} ms`);
       const set = sets.get(event) ?? sets.set(event, { manifests: [], outerMs }).get(event);
       set.manifests.push(manifest);
       set.outerMs = Math.max(set.outerMs, outerMs);
+    };
+    for (const route of routes) {
+      // A failure names its route, relay's refusals included, and stays the kind of failure it was.
+      await add(route).catch((error) => { throw Object.assign(new Error(`${where(route)}: ${error?.message ?? error}`), { code: error?.code }); });
     }
 
     const lines = [];
@@ -227,7 +236,7 @@ async function write({ tools, relay, out, version, harness, settings, routes }) 
       writeFileSync(join(out, `${slug(event)}-workload.json`), frozen, { mode: 0o600 });
       lines.push(`${sha(text)}  ${slug(event)}-set.json`, `${sha(frozen)}  ${slug(event)}-workload.json`);
     }
-    return lines;
+    return [...lines, ...widened];
   } catch (error) {
     rmSync(out, { recursive: true, force: true });
     throw error;
